@@ -666,12 +666,9 @@
   .hud-p { z-index: 1; }
   /* Flame streak trailing off the health bar while raging. */
   .hud-p .meters { position: relative; }
-  .flame { position: absolute; left: -6px; right: -40%; top: 18px; height: 16px; pointer-events: none; display: none; overflow: visible; }
-  .p1 .flame { left: -40%; right: -6px; transform: scaleX(-1); }
+  .flame { position: absolute; left: -4px; width: calc(100% + 40%); top: 16px; height: 18px; pointer-events: none; display: none; }
+  .p1 .flame { left: auto; right: -4px; transform: scaleX(-1); }
   .raging .flame { display: block; }
-  .flame i { position: absolute; left: 0; right: 0; height: 4px; border-radius: 3px; background: linear-gradient(90deg, rgba(255,255,255,.95), #ff5030 30%, rgba(255,30,10,.6) 65%, rgba(255,30,10,0)); background-size: 220% 100%; filter: blur(1.2px); animation: flamestreak .35s linear infinite; mix-blend-mode: screen; }
-  .flame i:nth-child(1) { top: 2px; } .flame i:nth-child(2) { top: 7px; height: 5px; animation-duration: .27s; } .flame i:nth-child(3) { top: 12px; height: 3px; animation-duration: .41s; opacity: .8; }
-  @keyframes flamestreak { from { background-position: 0 0; transform: scaleY(1); } 50% { transform: scaleY(1.6); } to { background-position: -220% 0; transform: scaleY(1); } }
   .raging .por { box-shadow: 0 0 14px 3px rgba(255,50,20,.85); }
   .in-danger .bar.vit { animation: hpdanger .45s ease-in-out infinite alternate; }
   @keyframes hpdanger { from { box-shadow: 1px 1px 0 rgba(0,0,0,.6); } to { box-shadow: 0 0 10px 2px rgba(255,40,30,.9); } }

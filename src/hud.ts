@@ -6,6 +6,44 @@ import { actionLabel } from './input';
 // Layered vitality (lasting health behind recoverable stamina), energy with quarter ticks, Rage,
 // Danger and finisher prompts. Panels have opaque backing so they stay legible over explosions.
 
+/**
+ * Rage bar flame: a ragged streak of red fire strands with a white-hot core, raking along the bar and flaring off
+ * its end (drawn fresh each frame on a small canvas; the left end is the panel side).
+ */
+function drawFlame(cv: HTMLCanvasElement, time: number) {
+  const g = cv.getContext('2d');
+  if (!g) return;
+  const W = cv.width, H = cv.height, mid = H * 0.5;
+  g.clearRect(0, 0, W, H);
+  g.globalCompositeOperation = 'lighter';
+  const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  const frame = Math.floor(time * 24);
+  // Strands: each is a tapered horizontal lick that rakes outward and flickers each frame.
+  for (let i = 0; i < 46; i++) {
+    const r1 = hash(i * 3.1 + frame * 0.37), r2 = hash(i * 7.7 + frame * 0.11), r3 = hash(i * 1.3 + frame);
+    const y = mid + (r1 - 0.5) * H * (0.25 + r2 * 0.55);
+    const x0 = r2 * W * 0.55;
+    const len = W * (0.18 + r3 * 0.5) * (1 - Math.abs(y - mid) / H);
+    const w = 1 + r1 * 2.4;
+    const hot = Math.abs(y - mid) < H * 0.12;
+    const grd = g.createLinearGradient(x0, 0, x0 + len, 0);
+    grd.addColorStop(0, hot ? 'rgba(255,240,230,0.95)' : 'rgba(255,120,100,0.8)');
+    grd.addColorStop(0.35, hot ? 'rgba(255,90,70,0.85)' : 'rgba(230,30,20,0.7)');
+    grd.addColorStop(1, 'rgba(160,0,0,0)');
+    g.strokeStyle = grd; g.lineWidth = w; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x0, y);
+    // Slight wave so strands curl like fire instead of ruler-straight lines.
+    g.quadraticCurveTo(x0 + len * 0.5, y + (r3 - 0.5) * 5, x0 + len, y + (r1 - 0.5) * 7);
+    g.stroke();
+  }
+  // White-hot core along the bar.
+  const core = g.createLinearGradient(0, 0, W * 0.8, 0);
+  core.addColorStop(0, 'rgba(255,255,255,0.9)'); core.addColorStop(0.6, 'rgba(255,170,150,0.5)'); core.addColorStop(1, 'rgba(255,60,40,0)');
+  g.fillStyle = core; g.fillRect(0, mid - 1.2, W * 0.8, 2.4);
+  g.globalCompositeOperation = 'source-over';
+}
+
 /** End-of-bout chrome words (own wording; shown big, slammed in). */
 const END_WORD: Record<string, string> = { ko: 'BROKEN', ringout: 'RING OUT', finisher: 'FINISHED' };
 
@@ -36,7 +74,7 @@ export class HUD {
         <div class="meters">
           <div class="pips">${'<b><i></i></b>'.repeat(4)}<span class="nm"></span><span class="lives"></span></div>
           <div class="bar vit"><div class="hp"></div><div class="st"></div></div>
-          <div class="flame"><i></i><i></i><i></i></div>
+          <canvas class="flame" width="320" height="26"></canvas>
           <div class="bar rg"><div class="fill"></div></div>
           <div class="flags"><span class="danger">DANGER</span><span class="rage">RAGE</span><span class="fin"></span><span class="note"></span></div>
           <div class="ctl"></div>
@@ -125,6 +163,7 @@ export class HUD {
     const rg = p.querySelector('.rg .fill') as HTMLElement;
     const rageTag = p.querySelector('.rage') as HTMLElement;
     p.classList.toggle('raging', f.raging);
+    if (f.raging) drawFlame(p.querySelector('.flame') as HTMLCanvasElement, time);
     p.classList.toggle('in-danger', f.danger && f.alive);
     if (f.raging) {
       rg.style.width = `${(f.rageTime / TUNING.rageDuration) * 100}%`;

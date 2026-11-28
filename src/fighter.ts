@@ -2348,7 +2348,14 @@ export class Fighter {
     // Auras are particle wisps that hug the body (the old shells stay hidden).
     this.aura.visible = this.rageAura.visible = false;
     const charging = this.state === 'charge' || this.state === 'powerCharge';
-    if ((this.raging || charging) && this.rig.root.visible && this.state !== 'out') {
+    const vfxR = this.match.fx.vfx;
+    if (this.raging && this.rig.root.visible && this.state !== 'out' && vfxR) {
+      // Rage: small flame tongues licking off the limbs, head and shoulders (a red flame outline, not an orb).
+      this.auraAcc += 90 * this.match.fx.quality * dt;
+      const pts = this.auraPoints();
+      const sz = 0.36 * (this.def.height / 1.9);
+      while (this.auraAcc >= 1) { this.auraAcc -= 1; vfxR.flameLick(pts[Math.floor(Math.random() * pts.length)], sz); }
+    } else if ((this.raging || charging) && this.rig.root.visible && this.state !== 'out') {
       const rate = (this.raging ? 95 : 32) * this.match.fx.quality;
       this.auraAcc += rate * dt;
       const pts = this.auraPoints();

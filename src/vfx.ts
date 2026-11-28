@@ -696,8 +696,9 @@ export class VFX {
     } else if (kind === 'snare') {
       for (const h of [-0.35, 0.25]) { const s = this.spec(M.BIND, O.PLANE, p0, PERSIST_LIFE, 1.35, 1.35, 0xffffff, col, 1.5); s.seed = h * 10; claim(s); }
       const au = this.spec(M.AURA, O.BILL, p0, PERSIST_LIFE, height * 1.2, height * 1.2, col, deep, 0.5); au.rot = 0; claim(au);
-    } else if (kind === 'rage' || kind === 'charge') {
-      const s = this.spec(M.AURA, O.BILL, p0, PERSIST_LIFE, height * 1.25, height * 1.25, col, deep, kind === 'rage' ? 1.0 : 0.8); s.rot = 0; claim(s);
+    } else if (kind === 'charge') {
+      // (Rage has no shell: it is flame tongues licking off the body, emitted per bone by the fighter.)
+      const s = this.spec(M.AURA, O.BILL, p0, PERSIST_LIFE, height * 1.25, height * 1.25, col, deep, 0.8); s.rot = 0; claim(s);
     }
     let stopped = false, acc = 0, endT = Infinity, ang = 0;
     const h: StatusHandle & Persistent = {
@@ -738,7 +739,8 @@ export class VFX {
     const a = Math.random() * Math.PI * 2;
     const rr = rnd(0.3, 0.55);
     _v.set(p.x + Math.cos(a) * rr, p.y + rnd(-0.5, 0.45) * height, p.z + Math.sin(a) * rr);
-    if (kind === 'rage' || kind === 'charge' || kind === 'burn') {
+    if (kind === 'rage') return; // see flameLick()
+    if (kind === 'charge' || kind === 'burn') {
       const fire = kind === 'burn';
       const s = this.spec(M.WISP, O.BILL, _v, rnd(0.35, 0.6), rnd(0.3, 0.45) * (fire ? 1.3 : 1), rnd(0.14, 0.24), fire ? 0xffd080 : 0xffffff, fire ? 0xe8400c : col, fire ? 1.2 : 1.0);
       s.rot = rnd(-0.25, 0.25); s.vy = rnd(1.2, 2.4); s.vx = rnd(-0.3, 0.3); s.vz = rnd(-0.3, 0.3); s.drag = 0.5;
@@ -760,6 +762,22 @@ export class VFX {
     } else if (kind === 'stun') {
       const s = this.spec(M.STAR, O.BILL, _w.set(p.x + Math.cos(a) * 0.45, p.y + height * 0.5 + 0.25, p.z + Math.sin(a) * 0.45), 0.3, 0.15, 0.05, 0xffffff, col, 1.2);
       s.rot = 0; this.emit(s);
+    }
+  }
+
+  /**
+   * Rage flame: one small tongue of fire licking up off a body point (white-hot core → deep red, narrow, fast,
+   * short-lived). Emitted from the limbs, head and shoulders so the flames hug the silhouette instead of a glow.
+   */
+  flameLick(p: THREE.Vector3, size: number) {
+    _v.set(p.x + rnd(-0.07, 0.07), p.y + rnd(-0.05, 0.08), p.z + rnd(-0.07, 0.07));
+    const s = this.spec(M.WISP, O.BILL, _v, rnd(0.3, 0.48), size * rnd(0.85, 1.15), size * 0.35, 0xffe8c8, Math.random() < 0.7 ? 0xe81a08 : 0xff5a10, 1.7);
+    s.rot = rnd(-0.18, 0.18); s.vy = rnd(1.8, 2.9); s.vx = rnd(-0.25, 0.25); s.vz = rnd(-0.25, 0.25); s.drag = 0.6;
+    this.emit(s);
+    if (Math.random() < 0.12) {
+      const e = this.spec(M.GLOW, O.BILL, _v, rnd(0.35, 0.6), 0.05, 0.015, 0xffffff, 0xff4a1a, 1.4);
+      e.vy = rnd(2, 3.4); e.vx = rnd(-0.5, 0.5); e.vz = rnd(-0.5, 0.5); e.drag = 0.8;
+      this.emit(e);
     }
   }
 
