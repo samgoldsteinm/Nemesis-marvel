@@ -104,49 +104,60 @@ interface Palette {
   shadow: [number, number]; // half-extents of the sun's shadow box (x, z)
   grade: { sat: number; lift: [number, number, number]; shadowTint: [number, number, number]; highTint: [number, number, number]; gamma: number };
   bloom: [number, number, number]; // strength, radius, threshold
+  look: { vig: number; contrast: number; key: number }; // vignette strength, S-curve amount, camera key light
 }
+// Low-key looks (11-29): one dominant hue per arena, mostly near-black, with a warm accent; the floor is lit by the
+// light pools in arenalook.ts rather than by ambient light. `look.key` keeps the camera-following key light up so
+// fighters stay readable in the dark; `vig`/`contrast` drive the grade's vignette and S-curve.
 const PALETTES: Record<LayoutId, Palette> = {
-  // Hazy late-day roof: warm key light, lifted lilac shadows.
+  // Violet dusk over the roof; warm windows and hut lamp.
   rooftop: {
-    sky: [[0, '#2a2140'], [0.45, '#6a4a70'], [0.7, '#d07a70'], [0.86, '#ffc890'], [1, '#5a4050']], fog: 0x8a7088, fogNear: 45, fogFar: 200,
-    hemi: [0xb8a8d8, 0x3a3040, 0.8], sun: [0xffd0a0, 2.6], sunPos: [-22, 26, 12], rim: [0x8aa0ff, 1.2], shadow: [26, 22],
-    grade: { sat: 0.8, lift: [0.035, 0.03, 0.05], shadowTint: [0.85, 0.9, 1.15], highTint: [1.0, 0.95, 0.85], gamma: 0.97 }, bloom: [0.42, 0.45, 0.82],
+    sky: [[0, '#0c0818'], [0.45, '#2a1a40'], [0.72, '#5a2a5a'], [0.86, '#b0605a'], [1, '#1a1020']], fog: 0x2e2040, fogNear: 40, fogFar: 170,
+    hemi: [0x8a78c0, 0x1a1420, 0.3], sun: [0xc8a8ff, 0.85], sunPos: [-22, 26, 12], rim: [0xa890ff, 1.3], shadow: [26, 22],
+    grade: { sat: 0.85, lift: [0.02, 0.012, 0.035], shadowTint: [0.9, 0.82, 1.2], highTint: [1.06, 0.96, 0.86], gamma: 0.98 }, bloom: [0.48, 0.45, 0.78],
+    look: { vig: 1.1, contrast: 0.22, key: 1.1 },
   },
-  // Overcast, washed teal daylight: blown highlights, hard girder shadows across the deck.
+  // Cyan night under a purple sky; sodium lamp pools down both rails.
   overpass: {
-    sky: [[0, '#7a9ea8'], [0.5, '#a2c0c4'], [0.8, '#c2d6d4'], [1, '#88a2a4']], fog: 0x8fadb0, fogNear: 30, fogFar: 150,
-    hemi: [0xcfe8ec, 0x3a4a4c, 0.85], sun: [0xf4fbff, 2.6], sunPos: [10, 34, 14], rim: [0x9fe0ff, 0.9], shadow: [34, 14],
-    grade: { sat: 0.7, lift: [0.03, 0.05, 0.06], shadowTint: [0.82, 1.0, 1.12], highTint: [0.95, 1.0, 1.0], gamma: 0.96 }, bloom: [0.45, 0.5, 0.82],
+    sky: [[0, '#08041a'], [0.45, '#241250'], [0.75, '#3a2a7a'], [0.9, '#1a3a5a'], [1, '#081018']], fog: 0x12283a, fogNear: 30, fogFar: 140,
+    hemi: [0x6ab0d0, 0x0a1418, 0.36], sun: [0x9adfff, 1.05], sunPos: [10, 34, 14], rim: [0x7adfff, 1.4], shadow: [34, 14],
+    grade: { sat: 0.88, lift: [0.01, 0.025, 0.04], shadowTint: [0.78, 1.0, 1.22], highTint: [1.08, 0.98, 0.86], gamma: 0.98 }, bloom: [0.5, 0.5, 0.76],
+    look: { vig: 1.1, contrast: 0.22, key: 1.1 },
   },
-  // Unfinished tower at sunset: low orange sun raking across the slab, violet sky overhead.
+  // Blue hour on the unfinished floor; tungsten work lights.
   construction: {
-    sky: [[0, '#2a2038'], [0.42, '#6a3a52'], [0.68, '#d8744a'], [0.84, '#ffc070'], [1, '#4a3038']], fog: 0x9a6a5c, fogNear: 60, fogFar: 230,
-    hemi: [0xd8b0a0, 0x3a2a2a, 0.8], sun: [0xffb070, 2.6], sunPos: [-18, 14, 22], rim: [0x7a90ff, 1.0], shadow: [24, 18],
-    grade: { sat: 0.85, lift: [0.04, 0.03, 0.035], shadowTint: [0.9, 0.9, 1.1], highTint: [1.05, 0.95, 0.84], gamma: 0.97 }, bloom: [0.4, 0.45, 0.82],
+    sky: [[0, '#060a1a'], [0.45, '#14224a'], [0.72, '#2a3a6a'], [0.88, '#7a5a6a'], [1, '#141824']], fog: 0x1c2846, fogNear: 50, fogFar: 200,
+    hemi: [0x7a90c8, 0x14161e, 0.36], sun: [0xa8b8ff, 1.1], sunPos: [-18, 14, 22], rim: [0x8aa8ff, 1.2], shadow: [24, 18],
+    grade: { sat: 0.85, lift: [0.012, 0.018, 0.04], shadowTint: [0.82, 0.92, 1.2], highTint: [1.08, 0.96, 0.84], gamma: 0.98 }, bloom: [0.46, 0.45, 0.78],
+    look: { vig: 1.1, contrast: 0.2, key: 1.1 },
   },
-  // Night market street: green-teal sodium/mercury light, wet asphalt, steam.
+  // Sickly green street; amber shop windows.
   market: {
-    sky: [[0, '#040a0a'], [0.5, '#0c1e1c'], [0.82, '#1c3a34'], [1, '#081210']], fog: 0x1a302c, fogNear: 30, fogFar: 120,
-    hemi: [0x7ab8a8, 0x101a18, 1.0], sun: [0xc8ffe8, 1.9], sunPos: [-10, 30, 14], rim: [0x5affc8, 1.2], shadow: [22, 16],
-    grade: { sat: 0.82, lift: [0.02, 0.045, 0.04], shadowTint: [0.82, 1.08, 1.05], highTint: [0.98, 1.04, 0.94], gamma: 0.96 }, bloom: [0.5, 0.5, 0.78],
+    sky: [[0, '#020604'], [0.5, '#08160e'], [0.82, '#14302a'], [1, '#040a08']], fog: 0x12261e, fogNear: 25, fogFar: 110,
+    hemi: [0x6aa088, 0x0a1210, 0.3], sun: [0xb8ffd8, 0.75], sunPos: [-10, 30, 14], rim: [0x6affc0, 1.3], shadow: [22, 16],
+    grade: { sat: 0.85, lift: [0.01, 0.03, 0.022], shadowTint: [0.82, 1.1, 1.0], highTint: [1.08, 1.0, 0.82], gamma: 0.98 }, bloom: [0.52, 0.5, 0.76],
+    look: { vig: 1.2, contrast: 0.25, key: 1.1 },
   },
-  // Gothic hall: cold blue skylight key, warm firelight, deep shadows.
+  // Cold violet hall; blue window light, warm lamps and fire.
   archive: {
-    sky: [[0, '#06080e'], [0.5, '#0e1424'], [1, '#080a12']], fog: 0x141a2a, fogNear: 25, fogFar: 90,
-    hemi: [0x8aa0d8, 0x1a1418, 0.95], sun: [0xb8ccff, 2.0], sunPos: [6, 34, 8], rim: [0x9ab8ff, 1.1], shadow: [20, 14],
-    grade: { sat: 0.78, lift: [0.025, 0.03, 0.05], shadowTint: [0.86, 0.92, 1.18], highTint: [1.06, 0.98, 0.9], gamma: 0.96 }, bloom: [0.48, 0.5, 0.8],
+    sky: [[0, '#04040c'], [0.5, '#0c0c22'], [1, '#06060e']], fog: 0x14122a, fogNear: 22, fogFar: 85,
+    hemi: [0x7a7ad0, 0x0e0a14, 0.5], sun: [0xa8b8ff, 1.6], sunPos: [16, 30, 6], rim: [0x9aa8ff, 1.2], shadow: [20, 14],
+    grade: { sat: 0.82, lift: [0.015, 0.015, 0.04], shadowTint: [0.86, 0.86, 1.25], highTint: [1.08, 0.98, 0.88], gamma: 0.98 }, bloom: [0.5, 0.5, 0.78],
+    look: { vig: 1.2, contrast: 0.25, key: 0.9 },
   },
-  // Factory roof in smog: sepia haze, low warm sun.
+  // Sepia smog over the foundry; molten-orange accents.
   foundry: {
-    sky: [[0, '#4a3a2a'], [0.45, '#8a7050'], [0.75, '#d8b880'], [1, '#6a5038']], fog: 0x9a8060, fogNear: 28, fogFar: 140,
-    hemi: [0xe0c8a0, 0x3a2c20, 0.9], sun: [0xffd8a0, 2.4], sunPos: [-20, 22, 14], rim: [0xffe0b0, 0.9], shadow: [22, 16],
-    grade: { sat: 0.62, lift: [0.05, 0.04, 0.025], shadowTint: [1.05, 0.95, 0.82], highTint: [1.08, 0.98, 0.84], gamma: 0.97 }, bloom: [0.42, 0.5, 0.82],
+    sky: [[0, '#1a1208'], [0.45, '#4a3a22'], [0.75, '#8a6a3a'], [1, '#2a1e12']], fog: 0x4a3a24, fogNear: 25, fogFar: 120,
+    hemi: [0xc8a878, 0x1a1208, 0.4], sun: [0xffd0a0, 1.3], sunPos: [-20, 22, 14], rim: [0xffd8a8, 1.0], shadow: [22, 16],
+    grade: { sat: 0.7, lift: [0.03, 0.022, 0.01], shadowTint: [1.05, 0.92, 0.78], highTint: [1.1, 0.98, 0.8], gamma: 0.98 }, bloom: [0.46, 0.5, 0.78],
+    look: { vig: 1.15, contrast: 0.22, key: 1.05 },
   },
-  // Reactor chamber: dark purple and teal with red accents.
+  // Dark purple reactor chamber; teal floor, red reactor.
   lab: {
-    sky: [[0, '#06040c'], [1, '#0e0a18']], fog: 0x140e22, fogNear: 25, fogFar: 80,
-    hemi: [0x8a7ac8, 0x0c0a14, 0.95], sun: [0xc8d0ff, 1.7], sunPos: [4, 30, 10], rim: [0x3affd8, 1.3], shadow: [18, 14],
-    grade: { sat: 0.92, lift: [0.035, 0.025, 0.06], shadowTint: [0.92, 0.86, 1.2], highTint: [1.0, 0.96, 1.04], gamma: 0.96 }, bloom: [0.55, 0.5, 0.76],
+    sky: [[0, '#04020a'], [1, '#0a0614']], fog: 0x0e0a1a, fogNear: 22, fogFar: 75,
+    hemi: [0x7a6ac0, 0x08060e, 0.42], sun: [0xc0c8ff, 1.1], sunPos: [4, 30, 10], rim: [0x3affd8, 1.4], shadow: [18, 14],
+    grade: { sat: 0.92, lift: [0.02, 0.012, 0.04], shadowTint: [0.92, 0.82, 1.22], highTint: [1.02, 0.96, 1.04], gamma: 0.98 }, bloom: [0.55, 0.5, 0.74],
+    look: { vig: 1.2, contrast: 0.22, key: 0.9 },
   },
 };
 // Sky reflections: an environment map rendered from the palette's sky and sun, so car paint,
@@ -189,6 +200,9 @@ function applyPalette(id: LayoutId) {
   u.shadowTint.value.set(...p.grade.shadowTint);
   u.highTint.value.set(...p.grade.highTint);
   u.gamma.value = p.grade.gamma;
+  u.vig.value = p.look.vig;
+  u.contrast.value = p.look.contrast;
+  keyLight.intensity = p.look.key;
   // Tighter glow than the palette's raw radius: keeps highlights from hazing over edges.
   bloom.strength = p.bloom[0] * 0.9; bloom.radius = p.bloom[1] * 0.55; bloom.threshold = p.bloom[2];
 }
@@ -306,11 +320,11 @@ const grade = new ShaderPass({
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 }, sat: { value: 0.7 }, gamma: { value: 0.9 },
     lift: { value: new THREE.Vector3(0.06, 0.08, 0.09) }, shadowTint: { value: new THREE.Vector3(0.85, 1, 1.1) }, highTint: { value: new THREE.Vector3(1, 1, 1) },
-    flash: { value: 0 }, rage: { value: 0 }, sharpen: { value: 0.55 }, texel: { value: new THREE.Vector2(1 / (window.innerWidth * pixelRatio), 1 / (window.innerHeight * pixelRatio)) },
+    flash: { value: 0 }, rage: { value: 0 }, sharpen: { value: 0.55 }, vig: { value: 0.6 }, contrast: { value: 0 }, texel: { value: new THREE.Vector2(1 / (window.innerWidth * pixelRatio), 1 / (window.innerHeight * pixelRatio)) },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time, sat, gamma, flash, sharpen, rage; uniform vec2 texel; uniform vec3 lift, shadowTint, highTint; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float time, sat, gamma, flash, sharpen, rage, vig, contrast; uniform vec2 texel; uniform vec3 lift, shadowTint, highTint; varying vec2 vUv;
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       // Light contrast-adaptive sharpen: counters the softness of bloom/AA without halos on strong edges.
@@ -325,8 +339,10 @@ const grade = new ShaderPass({
       c = mix(c, c * highTint, smoothstep(0.55, 1.0, l));
       c = lift + c * (1.0 - lift);
       c = pow(max(c, 0.0), vec3(gamma));
+      // S-curve contrast around mid-grey (deep blacks, punchy pools), then a vignette.
+      c = mix(c, c * c * (3.0 - 2.0 * c), contrast);
       vec2 d = vUv - 0.5;
-      c *= 1.0 - dot(d, d) * 0.6;
+      c *= clamp(1.0 - dot(d, d) * vig, 0.0, 1.0);
       float n = fract(sin(dot(vUv * vec2(1731.0, 977.0) + time * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
       c += (n - 0.5) * 0.012;
       // Rage grade: the whole picture goes blood-red and darker at the edges (eases in/out via the uniform).

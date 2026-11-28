@@ -16,6 +16,7 @@ export const PROP_MODELS = [
 ];
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { FX } from './fx';
+import { applyLook } from './arenalook';
 import { buildConstruction, resetExtra } from './arenas2';
 import { buildMarket, buildArchive, buildFoundry, buildLab, resetEnclosed } from './arenas3';
 import { sfx } from './audio';
@@ -328,6 +329,7 @@ export class Arena {
       BOUNDS.hw = 15; BOUNDS.hd = 11;
       buildLab(this);
     }
+    applyLook(this);
     this.reset();
   }
 
