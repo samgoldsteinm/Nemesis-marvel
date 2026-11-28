@@ -207,7 +207,7 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
   const fails = [], embedded = [], noView = [];
   let checks = 0, briefHidden = 0, teleportExcused = 0;
   // Smoothness (gameplay frames only: cinematics and the frames around a cut are skipped).
-  const S = { yaw: [], pitch: [], fov: [], step: [], jerk: [], reversals: 0, frames: 0 };
+  const S = { yaw: [], pitch: [], fov: [], step: [], jerk: [], reversals: 0, frames: 0, size: [], size12: [] };
   const dirOf = (c) => { const d = new T.Vector3(); c.getWorldDirection(d); return d; };
   for (const [p1, p2] of pairs) {
     G.start(p1, p2, 'cpu', 'hard', arenaId);
@@ -264,6 +264,15 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
           }
           if (Math.abs(yawV) > 3 && Math.abs(prevYawV) > 3 && Math.sign(yawV) !== Math.sign(prevYawV)) S.reversals++;
           prevV = v; prevYawV = yawV; S.frames++;
+          // Fighter size: projected height (feet → head) as a share of the screen height, standing fighters only.
+          cam.cam.updateMatrixWorld();
+          const near12 = m.fighters.length === 2 && m.fighters[0].pos.distanceTo(m.fighters[1].pos) <= 12;
+          for (const F of m.fighters) {
+            if (F.state === 'out' || F.pos.y < -1.5) continue;
+            const a = F.pos.clone().setY(F.pos.y + 0.02).project(cam.cam), b = F.pos.clone().setY(F.pos.y + F.def.height).project(cam.cam);
+            S.size.push(Math.abs(b.y - a.y) / 2);
+            if (near12) S.size12.push(Math.abs(b.y - a.y) / 2);
+          }
         } else { prevV = null; prevA = null; prevYawV = 0; }
         prev = cur;
       }
@@ -305,6 +314,6 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
   G.disableCPU();
   G.vcam.cam.aspect = window.innerWidth / window.innerHeight; G.vcam.cam.updateProjectionMatrix();
   const q = (arr, k) => { if (!arr.length) return 0; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(k * a.length))]; };
-  const smooth = { frames: S.frames, yawP95: q(S.yaw, 0.95), yawMax: q(S.yaw, 1), pitchP95: q(S.pitch, 0.95), pitchMax: q(S.pitch, 1), fovP95: q(S.fov, 0.95), fovMax: q(S.fov, 1), stepMax: q(S.step, 1), jerkP95: q(S.jerk, 0.95), jerkMax: q(S.jerk, 1), reversals: S.reversals };
+  const smooth = { sizeMed: q(S.size, 0.5), sizeP10: q(S.size, 0.1), size12P10: q(S.size12, 0.1), frames: S.frames, yawP95: q(S.yaw, 0.95), yawMax: q(S.yaw, 1), pitchP95: q(S.pitch, 0.95), pitchMax: q(S.pitch, 1), fovP95: q(S.fov, 0.95), fovMax: q(S.fov, 1), stepMax: q(S.step, 1), jerkP95: q(S.jerk, 0.95), jerkMax: q(S.jerk, 1), reversals: S.reversals };
   return { checks, fails, embedded, noView, smooth, briefHidden, teleportExcused };
 }

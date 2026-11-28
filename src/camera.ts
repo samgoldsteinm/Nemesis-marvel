@@ -28,6 +28,8 @@ const AVOID: [number, number, number][] = (() => {
 
 /** Base vertical field of view; widened (up to FOV_MAX) when the fighters can't fit the safe area otherwise. */
 const FOV = 57, FOV_MAX = 75;
+/** Base field of view of the anchored gameplay camera (narrower than the cinematic one: bigger fighters on phones). */
+const PLAY_FOV = 48;
 /** Steepest acceptable view (degrees below the horizon) for gameplay framing. */
 const MAX_PITCH = 55;
 type Rect = [number, number, number, number]; // x0, x1, y0, y1 in normalised device coords
@@ -171,6 +173,8 @@ export class VersusCamera {
   private aFv = { v: 0 };
   private aRect = 0;
   private aPush = 0;
+  private aPrev = new THREE.Vector3();
+  private aPrevOk = false;
   private aPushT = 0;
   private aPushV = { v: 0 };
   /** Is this point inside the current cut-away (not drawn, so not an obstacle for the lens)? */
@@ -225,17 +229,20 @@ export class VersusCamera {
       this.bodies.push(f.pos.clone().setY(f.pos.y + 0.02), f.pos.clone().setY(f.pos.y + f.def.height + 0.1),
         f.pos.clone().add(new THREE.Vector3(r, f.def.height * 0.5, 0)), f.pos.clone().add(new THREE.Vector3(-r, f.def.height * 0.5, 0)),
         f.pos.clone().add(new THREE.Vector3(0, f.def.height * 0.5, r)), f.pos.clone().add(new THREE.Vector3(0, f.def.height * 0.5, -r)));
-      // Look-ahead 0.45 s (capped at 4 m and kept over the deck: a teleport or a huge launch speed mustn't throw it away).
-      const step = f.vel.clone().multiplyScalar(0.45);
-      if (step.length() > 4) step.setLength(4);
+      // Look-ahead 0.18 s (capped at 1.5 m and kept over the deck: a teleport or a huge launch speed mustn't throw it away).
+      const step = f.vel.clone().multiplyScalar(0.18);
+      if (step.length() > 1.5) step.setLength(1.5);
       const fut = this.onDeck(f.pos.clone().add(step));
       const dk = this.deck;
       if (dk.circle) { const r = Math.hypot(fut.x, fut.z); if (r > dk.circle + 1) { fut.x *= (dk.circle + 1) / r; fut.z *= (dk.circle + 1) / r; } }
       else { fut.x = THREE.MathUtils.clamp(fut.x, -dk.hw - 1, dk.hw + 1); fut.z = THREE.MathUtils.clamp(fut.z, -dk.hd - 1, dk.hd + 1); }
       this.ahead.push(fut.clone().setY(Math.max(0, fut.y) + 0.02), fut.clone().setY(Math.max(0, fut.y) + f.def.height + 0.1));
+      // Grabbed: power grapples hoist the victim overhead within a few frames — leave room above in advance.
+      if (f.state === 'grabbed') this.ahead.push(f.pos.clone().setY(f.pos.y + f.def.height + 2.6));
     }
     if (this.anchor && !this.cinematic && this.bodies.length) { this.anchoredUpdate(dt, shake, snap || this.wasCine); this.wasCine = false; return; }
     if (!this.wasCine) { this.cam.clearViewOffset(); this.wasCine = true; }
+    this.aPrevOk = false; // a cinematic may cut: the 0.9 m/frame clamp restarts after it
     this.cutDir = null;
     this.cut = null;
     if (pts.length === 0) pts.push(new THREE.Vector3(0, 1, 0));
@@ -432,56 +439,54 @@ export class VersusCamera {
       this.aT.z = damp(this.aT.z, want.z, this.aTv.z, 0.28, dt);
     }
     const T = this.aT;
-    const tanV0 = Math.tan(THREE.MathUtils.degToRad(FOV / 2)), aspect = this.cam.aspect;
+    const tanV0 = Math.tan(THREE.MathUtils.degToRad(PLAY_FOV / 2)), aspect = this.cam.aspect;
     const v = new THREE.Vector3();
-    // Distance that fits every point into rect R for a projection centre at (cx, cy) (asymmetric bounds).
-    const needFor = (R: Rect, cx: number, cy: number, set = this.bodies) => {
-      let need = 0;
+    // Safe area: the screen below the HUD bars, minus the touch-button cluster (bottom right) when touch controls
+    // are shown — the real L shape, not a rectangle inside it (that wasted the top right and made fighters small).
+    // The projection centre (lens shift) is fixed per input mode, so the view never has to turn.
+    const touch = this.touchSafe;
+    const cx = touch ? -0.15 : 0, cy = touch ? 0 : -0.1;
+    const ok = (set: THREE.Vector3[], d: number, tanV: number) => {
       for (const b of set) {
         v.copy(b).sub(T);
-        const a = v.dot(fwd), x = v.dot(right), y = v.dot(up);
-        const bx = x > 0 ? R[1] - cx : R[0] - cx, by = y > 0 ? R[3] - cy : R[2] - cy;
-        if (x !== 0 && x / bx <= 0) return Infinity;
-        if (y !== 0 && y / by <= 0) return Infinity;
-        need = Math.max(need, (x === 0 ? 0 : x / (bx * tanV0 * aspect)) - a, (y === 0 ? 0 : y / (by * tanV0)) - a, 1.5 - a);
+        const z = d + v.dot(fwd);
+        if (z < 0.5) return false;
+        const x = cx + v.dot(right) / (z * tanV * aspect), y = cy + v.dot(up) / (z * tanV);
+        if (x < -0.9 || x > 0.9 || y < -0.86 || y > 0.66) return false;
+        if (touch && x > 0.26 && y < -0.08) return false;
       }
-      return need;
+      return true;
     };
-    // Safe area: with touch controls either the full width above the buttons or the full height left of them —
-    // whichever needs less distance (switching only for a clear gain); the lens shift glides between them.
-    // One fixed rectangle (switching between two made the lens shift and the needed distance jump): with touch
-    // controls the full height left of the buttons, else the whole screen below the HUD.
-    const R: Rect = this.touchSafe ? [-0.9, 0.26, -0.86, 0.66] : [-0.9, 0.9, -0.86, 0.66];
-    const tcx = (R[0] + R[1]) / 2, tcy = (R[2] + R[3]) / 2;
-    if (snap) { this.aCx = tcx; this.aCy = tcy; this.aCv.v = 0; this.aCyv.v = 0; }
-    else { this.aCx = damp(this.aCx, tcx, this.aCv, 0.5, dt); this.aCy = damp(this.aCy, tcy, this.aCyv, 0.5, dt); }
-    const need = needFor(R, this.aCx, this.aCy);
+    // Moving back (or widening) slides every point toward the projection centre, which lies outside the convex
+    // button box, so "everything fits" is monotone: binary search for the exact distance / field of view.
+    const search = (lo: number, hi: number, fits: (x: number) => boolean) => {
+      if (fits(lo)) return lo;
+      if (!fits(hi)) return hi;
+      for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+      return hi;
+    };
+    const need = search(1.5, 70, (d) => ok(this.bodies, d, tanV0));
     const zoom = this.userZoom * this.zoomMul;
-    const dWant = Math.min(70, Math.max(A.minDist * zoom, (Number.isFinite(need) ? need : needFor(R, tcx, tcy)) * 1.06 * Math.max(1, zoom)));
+    const dWant = Math.min(70, Math.max(A.minDist * zoom, need * Math.max(1, zoom)));
     if (snap) { this.aD = dWant; this.aDv.v = 0; }
     else this.aD = damp(this.aD, dWant, this.aDv, dWant > this.aD ? 0.3 : 0.7, dt);
     // Field of view the current distance needs, including the look-ahead points (bridges the dolly's lag and starts
     // opening before a launch reaches the edge; the dolly itself frames the current bodies so fighters stay big).
-    let tanReq = tanV0;
-    for (const b of pts) {
-      v.copy(b).sub(T);
-      const z = Math.max(0.5, this.aD + v.dot(fwd)), x = v.dot(right), y = v.dot(up);
-      const bx = Math.abs(x > 0 ? R[1] - this.aCx : R[0] - this.aCx), by = Math.abs(y > 0 ? R[3] - this.aCy : R[2] - this.aCy);
-      tanReq = Math.max(tanReq, (Math.abs(x) / (Math.max(0.05, bx) * aspect * z)) * 1.03, (Math.abs(y) / (Math.max(0.05, by) * z)) * 1.03);
-    }
+    const tanReq = search(tanV0, Math.tan(THREE.MathUtils.degToRad((FOV_MAX + 10) / 2)), (t) => ok(pts, this.aD, t / 1.03));
     const fovWant = Math.min(FOV_MAX + 10, THREE.MathUtils.radToDeg(2 * Math.atan(tanReq)));
     if (snap) { this.aFov = fovWant; this.aFv.v = 0; }
     else {
       const f0 = this.aFov;
-      this.aFov = damp(this.aFov, fovWant, this.aFv, fovWant > this.aFov ? 0.06 : 0.35, dt);
-      const maxStep = 200 * dt; // zoom rate cap (°/s): a widening must read as a quick zoom, not a jump
+      this.aFov = damp(this.aFov, fovWant, this.aFv, fovWant > this.aFov ? 0.04 : 0.35, dt);
+      const maxStep = 230 * dt; // zoom rate cap (°/s): a widening must read as a quick zoom, not a jump
       if (Math.abs(this.aFov - f0) > maxStep) { this.aFov = f0 + Math.sign(this.aFov - f0) * maxStep; this.aFv.v = (this.aFov - f0) / dt; }
     }
     if (Math.abs(this.cam.fov - this.aFov) > 0.01) this.cam.fov = this.aFov;
     this.fovNow = this.aFov;
+    this.aCx = cx; this.aCy = cy;
     // Lens shift to the (gliding) safe-area centre.
     const W = 1000, H = 1000 / aspect;
-    this.cam.setViewOffset(W, H, (-this.aCx * W) / 2, (this.aCy * H) / 2, W, H);
+    this.cam.setViewOffset(W, H, (-cx * W) / 2, (cy * H) / 2, W, H);
     // Cut-away: a fixed plane perpendicular to the view through the near deck edge at floor level. It leans back over
     // the deck as it rises, so it removes the near walls/buildings and the near half of any roof or ceiling, but
     // never slices through anything next to the fighters, and it doesn't move during play (no popping).
@@ -504,6 +509,9 @@ export class VersusCamera {
     this.aPushT = pushWant;
     if (snap) { this.aPush = pushWant; this.aPushV.v = 0; } else this.aPush = damp(this.aPush, pushWant, this.aPushV, 0.4, dt);
     const camPos = base.addScaledVector(dir, this.aPush);
+    // Never move more than 0.9 m in a frame (teleports / swaps re-frame as a fast glide, not a jump).
+    if (!snap && this.aPrevOk) { const d = camPos.distanceTo(this.aPrev); if (d > 0.9) camPos.lerpVectors(this.aPrev, camPos, 0.9 / d); }
+    this.aPrev.copy(camPos); this.aPrevOk = true;
     this.pos.copy(camPos);
     this.target.copy(T);
     this.dist = this.aD;

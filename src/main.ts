@@ -34,13 +34,13 @@ import { PROP_MODELS } from './arena';
 const container = document.getElementById('app')!;
 /** Anchored gameplay view per arena (heading from the action to the camera, pitch, closest distance). */
 const CAM_ANCHORS: Record<string, CamAnchor> = {
-  rooftop: { yaw: 0, pitch: 38, minDist: 11 },
-  overpass: { yaw: 0, pitch: 34, minDist: 12 },
-  construction: { yaw: 0, pitch: 40, minDist: 11 },
-  market: { yaw: 0, pitch: 40, minDist: 11 },
-  archive: { yaw: 0, pitch: 40, minDist: 11 },
-  foundry: { yaw: 0, pitch: 40, minDist: 11 },
-  lab: { yaw: 0, pitch: 40, minDist: 11 },
+  rooftop: { yaw: 0, pitch: 38, minDist: 7 },
+  overpass: { yaw: 0, pitch: 34, minDist: 7.5 },
+  construction: { yaw: 0, pitch: 40, minDist: 7 },
+  market: { yaw: 0, pitch: 40, minDist: 7 },
+  archive: { yaw: 0, pitch: 40, minDist: 7 },
+  foundry: { yaw: 0, pitch: 40, minDist: 7 },
+  lab: { yaw: 0, pitch: 40, minDist: 6 },
 };
 const renderer = new THREE.WebGLRenderer({ antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
 renderer.localClippingEnabled = true; // wall cut-away for the anchored camera (Arena.setCutaway)
