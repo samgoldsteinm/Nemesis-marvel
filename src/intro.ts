@@ -409,7 +409,7 @@ function speakBrowser(f: Fighter, text: string) {
 }
 
 // ---------------------------------------------------------------- victory cinematic
-const HOW: Record<string, string> = { ko: 'K.O.', ringout: 'RING OUT', finisher: 'FINISHER' };
+const HOW: Record<string, string> = { ko: 'BROKEN', ringout: 'RING OUT', finisher: 'FINISHED' };
 /**
  * After the final K.O. / ring-out / finisher: letterboxed close shot of the winner pushing in on their face,
  * a power flourish, and their follow-up line (voiced, lips/jaw moving). Purely presentational: it never

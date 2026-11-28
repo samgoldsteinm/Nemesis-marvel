@@ -306,11 +306,11 @@ const grade = new ShaderPass({
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 }, sat: { value: 0.7 }, gamma: { value: 0.9 },
     lift: { value: new THREE.Vector3(0.06, 0.08, 0.09) }, shadowTint: { value: new THREE.Vector3(0.85, 1, 1.1) }, highTint: { value: new THREE.Vector3(1, 1, 1) },
-    flash: { value: 0 }, sharpen: { value: 0.55 }, texel: { value: new THREE.Vector2(1 / (window.innerWidth * pixelRatio), 1 / (window.innerHeight * pixelRatio)) },
+    flash: { value: 0 }, rage: { value: 0 }, sharpen: { value: 0.55 }, texel: { value: new THREE.Vector2(1 / (window.innerWidth * pixelRatio), 1 / (window.innerHeight * pixelRatio)) },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time, sat, gamma, flash, sharpen; uniform vec2 texel; uniform vec3 lift, shadowTint, highTint; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float time, sat, gamma, flash, sharpen, rage; uniform vec2 texel; uniform vec3 lift, shadowTint, highTint; varying vec2 vUv;
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       // Light contrast-adaptive sharpen: counters the softness of bloom/AA without halos on strong edges.
@@ -329,6 +329,10 @@ const grade = new ShaderPass({
       c *= 1.0 - dot(d, d) * 0.6;
       float n = fract(sin(dot(vUv * vec2(1731.0, 977.0) + time * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
       c += (n - 0.5) * 0.012;
+      // Rage grade: the whole picture goes blood-red and darker at the edges (eases in/out via the uniform).
+      float rl = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(c, vec3(rl * 1.35 + 0.03, rl * 0.32, rl * 0.26), rage * 0.6);
+      c *= 1.0 - dot(d, d) * 1.6 * rage;
       c = mix(c, vec3(1.0), flash);
       gl_FragColor = vec4(c, 1.0);
     }`,
@@ -337,10 +341,6 @@ composer.addPass(grade);
 function updateTexel() { grade.uniforms.texel.value.set(1 / (window.innerWidth * pixelRatio), 1 / (window.innerHeight * pixelRatio)); }
 let bloomOn = !new URLSearchParams(location.search).has('nobloom');
 let postOn = !new URLSearchParams(location.search).has('nopost');
-// Full-screen Rage wash.
-const tint = document.createElement('div');
-tint.id = 'tint';
-document.body.insertBefore(tint, document.getElementById('hud'));
 const hud = new HUD(document.getElementById('hud')!);
 hud.show(false);
 const keysHint = document.createElement('div');
@@ -1603,8 +1603,10 @@ function frame(now: number) {
     sun.target.position.set(tx, 0, tz);
     sun.position.set(tx + sunDir.x * 60, sunDir.y * 60, tz + sunDir.z * 60);
   }
-  const raging = !!match && match.fighters.some((f) => f.raging);
-  tint.style.opacity = raging ? String(0.38 + Math.sin(time * 10) * 0.08) : '0';
+  const raging = !!match && !match.ended && match.fighters.some((f) => f.raging && f.alive) && !intro && !victory;
+  // Rage grade eases in/out and beats slightly (shader uniform; a CSS blend over the canvas can't tint it properly).
+  const rTarget = raging ? 0.9 + Math.sin(time * 9) * 0.1 : 0;
+  grade.uniforms.rage.value += (rTarget - grade.uniforms.rage.value) * Math.min(1, rawDt * 6);
   // Post stack: grade always (cheap); bloom and motion blur only when affordable.
   bloom.enabled = bloomOn;
   const blurAmt = fx.blurAllowed ? Math.min(0.82, fx.blur) : 0;

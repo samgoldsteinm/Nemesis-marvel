@@ -39,7 +39,6 @@
   html, body { margin: 0; height: 100%; background: #0b0710; color: var(--ink); font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
   #app canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
   .layer { position: fixed; inset: 0; pointer-events: none; }
-  #tint { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; background: radial-gradient(ellipse at center, rgba(255,80,20,0.05) 30%, rgba(255,40,0,0.45) 100%); mix-blend-mode: screen; }
   /* ---------------- menus */
   #menu { pointer-events: auto; display: flex; align-items: center; justify-content: center; background: linear-gradient(180deg, rgba(8,6,14,0.55), rgba(8,6,14,0.88)); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
   #menu.hidden, .hidden { display: none !important; }
@@ -647,7 +646,36 @@
   .p1 .ctl { text-align: right; }
   #hud.menu-up .hud-center, #hud.menu-up .keys { display: none; }
   .hud-center { position: absolute; top: 28%; left: 0; right: 0; text-align: center; }
-  .hud-big { font-family: Impact, "Arial Black", sans-serif; font-size: clamp(44px, 12vw, 120px); letter-spacing: 0.04em; transform: skew(-8deg); text-shadow: 5px 5px 0 #000, 0 0 30px rgba(255,40,70,.55); }
+  .hud-big { position: relative; display: inline-block; font-family: Impact, "Arial Black", sans-serif; font-size: clamp(44px, 12vw, 120px); letter-spacing: 0.04em; transform: skew(-8deg); line-height: 1; }
+  /* Chrome words: gradient steel text over a plain dark copy (no filter on clipped text — it blurs on iOS). */
+  .hud-big .cw-tx { position: relative; z-index: 1; display: inline-block; font: inherit; background: linear-gradient(180deg, #ffffff 0%, #dfe6ea 38%, #7c8a92 50%, #f2f6f8 62%, #9aa6ad 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px rgba(0,0,0,0.75); }
+  .hud-big .cw-sh { position: absolute; left: 5px; top: 6px; z-index: 0; font: inherit; color: #000; white-space: nowrap; text-shadow: 0 0 30px rgba(255,40,70,.55); }
+  .hud-big.go .cw-sh { text-shadow: 0 0 34px rgba(255,40,70,.9); }
+  .hud-big.end.finisher .cw-sh { text-shadow: 0 0 34px rgba(255,200,60,.8); }
+  .hud-big.end.ringout .cw-sh { text-shadow: 0 0 34px rgba(90,190,255,.8); }
+  .hud-big.slam { animation: cwslam .42s cubic-bezier(.2,1.4,.4,1) both; }
+  @keyframes cwslam { 0% { transform: skew(-8deg) scale(2.6); opacity: 0; } 55% { opacity: 1; } 100% { transform: skew(-8deg) scale(1); opacity: 1; } }
+  /* Rage: whole-screen red grade + burning edges; Danger: red edge pulse. Under the HUD panels. */
+  #ragefx, #dangerfx { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s; z-index: 0; }
+  #ragefx { background: radial-gradient(ellipse at 50% 45%, rgba(255,60,20,0) 55%, rgba(255,60,20,.10) 80%, rgba(255,90,30,.28) 100%); }
+  #ragefx.on { opacity: 1; animation: ragebeat .5s ease-in-out infinite alternate; }
+  @keyframes ragebeat { from { opacity: .85; } to { opacity: 1; } }
+  #dangerfx { box-shadow: inset 0 0 90px 10px rgba(255,20,20,.55); }
+  #dangerfx.on { animation: dangerpulse .9s ease-in-out infinite; }
+  @keyframes dangerpulse { 0%, 100% { opacity: 0; } 50% { opacity: .8; } }
+  .hud-p { z-index: 1; }
+  /* Flame streak trailing off the health bar while raging. */
+  .hud-p .meters { position: relative; }
+  .flame { position: absolute; left: -6px; right: -40%; top: 18px; height: 16px; pointer-events: none; display: none; overflow: visible; }
+  .p1 .flame { left: -40%; right: -6px; transform: scaleX(-1); }
+  .raging .flame { display: block; }
+  .flame i { position: absolute; left: 0; right: 0; height: 4px; border-radius: 3px; background: linear-gradient(90deg, rgba(255,255,255,.95), #ff5030 30%, rgba(255,30,10,.6) 65%, rgba(255,30,10,0)); background-size: 220% 100%; filter: blur(1.2px); animation: flamestreak .35s linear infinite; mix-blend-mode: screen; }
+  .flame i:nth-child(1) { top: 2px; } .flame i:nth-child(2) { top: 7px; height: 5px; animation-duration: .27s; } .flame i:nth-child(3) { top: 12px; height: 3px; animation-duration: .41s; opacity: .8; }
+  @keyframes flamestreak { from { background-position: 0 0; transform: scaleY(1); } 50% { transform: scaleY(1.6); } to { background-position: -220% 0; transform: scaleY(1); } }
+  .raging .por { box-shadow: 0 0 14px 3px rgba(255,50,20,.85); }
+  .in-danger .bar.vit { animation: hpdanger .45s ease-in-out infinite alternate; }
+  @keyframes hpdanger { from { box-shadow: 1px 1px 0 rgba(0,0,0,.6); } to { box-shadow: 0 0 10px 2px rgba(255,40,30,.9); } }
+  .in-danger .por { animation: hpdanger .45s ease-in-out infinite alternate; }
   .hud-big.end.finisher { color: #ffd34a; }
   .hud-big.end.ringout { color: #7ad0ff; }
   .hud-big.end.ko { color: #ff5a4a; }
@@ -668,6 +696,7 @@
   #intro .iq { margin-top: 10px; font: 600 clamp(15px, 2.4vw, 24px)/1.3 system-ui; color: #fff; text-shadow: 2px 2px 0 #000, 0 0 12px rgba(0,0,0,.8); min-height: 2.6em; }
   #intro .iskip { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: 3.5vh; font: 600 12px system-ui; color: rgba(255,255,255,.6); }
   #hud.cine .hud-p, #hud.cine .hud-center { opacity: 0; transition: opacity .3s; }
+  #hud.cine #ragefx, #hud.cine #dangerfx, #hud.menu-up #dangerfx { display: none; }
   body.cine #touch { display: none; }
   /* ---------------- touch */
   #touch { pointer-events: none; z-index: 20; }
