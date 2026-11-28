@@ -6,41 +6,77 @@ import { actionLabel } from './input';
 // Layered vitality (lasting health behind recoverable stamina), energy with quarter ticks, Rage,
 // Danger and finisher prompts. Panels have opaque backing so they stay legible over explosions.
 
+/** Smooth 1-D value noise in [0,1] (visual only). */
+function vnoise(x: number, seed: number) {
+  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  const h = (n: number) => { const v = Math.sin((n + seed * 57.3) * 127.1) * 43758.5453; return v - Math.floor(v); };
+  return h(i) * (1 - u) + h(i + 1) * u;
+}
 /**
- * Rage bar flame: a ragged streak of red fire strands with a white-hot core, raking along the bar and flaring off
- * its end (drawn fresh each frame on a small canvas; the left end is the panel side).
+ * Rage bar flame: a band of red fire of constant thickness along the whole bar (no taper), like a burning fuse.
+ * Several noisy flame silhouettes lick up and down from a white-hot core line, plus thin curling wisps and embers.
+ * Drawn on a small canvas each frame (left end = panel side).
  */
 function drawFlame(cv: HTMLCanvasElement, time: number) {
   const g = cv.getContext('2d');
   if (!g) return;
-  const W = cv.width, H = cv.height, mid = H * 0.5;
+  const W = cv.width, H = cv.height, mid = H * 0.5, t = time;
   g.clearRect(0, 0, W, H);
   g.globalCompositeOperation = 'lighter';
-  const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-  const frame = Math.floor(time * 24);
-  // Strands: each is a tapered horizontal lick that rakes outward and flickers each frame.
-  for (let i = 0; i < 46; i++) {
-    const r1 = hash(i * 3.1 + frame * 0.37), r2 = hash(i * 7.7 + frame * 0.11), r3 = hash(i * 1.3 + frame);
-    const y = mid + (r1 - 0.5) * H * (0.25 + r2 * 0.55);
-    const x0 = r2 * W * 0.55;
-    const len = W * (0.18 + r3 * 0.5) * (1 - Math.abs(y - mid) / H);
-    const w = 1 + r1 * 2.4;
-    const hot = Math.abs(y - mid) < H * 0.12;
-    const grd = g.createLinearGradient(x0, 0, x0 + len, 0);
-    grd.addColorStop(0, hot ? 'rgba(255,240,230,0.95)' : 'rgba(255,120,100,0.8)');
-    grd.addColorStop(0.35, hot ? 'rgba(255,90,70,0.85)' : 'rgba(230,30,20,0.7)');
-    grd.addColorStop(1, 'rgba(160,0,0,0)');
-    g.strokeStyle = grd; g.lineWidth = w; g.lineCap = 'round';
+  // Tiny fade at the very ends only (the band itself keeps its thickness).
+  const endFade = (x: number) => Math.min(1, x / (W * 0.025), (W - x) / (W * 0.025));
+  const layers: [number, number, number, string, string, number][] = [
+    // [height scale, noise freq, speed, inner colour, outer colour, sharpness]
+    [1.0, 0.035, 2.6, 'rgba(230,25,10,0.85)', 'rgba(120,0,0,0)', 1.4],
+    [0.85, 0.07, 3.8, 'rgba(255,60,30,0.75)', 'rgba(190,0,0,0)', 2.2],
+    [0.6, 0.12, 5.5, 'rgba(255,120,80,0.7)', 'rgba(255,20,0,0)', 2.6],
+    [0.35, 0.2, 7.0, 'rgba(255,210,190,0.75)', 'rgba(255,60,30,0)', 2.0],
+  ];
+  for (const dir of [-1, 1]) {
+    const k = dir < 0 ? 0.7 : 0.85; // a little less above so the health bar stays readable
+    layers.forEach(([hs, fq, sp, cIn, cOut, sharp], li) => {
+      const grd = g.createLinearGradient(0, mid, 0, mid + dir * H * 0.5);
+      grd.addColorStop(0, cIn); grd.addColorStop(1, cOut);
+      g.fillStyle = grd;
+      g.beginPath();
+      g.moveTo(0, mid);
+      for (let x = 0; x <= W; x += 3) {
+        const n = vnoise(x * fq - t * sp * (dir < 0 ? 1 : 0.8), li * 3 + (dir < 0 ? 0 : 11));
+        const n2 = vnoise(x * fq * 3.1 + t * sp * 1.7, li * 5 + 7);
+        const h = H * 0.5 * hs * k * (0.15 + 0.85 * Math.pow(n, sharp)) * (0.65 + 0.35 * n2) * endFade(x);
+        // Tips lean along the bar (fire streaming off toward the screen centre) instead of standing like drips.
+        g.lineTo(x + h * 1.6, mid + dir * h);
+      }
+      g.lineTo(W, mid);
+      g.closePath();
+      g.fill();
+    });
+  }
+  // Curling wisps: thin red strands snaking along the band.
+  g.lineWidth = Math.max(1, H / 40);
+  for (let w = 0; w < 4; w++) {
+    g.strokeStyle = w % 2 ? 'rgba(255,50,20,0.3)' : 'rgba(255,130,100,0.22)';
     g.beginPath();
-    g.moveTo(x0, y);
-    // Slight wave so strands curl like fire instead of ruler-straight lines.
-    g.quadraticCurveTo(x0 + len * 0.5, y + (r3 - 0.5) * 5, x0 + len, y + (r1 - 0.5) * 7);
+    for (let x = 0; x <= W; x += 4) {
+      const amp = H * 0.36 * (vnoise(x * 0.02 + w * 9.1 - t * 1.6, w) - 0.35);
+      const y = mid + (vnoise(x * 0.045 - t * (3 + w), w + 20) - 0.5) * 2 * amp * endFade(x) + (w % 2 ? H * 0.06 : -H * 0.04);
+      if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
     g.stroke();
   }
-  // White-hot core along the bar.
-  const core = g.createLinearGradient(0, 0, W * 0.8, 0);
-  core.addColorStop(0, 'rgba(255,255,255,0.9)'); core.addColorStop(0.6, 'rgba(255,170,150,0.5)'); core.addColorStop(1, 'rgba(255,60,40,0)');
-  g.fillStyle = core; g.fillRect(0, mid - 1.2, W * 0.8, 2.4);
+  // White-hot core line along the whole bar, with a red glow.
+  const glow = g.createLinearGradient(0, mid - H * 0.12, 0, mid + H * 0.12);
+  glow.addColorStop(0, 'rgba(255,40,20,0)'); glow.addColorStop(0.5, 'rgba(255,70,40,0.8)'); glow.addColorStop(1, 'rgba(255,40,20,0)');
+  g.fillStyle = glow; g.fillRect(0, mid - H * 0.12, W, H * 0.24);
+  g.fillStyle = 'rgba(255,235,225,0.95)'; g.fillRect(W * 0.01, mid - H * 0.03, W * 0.98, H * 0.06);
+  // Embers drifting off the band.
+  const frame = Math.floor(t * 20);
+  for (let i = 0; i < 26; i++) {
+    const r = (n: number) => { const v = Math.sin((i * 13.7 + n * 3.3 + frame * 0.71) * 91.7) * 43758.5453; return v - Math.floor(v); };
+    const x = r(1) * W, y = mid + (r(2) - 0.6) * H * 0.95, sz = 0.6 + r(3) * 1.4;
+    g.fillStyle = r(4) < 0.5 ? 'rgba(255,90,60,0.8)' : 'rgba(255,190,160,0.7)';
+    g.fillRect(x, y, sz, sz);
+  }
   g.globalCompositeOperation = 'source-over';
 }
 
@@ -74,7 +110,7 @@ export class HUD {
         <div class="meters">
           <div class="pips">${'<b><i></i></b>'.repeat(4)}<span class="nm"></span><span class="lives"></span></div>
           <div class="bar vit"><div class="hp"></div><div class="st"></div></div>
-          <canvas class="flame" width="320" height="26"></canvas>
+          <canvas class="flame" width="560" height="56"></canvas>
           <div class="bar rg"><div class="fill"></div></div>
           <div class="flags"><span class="danger">DANGER</span><span class="rage">RAGE</span><span class="fin"></span><span class="note"></span></div>
           <div class="ctl"></div>
