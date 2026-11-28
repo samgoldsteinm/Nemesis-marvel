@@ -16,7 +16,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
 import { FX } from './fx';
-import { VersusCamera } from './camera';
+import { VersusCamera, CamAnchor } from './camera';
 import { Match } from './match';
 import { HUD } from './hud';
 import { CPU, Difficulty } from './ai';
@@ -32,7 +32,18 @@ import { PROP_MODELS } from './arena';
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
+/** Anchored gameplay view per arena (heading from the action to the camera, pitch, closest distance). */
+const CAM_ANCHORS: Record<string, CamAnchor> = {
+  rooftop: { yaw: 0, pitch: 38, minDist: 11 },
+  overpass: { yaw: 0, pitch: 34, minDist: 12 },
+  construction: { yaw: 0, pitch: 40, minDist: 11 },
+  market: { yaw: 0, pitch: 40, minDist: 11 },
+  archive: { yaw: 0, pitch: 40, minDist: 11 },
+  foundry: { yaw: 0, pitch: 40, minDist: 11 },
+  lab: { yaw: 0, pitch: 40, minDist: 11 },
+};
 const renderer = new THREE.WebGLRenderer({ antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
+renderer.localClippingEnabled = true; // wall cut-away for the anchored camera (Arena.setCutaway)
 let pixelRatio = Math.min(window.devicePixelRatio, 2);
 const minPixelRatio = Math.min(window.devicePixelRatio, 1);
 renderer.setPixelRatio(pixelRatio);
@@ -479,6 +490,7 @@ function startMatch(withIntro = true, seed?: number) {
   // time-sliced: finished by the frame loop over the next frames if it isn't cached yet).
   vcam.collider = arena.camColliderStep(6);
   vcam.deck = { hw: BOUNDS.hw, hd: BOUNDS.hd, circle: SHAPE.circle };
+  vcam.anchor = CAM_ANCHORS[setup.arena] ?? null;
   vcam.maxY = setup.arena === 'overpass' ? arena.ceiling - 0.3 : Infinity;
   vcam.room = arena.enclosed ? { hw: BOUNDS.hw - 0.3, hd: BOUNDS.hd - 0.3 } : null;
   match = new Match(scene, arena, fx, vcam, d);
@@ -1578,12 +1590,14 @@ function frame(now: number) {
     fx.update(rawDt);
   }
 
+  if (!match) arena.setCutaway(null);
   updateControlOverlay();
   updateNetStat();
   if (match) {
     for (const f of match.fighters) f.animate(rawDt, time);
     vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
     vcam.update(match.fighters, rawDt, fx.shake);
+    arena.setCutaway(vcam.cut);
     hud.update(match, time);
     hud.el.classList.toggle('menu-up', screen !== 'none');
     hud.el.classList.toggle('cine', !!intro || !!victory);

@@ -296,6 +296,9 @@ export class Arena {
   setLayout(id: LayoutId) {
     id = layoutOr(id);
     this.layout = id;
+    if (this.cutMats) for (const m of this.cutMats) { m.clippingPlanes = null; m.needsUpdate = true; }
+    this.cutMats = null;
+    this.cutKey = '';
     this.camColl = null;
     this.camJob = null;
     this.enclosed = !!LAYOUTS.find((l) => l.id === id)!.enclosed;
@@ -331,6 +334,35 @@ export class Arena {
     }
     applyLook(this);
     this.reset();
+  }
+
+  // Cut-away (reference-game style): everything on the camera's side beyond the deck edge and above deck level is
+  // clipped, so the anchored camera can sit outside the near wall / behind the near buildings and look in.
+  private cutPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.15)];
+  private cutMats: THREE.Material[] | null = null;
+  private cutKey = '';
+  /** Is this world point inside the cut-away region (not drawn)? (Tests: ray casts must ignore cut geometry.) */
+  isCut(p: THREE.Vector3) { return this.cutPlanes[0].distanceToPoint(p) < 0 && this.cutPlanes[1].distanceToPoint(p) < 0; }
+  /**
+   * Cut-away for the anchored camera: everything above the floor (y > 0.15) with n·p > c isn't drawn (a plane
+   * across the view just in front of the nearer fighter), or null for none (cinematics, menus).
+   */
+  setCutaway(cut: { n: THREE.Vector3; c: number } | null) {
+    const key = cut ? `${cut.n.x.toFixed(3)},${cut.n.y.toFixed(3)},${cut.n.z.toFixed(3)},${cut.c.toFixed(3)}` : 'none';
+    if (key === this.cutKey) return;
+    this.cutKey = key;
+    if (!this.cutMats) {
+      const set = new Set<THREE.Material>();
+      this.static.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (!(o as THREE.Mesh).isMesh || !m) return;
+        for (const mm of Array.isArray(m) ? m : [m]) set.add(mm);
+      });
+      this.cutMats = [...set];
+      for (const m of this.cutMats) { m.clippingPlanes = this.cutPlanes; m.clipIntersection = true; m.needsUpdate = true; }
+    }
+    if (!cut) { this.cutPlanes[0].set(new THREE.Vector3(0, 0, -1), 1e6); return; }
+    this.cutPlanes[0].set(cut.n.clone().negate(), cut.c);
   }
 
   private camColl: CamCollider | null = null;

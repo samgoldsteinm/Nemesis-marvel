@@ -141,6 +141,7 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 | 11-28 | HUD from the reference study: Rage turns the whole picture blood-red with darker edges (`rage` uniform in the grade ShaderPass, eased in main's frame loop; the old CSS `#tint` overlay was removed) plus faint burning edges (`#ragefx`), a flame streak trailing off the raging fighter's bars (`.flame`) and a glowing portrait; Danger pulses the screen edges red (`#dangerfx`) and throbs the endangered fighter's health bar/portrait. Fight words are chrome and slam in: READY → BREAK! at the start, BROKEN / FINISHED / RING OUT at the end (HUD + victory cinematic) |
 | 11-28 | Rage visuals redone (user: "looks like an aura orb, not flames"): no body shell/orb any more; `VFX.flameLick` emits narrow white-hot→red flame tongues from the limbs, head and shoulders (~90/s), hugging the silhouette. HUD bar flame is a canvas (`drawFlame` in hud.ts) of ragged red strands with a white-hot core trailing off the bar, like the reference |
 | 11-29 | Arena look pass after the reference gameplay: one low-key dominant hue + warm accent per arena (Rooftop violet/warm windows, Overpass cyan night + purple sky/sodium pools, Site blue hour/tungsten, Market green/amber shop light, Archive cold violet/blue window grids + warm lamps and fire, Foundry sepia/molten orange, Lab purple/teal + red reactor). Ambient (hemi) and sun lowered; floors lit by `arenalook.ts` pools; haze ring in the hue; cracks/seams/chalk lines where floors were plain. Grade gains per-palette `look.vig` (vignette) and `look.contrast` (S-curve); `look.key` raises the camera-following key light so fighters stay readable. +2-9 draw calls per arena |
+| 11-29 | Anchored gameplay camera after the reference (user: "moves a lot now and is super jittery"): per arena a fixed heading + pitch (`CAM_ANCHORS` in main.ts, camera on the +z side looking across at 40°, Overpass 34°); `VersusCamera.anchoredUpdate` follows the middle of both fighters with critically damped springs (`damp`, no overshoot), dollies to the exact distance that fits both bodies in the phone safe area (one fixed rect, lens shift via `setViewOffset` so it never has to turn), widens the field of view (≤ 200°/s) for 0.45 s look-ahead points so launches don't leave the screen, keeps its line 3.5 m in from the side walls; never dodges. `Arena.setCutaway`: a fixed clipping plane perpendicular to the view through the near deck edge (+ y > 0.15) cuts the near walls, buildings and the near half of roofs/ceilings (static materials, `renderer.localClippingEnabled`). Cinematics keep the old collision camera and may cut. Smoothness metric in `tests/camsweep.js` (`camBout`: yaw/pitch/FOV rates, position step/jerk, sudden reversals) + jitter limits in the camera check |
 
 ## 5. Problems we hit and how they were fixed (don't repeat these)
 
@@ -229,6 +230,21 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 - The Press Start screen is `screen = 'start'`; test hooks (`__game.start`) bypass it.
 
 **Camera**
+- The avoid-every-occlusion camera (11-28) re-planned its pose every frame (detours, slides, emergency vantage
+  points, aim snaps) and was jittery: on b87c630 yaw-rate p95 74–231 °/s (max ~10,700 °/s), single-frame position
+  jumps of 13–35 m and 172–376 sudden direction reversals per 7-arena bout set. The reference game anchors the
+  camera to one side of each arena, moves it lazily and *cuts away* what's in the way instead of dodging it. Now:
+  yaw/pitch fixed (0 °/s), max step 0.53–0.65 m/frame, 1–4 reversals, framing kept by dolly + field of view. Don't
+  add per-frame repositioning back; if something blocks the view, cut or fade it.
+- The first cutaway (a plane moving with the nearer fighter) sliced buildings open next to the fighters every
+  frame; a plane fixed at the near deck edge, perpendicular to the view, removes the near walls and near ceilings
+  and never moves during play.
+- Switching between two safe rectangles moved the lens shift and, mid-glide, made the needed distance jump (30 m
+  spikes, tiny fighters): one fixed rectangle per input mode.
+- `damp` without an overshoot guard pushed the field of view past its cap.
+- Named exclusions in the camera check (framing only): cinematics; fighters out / below the deck; teleport (state
+  `teleport` or > 3 m in one tick) + 0.5 s; the size test only while one fighter is airborne > 4 m or the pair is
+  > 12 m apart. Occlusion counts when it lasts >= 1 s (a pillar passing in front is fine, like the reference).
 - The occlusion sweep said 0 failures while players lost the fighters off screen (11-28, Foundry top-down shot): it
   only ray-cast for *obstruction*, never projected the fighters into the actual view. The camera's own "framed"
   test was a 42° cone around the view axis, which ignored the 57° vertical field of view, the phone's wide aspect,

@@ -35,9 +35,9 @@ function frameCheck(G, T, fighters) {
       if (q.x > SAFE.touchX && q.y < SAFE.touchY) return `${F.def.id} under the touch buttons (${q.x.toFixed(2)},${q.y.toFixed(2)})`;
     }
     // Named exclusion (size test only; both must still be fully on screen, checked above): when one fighter is
-    // airborne > 4 m (top of a launch) or the two are > 20 m apart, the pair spans so much that both are small.
+    // airborne > 4 m (top of a launch) or the two are > 12 m apart (a wide shot, like the reference), both are small.
     const live = fighters.filter((q) => q.state !== 'out' && q.pos.y >= -1.5);
-    const apex = live.some((q) => ['launched', 'air', 'fly'].includes(q.state) && q.pos.y > 4) || (live.length === 2 && live[0].pos.distanceTo(live[1].pos) > 20);
+    const apex = live.some((q) => ['launched', 'air', 'fly'].includes(q.state) && q.pos.y > 4) || (live.length === 2 && live[0].pos.distanceTo(live[1].pos) > 12);
     const size = (head.clone().project(cam).y - feet.clone().project(cam).y) / 2;
     if (size < 0.04 && !apex) return `${F.def.id} tiny (${(size * 100).toFixed(1)} % of height)`;
   }
@@ -70,14 +70,18 @@ async function camSweep(arenaId, zoom, opts = {}) {
     const mat = Array.isArray(o.material) ? o.material[0] : o.material;
     if (!mat || mat.transparent || mat.alphaTest > 0 || mat.depthWrite === false) return;
     const p = new T.Mesh(o.geometry, dbl);
-    p.matrixAutoUpdate = false; p.matrixWorld.copy(o.matrixWorld);
+    p.matrixAutoUpdate = false; p.matrixWorld.copy(o.matrixWorld); p.userData.side = mat.side;
     occ.push(p);
   });
   const rc = new T.Raycaster();
   const firstHit = (from, to) => {
     const d = to.clone().sub(from), len = d.length();
     rc.set(from, d.normalize()); rc.near = 0; rc.far = len;
-    const h = rc.intersectObjects(occ, false)[0];
+    // Geometry inside the cut-away (near walls on the camera side) isn't drawn: ignore it.
+    // Ignore what isn't drawn: geometry in the cut-away, and back faces of single-sided materials (a cut-open
+    // object's inside is culled, you see through it).
+    const isBack = (x) => x.face && x.face.normal.clone().transformDirection(x.object.matrixWorld).dot(rc.ray.direction) > 0;
+    const h = rc.intersectObjects(occ, false).find((x) => !G.arena.isCut?.(x.point) && !(isBack(x) && x.object.userData.side === 0 && G.arena.isCut?.(from)));
     return h ? { dist: h.distance, len, back: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).dot(rc.ray.direction) > 0 : false } : null;
   };
   // Does ANY camera position see all these points? Brute force around the focus (only run on a failure): if not,
@@ -152,9 +156,9 @@ async function camSweep(arenaId, zoom, opts = {}) {
     cam.cinematic = null;
     if (P.cine === 'intro') cam.cinematic = { focus: () => A.center.add(new T.Vector3(0, 0.25, 0)), yaw: A.yaw - 0.5, dist: 1.5 + A.def.height * 0.6, h: 0.05, t: 0 };
     if (P.cine === 'finisher') m.startCinematic(A, B);
-    cam.update(fs, 1 / 60, 0, true);
+    cam.update(fs, 1 / 60, 0, true); G.arena.setCutaway?.(cam.cut ?? null);
     for (let f = 0; f < (P.cine ? 50 : 100); f++) {
-      cam.update(fs, 1 / 60, 0);
+      cam.update(fs, 1 / 60, 0); G.arena.setCutaway?.(cam.cut ?? null);
       if (opts.only || opts.until) continue;
       if (f % 25 !== 24) continue;
       const cp = cam.cam.position.clone();
@@ -201,7 +205,10 @@ async function camSweep(arenaId, zoom, opts = {}) {
 async function camBout(arenaId, zoom, pairs, ticks = 2400) {
   const G = window.__game, T = window.THREE;
   const fails = [], embedded = [], noView = [];
-  let checks = 0;
+  let checks = 0, briefHidden = 0, teleportExcused = 0;
+  // Smoothness (gameplay frames only: cinematics and the frames around a cut are skipped).
+  const S = { yaw: [], pitch: [], fov: [], step: [], jerk: [], reversals: 0, frames: 0 };
+  const dirOf = (c) => { const d = new T.Vector3(); c.getWorldDirection(d); return d; };
   for (const [p1, p2] of pairs) {
     G.start(p1, p2, 'cpu', 'hard', arenaId);
     G.vcam.collider = G.arena.camCollider();
@@ -223,13 +230,43 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
       if (!o.isMesh || !o.visible || faded.has(o)) return;
       const mat = Array.isArray(o.material) ? o.material[0] : o.material;
       if (!mat || mat.transparent || mat.alphaTest > 0 || mat.depthWrite === false) return;
-      const p = new T.Mesh(o.geometry, dbl); p.matrixAutoUpdate = false; p.matrixWorld.copy(o.matrixWorld); occ.push(p);
+      const p = new T.Mesh(o.geometry, dbl); p.matrixAutoUpdate = false; p.matrixWorld.copy(o.matrixWorld); p.userData.side = mat.side; occ.push(p);
     });
     const rc = new T.Raycaster();
-    const firstHit = (from, to) => { const d = to.clone().sub(from), len = d.length(); rc.set(from, d.normalize()); rc.near = 0; rc.far = len; const h = rc.intersectObjects(occ, false)[0]; return h ? { dist: h.distance, len, back: h.face.normal.clone().transformDirection(h.object.matrixWorld).dot(rc.ray.direction) > 0 } : null; };
+    const firstHit = (from, to) => { const d = to.clone().sub(from), len = d.length(); rc.set(from, d.normalize()); rc.near = 0; rc.far = len; const isBack = (x) => x.face && x.face.normal.clone().transformDirection(x.object.matrixWorld).dot(rc.ray.direction) > 0; const h = rc.intersectObjects(occ, false).find((x) => !G.arena.isCut?.(x.point) && !(isBack(x) && x.object.userData.side === 0 && G.arena.isCut?.(from))); return h ? { dist: h.distance, len, back: h.face.normal.clone().transformDirection(h.object.matrixWorld).dot(rc.ray.direction) > 0 } : null; };
+    let prev = null, prevV = null, prevA = null, prevYawV = 0, hidStreak = 0, graceUntil = 0;
+    const lastPos = [];
     for (let t = 0; t < ticks && !(m.ended && m.tick - m.ended.tick > 200); t++) {
       G.step(1);
-      cam.update(m.fighters, 1 / 60, 0);
+      cam.update(m.fighters, 1 / 60, 0); G.arena.setCutaway?.(cam.cut ?? null);
+      m.fighters.forEach((F, i) => {
+        const lp = lastPos[i];
+        if (F.state === 'teleport' || (lp && lp.distanceTo(F.pos) > 3)) graceUntil = m.tick + 30;
+        lastPos[i] = F.pos.clone();
+      });
+      {
+        const cine = !!cam.cinematic || !!m.ended;
+        const d = dirOf(cam.cam), p = cam.cam.position.clone();
+        const cur = { yaw: Math.atan2(d.x, d.z), pitch: Math.asin(Math.max(-1, Math.min(1, d.y))), fov: cam.cam.fov, p, cine };
+        if (prev && !cine && !prev.cine) {
+          const dt = 1 / 60;
+          let dy = cur.yaw - prev.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+          const yawV = (dy * 180) / Math.PI / dt;
+          S.yaw.push(Math.abs(yawV)); S.pitch.push(Math.abs(((cur.pitch - prev.pitch) * 180) / Math.PI / dt)); S.fov.push(Math.abs((cur.fov - prev.fov) / dt));
+          const v = p.clone().sub(prev.p).divideScalar(dt);
+          S.step.push(p.distanceTo(prev.p));
+          if (prevV) {
+            const a = v.clone().sub(prevV).divideScalar(dt);
+            if (prevA) S.jerk.push(a.clone().sub(prevA).length() / dt);
+            prevA = a;
+            // Sudden reversal: the camera's motion flips direction within one frame (a jolt), not a smooth turn-around.
+            if (v.length() > 0.5 && prevV.length() > 0.5 && v.dot(prevV) < 0 && v.distanceTo(prevV) > 1) S.reversals++;
+          }
+          if (Math.abs(yawV) > 3 && Math.abs(prevYawV) > 3 && Math.sign(yawV) !== Math.sign(prevYawV)) S.reversals++;
+          prevV = v; prevYawV = yawV; S.frames++;
+        } else { prevV = null; prevA = null; prevYawV = 0; }
+        prev = cur;
+      }
       if (t % 20 !== 19) continue;
       checks++;
       const cp = cam.cam.position.clone();
@@ -254,11 +291,20 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
         for (const r of [6, 10, 14, 19]) { for (let a = 0; a < 16 && !any; a++) for (const y of [2, 5, 8, 12]) { const c = new T.Vector3(tg.x + Math.sin(a * Math.PI / 8) * r, y, tg.z + Math.cos(a * Math.PI / 8) * r); if (firstHit(c, tg)) continue; if (want.every((p) => { const h = firstHit(c, p); return !h || h.dist > h.len - 0.35; })) { any = true; break; } } if (any) break; }
         if (!any) { noView.push(`${arenaId} ${p1}v${p2} t${m.tick} ${why}`); continue; }
       }
-      if (!why && !cam.cinematic) { const fr = frameCheck(G, T, m.fighters); if (fr) why = 'frame ' + fr + ' [' + JSON.stringify(cam.lastHit) + ' fit ' + (+cam.lastFrame.fit).toFixed(2) + ' F ' + m.fighters.map((q) => q.state + '@' + q.pos.toArray().map((v) => v.toFixed(1))).join(' ') + ']'; }
+      // Occlusion counts only when sustained (>= 3 consecutive samples = 1 s); a pillar passing in front is fine
+      // (the anchored camera doesn't dodge, like the reference). Brief occlusion is reported as `brief`.
+      if (why.startsWith('hidden')) { hidStreak++; if (hidStreak < 3) { briefHidden++; why = ''; } } else hidStreak = 0;
+      // Named exclusion (framing only): a fighter teleporting (state 'teleport') or relocated instantly (> 3 m in one
+      // tick: portals, swaps), and the 0.5 s after — the camera re-frames without cutting.
+      const inGrace = m.tick < graceUntil;
+      if (!why && !cam.cinematic && inGrace) { const fr = frameCheck(G, T, m.fighters); if (fr) teleportExcused++; }
+      if (!why && !cam.cinematic && !inGrace) { const fr = frameCheck(G, T, m.fighters); if (fr) why = 'frame ' + fr + ' [' + JSON.stringify(cam.lastHit) + ' fit ' + (+cam.lastFrame.fit).toFixed(2) + ' F ' + m.fighters.map((q) => q.state + '@' + q.pos.toArray().map((v) => v.toFixed(1))).join(' ') + ']'; }
       if (why) fails.push({ arena: arenaId, zoom, pose: `${p1}v${p2} t${m.tick}`, kind: why.split(' ')[0], detail: `${why} cam ${cp.toArray().map((v) => v.toFixed(1))}${cam.cinematic ? ' (cine)' : ''}` });
     }
   }
   G.disableCPU();
   G.vcam.cam.aspect = window.innerWidth / window.innerHeight; G.vcam.cam.updateProjectionMatrix();
-  return { checks, fails, embedded, noView };
+  const q = (arr, k) => { if (!arr.length) return 0; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(k * a.length))]; };
+  const smooth = { frames: S.frames, yawP95: q(S.yaw, 0.95), yawMax: q(S.yaw, 1), pitchP95: q(S.pitch, 0.95), pitchMax: q(S.pitch, 1), fovP95: q(S.fov, 0.95), fovMax: q(S.fov, 1), stepMax: q(S.step, 1), jerkP95: q(S.jerk, 0.95), jerkMax: q(S.jerk, 1), reversals: S.reversals };
+  return { checks, fails, embedded, noView, smooth, briefHidden, teleportExcused };
 }

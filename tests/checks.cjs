@@ -641,17 +641,21 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: ok, info: out.join(' ') };
   });
 
-  await check('Camera: both fighters always framed on a phone (844x390, HUD + touch buttons kept clear), never inside walls/buildings (every arena, zoom 100/140 %, posed sweep + seeded bouts)', async () => {
+  await check('Camera: smooth (no jitter), both fighters always framed on a phone (844x390, HUD + touch buttons kept clear), never inside walls/buildings (every arena, zoom 100/140 %, posed sweep + seeded bouts)', async () => {
     // tests/camsweep.js: posed sweep (deck grid, corners, far apart, launches, falls, every wall/corner pin and wall
     // bounce, intro/finisher cinematics) and a seeded CPU bout per arena; framing = both fighters' whole bodies
     // projected into the safe area at phone aspect, no view steeper than 60°, each fighter >= 4 % of the height.
     // STRICT (0 allowed): framing failures, camera inside geometry, near-plane grazing.
     // Named exclusions (by state, inside camsweep.js): cinematics (frame one subject on purpose), fighters out / fallen
-    // below the deck, and the size test (only) while one fighter is airborne > 4 m or the pair is > 20 m apart.
-    // Occlusion (a fighter hidden behind scenery for a sampled frame) is reported and must stay < 2 %.
+    // below the deck, and the size test (only) while one fighter is airborne > 4 m or the pair is > 12 m apart.
+    // Occlusion: the camera doesn't dodge (like the reference); a fighter hidden for < 1 s is reported as brief,
+    // hidden for >= 1 s counts and must stay < 2 % of samples. Named framing exclusion added with the anchored
+    // camera: a fighter teleporting / relocated > 3 m in a tick, and the 0.5 s after (reported as teleport-excused).
     const out = [];
     let n = 0, hidden = 0;
     const hard = [];
+    let brief = 0, excused = 0;
+    const smoothAll = { yawP95: 0, pitchP95: 0, yawMax: 0, pitchMax: 0, fovMax: 0, stepMax: 0, reversals: 0, frames: 0 };
     const tally = (label, r, total) => {
       n += total;
       for (const f of r.fails) { if (f.kind === 'hidden') hidden++; else hard.push(`${label} ${f.kind} ${f.pose} ${f.detail.slice(0, 90)}`); }
@@ -662,10 +666,24 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     }
     for (const [arena, p1, p2] of [['rooftop', 'magna', 'vanta'], ['overpass', 'basalt', 'rift'], ['construction', 'ember', 'tether'], ['market', 'magna', 'vanta'], ['archive', 'shunt', 'aerin'], ['foundry', 'basalt', 'ember'], ['lab', 'rift', 'tether']]) {
       const r = await camBout(arena, 1.4, [[p1, p2]], 1500); tally(`bout ${arena}`, r, r.checks);
+      const m = r.smooth;
+      for (const k of ['yawP95', 'pitchP95', 'yawMax', 'pitchMax', 'fovMax', 'stepMax']) smoothAll[k] = Math.max(smoothAll[k], m[k]);
+      smoothAll.reversals += m.reversals; smoothAll.frames += m.frames;
+      brief += r.briefHidden; excused += r.teleportExcused;
     }
     window.__game.vcam.userZoom = 1;
+    // Smoothness of those bouts (gameplay frames only; cinematics may cut): the camera must not jitter.
+    const sm = smoothAll;
+    const jitter = [];
+    if (sm.yawP95 > 15) jitter.push(`yaw p95 ${sm.yawP95.toFixed(1)}°/s > 15`);
+    if (sm.pitchP95 > 15) jitter.push(`pitch p95 ${sm.pitchP95.toFixed(1)}°/s > 15`);
+    if (sm.yawMax > 90 || sm.pitchMax > 90) jitter.push(`turn jump ${Math.max(sm.yawMax, sm.pitchMax).toFixed(0)}°/s > 90 (1.5°/frame)`);
+    if (sm.fovMax > 240) jitter.push(`zoom jump ${sm.fovMax.toFixed(0)}°/s > 240 (4°/frame)`);
+    if (sm.stepMax > 1) jitter.push(`position jump ${sm.stepMax.toFixed(2)} m/frame > 1`);
+    if (sm.reversals > sm.frames / 1000) jitter.push(`${sm.reversals} direction reversals in ${sm.frames} frames`);
+    hard.push(...jitter);
     const pass = hard.length === 0 && hidden / n < 0.02;
-    return { pass, info: `${n} samples · framing/inside/graze ${hard.length} (must be 0) · hidden ${hidden} (${(100 * hidden / n).toFixed(1)} %) | ` + out.join(' ') + (hard.length ? ' | ' + hard.slice(0, 4).join(' | ') : '') };
+    return { pass, info: `${n} samples · framing/inside/graze/jitter ${hard.length} (must be 0) · hidden ≥1 s ${hidden} (${(100 * hidden / n).toFixed(1)} %), brief ${brief} · teleport-excused frames ${excused} · yaw p95 ${smoothAll.yawP95.toFixed(1)}°/s, max step ${smoothAll.stepMax.toFixed(2)} m, zoom max ${smoothAll.fovMax.toFixed(0)}°/s, reversals ${smoothAll.reversals}/${smoothAll.frames} | ` + out.join(' ') + (hard.length ? ' | ' + hard.slice(0, 4).join(' | ') : '') };
   });
 
   await check('SHUNT Displace drops the victim off an open edge for a ring-out', () => {
