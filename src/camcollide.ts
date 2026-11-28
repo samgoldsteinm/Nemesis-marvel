@@ -118,7 +118,7 @@ export class CamCollider {
    * Distance from `a` toward `b` to the first solid cell (Infinity if the segment is clear). Solid cells right at
    * the start (the focus point hugging a wall or a prop) are skipped for up to 0.8 m.
    */
-  march(a: THREE.Vector3, b: THREE.Vector3): number {
+  march(a: THREE.Vector3, b: THREE.Vector3, skip = 0.8): number {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-4) return Infinity;
@@ -129,7 +129,7 @@ export class CamCollider {
       const s = this.solidAt(a.x + dx * k, a.y + dy * k, a.z + dz * k);
       // Only the start's own cell may be skipped: skipping further let a ray that began against a wall pass
       // straight through it (the camera ended up outside the walled arenas).
-      if (leaving) { if (!s || t > 0.8) leaving = false; else continue; }
+      if (leaving) { if (!s || t > skip) leaving = false; else continue; }
       if (s) return t;
     }
     return this.solidAt(b.x, b.y, b.z) ? len : Infinity;

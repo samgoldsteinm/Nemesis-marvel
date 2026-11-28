@@ -1566,6 +1566,7 @@ function frame(now: number) {
   updateNetStat();
   if (match) {
     for (const f of match.fighters) f.animate(rawDt, time);
+    vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
     vcam.update(match.fighters, rawDt, fx.shake);
     hud.update(match, time);
     hud.el.classList.toggle('menu-up', screen !== 'none');

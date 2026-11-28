@@ -641,16 +641,20 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: ok, info: out.join(' ') };
   });
 
-  await check('Camera: never inside or behind walls/buildings, fighters stay in view (every arena, zoom 100/140 %, sampled poses + seeded bouts)', async () => {
-    // tests/camsweep.js: posed sweep (deck grid, corners, far apart, launches, falls, intro/finisher cinematics) and a
-    // seeded CPU-vs-CPU bout per arena; ray casts against the real static meshes from the settled camera.
-    // Strict: the camera is never inside geometry or grazing it. Tolerant (< 2 %): a fighter hidden for a sampled
-    // frame (e.g. pressed into wall decoration that has no collision solid, which no camera can see through).
+  await check('Camera: both fighters always framed on a phone (844x390, HUD + touch buttons kept clear), never inside walls/buildings (every arena, zoom 100/140 %, posed sweep + seeded bouts)', async () => {
+    // tests/camsweep.js: posed sweep (deck grid, corners, far apart, launches, falls, every wall/corner pin and wall
+    // bounce, intro/finisher cinematics) and a seeded CPU bout per arena; framing = both fighters' whole bodies
+    // projected into the safe area at phone aspect, no view steeper than 60°, each fighter >= 4 % of the height.
+    // STRICT (0 allowed): framing failures, camera inside geometry, near-plane grazing.
+    // Named exclusions (by state, inside camsweep.js): cinematics (frame one subject on purpose), fighters out / fallen
+    // below the deck, and the size test (only) while one fighter is airborne > 4 m or the pair is > 20 m apart.
+    // Occlusion (a fighter hidden behind scenery for a sampled frame) is reported and must stay < 2 %.
     const out = [];
-    let n = 0, hidden = 0, hard = [];
+    let n = 0, hidden = 0;
+    const hard = [];
     const tally = (label, r, total) => {
       n += total;
-      for (const f of r.fails) { if (f.kind === 'hidden') hidden++; else hard.push(`${label} ${f.kind} ${f.pose} ${f.detail}`); }
+      for (const f of r.fails) { if (f.kind === 'hidden') hidden++; else hard.push(`${label} ${f.kind} ${f.pose} ${f.detail.slice(0, 90)}`); }
       out.push(`${label}:${r.fails.length}/${total}`);
     };
     for (const arena of ['rooftop', 'overpass', 'construction', 'market', 'archive', 'foundry', 'lab']) {
@@ -661,7 +665,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     }
     window.__game.vcam.userZoom = 1;
     const pass = hard.length === 0 && hidden / n < 0.02;
-    return { pass, info: `${n} samples, hidden ${hidden} (${(100 * hidden / n).toFixed(1)} %), inside/graze ${hard.length} | ` + out.join(' ') + (hard.length ? ' | ' + hard.slice(0, 3).join(' | ') : '') };
+    return { pass, info: `${n} samples · framing/inside/graze ${hard.length} (must be 0) · hidden ${hidden} (${(100 * hidden / n).toFixed(1)} %) | ` + out.join(' ') + (hard.length ? ' | ' + hard.slice(0, 4).join(' | ') : '') };
   });
 
   await check('SHUNT Displace drops the victim off an open edge for a ring-out', () => {

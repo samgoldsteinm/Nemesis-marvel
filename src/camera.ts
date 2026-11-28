@@ -15,7 +15,8 @@ const AVOID: [number, number, number][] = (() => {
     for (const h of [0, 2, 4, 7, 11, -2, -4]) {
       for (const k of [1, 0.7, 0.45, 0.3]) {
         if (!yo && !h && k === 1) continue;
-        out.push([yo, h, k, Math.abs(yo) * 3 + Math.abs(h) * 0.45 + (1 - k) * 7]);
+        // Swinging round or coming closer at a moderate pitch beats craning up (top-down views lose the fight).
+        out.push([yo, h, k, Math.abs(yo) * 2.2 + (h > 0 ? h * 0.9 : -h * 0.5) + (1 - k) * 4]);
       }
     }
   }
@@ -24,6 +25,77 @@ const AVOID: [number, number, number][] = (() => {
 
 // Shared dynamic Versus camera. Frames both fighters plus where a launched body is heading,
 // sits perpendicular to the line between them, and rotates/zooms smoothly so controls stay readable.
+
+/** Base vertical field of view; widened (up to FOV_MAX) when the fighters can't fit the safe area otherwise. */
+const FOV = 57, FOV_MAX = 75;
+/** Steepest acceptable view (degrees below the horizon) for gameplay framing. */
+const MAX_PITCH = 55;
+type Rect = [number, number, number, number]; // x0, x1, y0, y1 in normalised device coords
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3();
+/**
+ * Aim from `p` so the points' bounding box (projected) is centred in the best of the safe rectangles. Returns the
+ * look direction, `fit` (bbox size / rect size; <= 1 fits at this field of view, s means the view must be s× wider)
+ * and the pitch below the horizon in degrees. `fit` is Infinity if a point is behind or right next to the lens.
+ */
+export function solveAim(p: THREE.Vector3, pts: THREE.Vector3[], tanV: number, aspect: number, rects: Rect[]) {
+  const tanH = tanV * aspect;
+  const c = new THREE.Vector3();
+  for (const q of pts) c.add(q);
+  c.divideScalar(Math.max(1, pts.length));
+  const start = c.sub(p).normalize();
+  let best = { dir: start.clone(), fit: Infinity, pitch: 0 };
+  const bbox = (f: THREE.Vector3) => {
+    _r.crossVectors(f, UP).normalize();
+    _u.crossVectors(_r, f);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const q of pts) {
+      _v.copy(q).sub(p);
+      const z = _v.dot(f);
+      if (z < 0.4) return null;
+      const x = _v.dot(_r) / (z * tanH), y = _v.dot(_u) / (z * tanV);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    return [x0, x1, y0, y1];
+  };
+  for (const R of rects) {
+    const f = start.clone();
+    let b = bbox(f);
+    for (let it = 0; it < 3 && b; it++) {
+      // Turn so the box centre lands on the rect centre.
+      const dx = (b[0] + b[1]) / 2 - (R[0] + R[1]) / 2, dy = (b[2] + b[3]) / 2 - (R[2] + R[3]) / 2;
+      _f.copy(f);
+      _r.crossVectors(_f, UP).normalize(); _u.crossVectors(_r, _f);
+      f.addScaledVector(_r, dx * tanH).addScaledVector(_u, dy * tanV).normalize();
+      b = bbox(f);
+    }
+    if (!b) continue;
+    // Exact fit: widening the view scales NDC about the screen centre, so each box edge needs edge/bound (a bound on
+    // the wrong side of the centre can't be reached by widening at all).
+    const need = (v: number, lo: number, hi: number) => (v > hi ? (hi > 0.05 ? v / hi : Infinity) : v < lo ? (lo < -0.05 ? v / lo : Infinity) : 0);
+    const fit = Math.max(need(b[0], R[0], R[1]), need(b[1], R[0], R[1]), need(b[2], R[2], R[3]), need(b[3], R[2], R[3]), (b[1] - b[0]) / (R[1] - R[0]), (b[3] - b[2]) / (R[3] - R[2]));
+    if (fit < best.fit) best = { dir: f.clone(), fit, pitch: (Math.asin(THREE.MathUtils.clamp(-f.y, -1, 1)) * 180) / Math.PI };
+  }
+  return best;
+}
+
+/** How far the view must widen (1 = fits) to show the points from p when looking along dir (same rules as solveAim). */
+export function fitForDir(p: THREE.Vector3, dir: THREE.Vector3, pts: THREE.Vector3[], tanV: number, aspect: number, rects: Rect[]) {
+  const tanH = tanV * aspect;
+  _r.crossVectors(dir, UP).normalize(); _u.crossVectors(_r, dir);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const q of pts) {
+    _v.copy(q).sub(p);
+    const z = _v.dot(dir);
+    if (z < 0.4) return Infinity;
+    const x = _v.dot(_r) / (z * tanH), y = _v.dot(_u) / (z * tanV);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const need = (v: number, lo: number, hi: number) => (v > hi ? (hi > 0.05 ? v / hi : Infinity) : v < lo ? (lo < -0.05 ? v / lo : Infinity) : 0);
+  let best = Infinity;
+  for (const R of rects) best = Math.min(best, Math.max(1e-3, need(x0, R[0], R[1]), need(x1, R[0], R[1]), need(y0, R[2], R[3]), need(y1, R[2], R[3])));
+  return best;
+}
+const FIT_MAX = Math.tan(THREE.MathUtils.degToRad(FOV_MAX / 2)) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
 export class VersusCamera {
   cam: THREE.PerspectiveCamera;
@@ -64,6 +136,24 @@ export class VersusCamera {
   lastHit = { blocked: false, pulled: false, yaw: 0, h: 0, why: '' };
   /** Fighters' head points this frame (each must see the camera too, not just the focus between them). */
   private heads: THREE.Vector3[] = [];
+  /** Fighters' body points this frame (feet, head, both sides) for framing. */
+  private bodies: THREE.Vector3[] = [];
+  /** Touch controls on screen: keep the fighters out of the button cluster (bottom right). */
+  touchSafe = false;
+  private fovNow = FOV;
+  private framedOnly: [number, number, number] | null = null;
+  /** Emergency vantage point currently held (null = normal camera). */
+  private hold: THREE.Vector3 | null = null;
+  /** The current detour only frames the fighters (nothing sees them unobstructed): keep it while it still does. */
+  private tier2 = false;
+  private aimDir = new THREE.Vector3(0, 0, -1);
+  /** Last frame's framing (debug / tests): fit > 1 means the view was widened. */
+  lastFrame = { fit: 0, pitch: 0, fov: FOV };
+  /** Safe screen rectangles (NDC): below the HUD bars; with touch controls, either above the buttons or left of them. */
+  private rects(): Rect[] {
+    const top = 0.66;
+    return this.touchSafe ? [[-0.9, 0.9, -0.08, top], [-0.9, 0.26, -0.86, top]] : [[-0.9, 0.9, -0.86, top]];
+  }
 
   constructor(aspect: number) {
     this.cam = new THREE.PerspectiveCamera(57, aspect, 0.1, 600);
@@ -82,7 +172,15 @@ export class VersusCamera {
       if (f.state === 'launched' || f.state === 'swing' || f.state === 'fly') pts.push(this.onDeck(f.pos.clone().addScaledVector(f.vel, 0.45).setY(Math.max(-2, f.pos.y + f.vel.y * 0.2))));
     }
     this.heads = [];
-    for (const f of fs) if (f.state !== 'out' && f.pos.y > -1) this.heads.push(f.pos.clone().setY(f.pos.y + f.def.height * 0.85));
+    this.bodies = [];
+    for (const f of fs) {
+      if (f.state === 'out' || f.pos.y <= -1) continue;
+      this.heads.push(f.pos.clone().setY(f.pos.y + f.def.height * 0.85));
+      const r = (f.def.radius ?? 0.5) * 0.9;
+      this.bodies.push(f.pos.clone().setY(f.pos.y + 0.02), f.pos.clone().setY(f.pos.y + f.def.height + 0.1),
+        f.pos.clone().add(new THREE.Vector3(r, f.def.height * 0.5, 0)), f.pos.clone().add(new THREE.Vector3(-r, f.def.height * 0.5, 0)),
+        f.pos.clone().add(new THREE.Vector3(0, f.def.height * 0.5, r)), f.pos.clone().add(new THREE.Vector3(0, f.def.height * 0.5, -r)));
+    }
     if (pts.length === 0) pts.push(new THREE.Vector3(0, 1, 0));
     const mid = new THREE.Vector3();
     for (const p of pts) mid.add(p);
@@ -174,13 +272,80 @@ export class VersusCamera {
       this.cam.position.y += (Math.random() - 0.5) * s;
       this.cam.position.z += (Math.random() - 0.5) * s;
     }
-    this.cam.lookAt(this.target.x, this.target.y - 0.15, this.target.z);
+    if (this.cinematic || !this.bodies.length) {
+      this.cam.lookAt(this.target.x, this.target.y - 0.15, this.target.z);
+      this.setFov(FOV, dt, snap);
+    } else {
+      // Aim so both fighters' whole bodies sit in the safe area (HUD / touch buttons excluded); widen the view if
+      // they can't fit otherwise. Measured before this: in ~40 % of sampled frames on a phone a fighter was under the
+      // touch buttons, off screen, or the view looked almost straight down.
+      const tanV = Math.tan(THREE.MathUtils.degToRad(FOV / 2)), rects = this.rects(), aspect = this.cam.aspect;
+      let a = solveAim(camPos, this.bodies, tanV, aspect, rects);
+      const bad = (x: { fit: number; pitch: number }) => x.fit > FIT_MAX || x.pitch > 58;
+      // A held vantage point (see below) stays until the normal camera frames well again.
+      if (this.hold && !snap) {
+        const h = solveAim(this.hold, this.bodies, tanV, aspect, rects);
+        if (a.fit <= 1.15 && a.pitch <= MAX_PITCH) this.hold = null;
+        else if (!bad(h)) { camPos.copy(this.hold); this.cam.position.copy(camPos); this.pos.copy(camPos); a = h; }
+        else this.hold = null;
+      }
+      if (bad(a) && this.collider) {
+        // Last resort: a vantage point over the deck that frames both at a sane pitch (pinned in a corner, flung
+        // past the lens, a stale detour). Held until the normal camera frames well again, so it can't flicker.
+        const C = this.collider, d = this.room ?? { hw: this.deck.circle || this.deck.hw, hd: this.deck.circle || this.deck.hd };
+        let bestP: THREE.Vector3 | null = null, bestA = a, bestS = Infinity;
+        for (const fx of [-0.75, -0.4, 0, 0.4, 0.75]) for (const fz of [-0.75, 0, 0.75]) for (const y of [4, 7, 10]) {
+          const q = new THREE.Vector3(fx * d.hw, Math.min(y, this.maxY), fz * d.hd);
+          if (C.solidAt(q.x, q.y, q.z) || C.solidAt(q.x, q.y + 0.6, q.z) || C.solidAt(q.x, q.y - 0.6, q.z)) continue;
+          const b = solveAim(q, this.bodies, tanV, aspect, rects);
+          let hidden = 0;
+          for (const hd of this.heads) if (C.march(hd, q, 1.6) < hd.distanceTo(q)) hidden++;
+          const sc = b.fit + (b.pitch > MAX_PITCH ? 3 : 0) + hidden * 1.5 + q.distanceTo(camPos) * 0.02;
+          if (sc < bestS) { bestS = sc; bestP = q; bestA = b; }
+        }
+        if (bestP && !bad(bestA)) { camPos.copy(bestP); this.cam.position.copy(bestP); this.pos.copy(bestP); this.hold = bestP.clone(); a = bestA; }
+      }
+      if (a.fit > FIT_MAX && this.collider) {
+        // Emergency: even the widest view can't hold both from here (a detour that went stale, a fighter flung
+        // past the lens). Back away from the fighters through free space (and up a little) until it can.
+        const C = this.collider, q = camPos.clone(), away = a.fit < Infinity ? a.dir.clone().negate() : camPos.clone().sub(this.target).setY(0).normalize();
+        for (let i = 0; i < 20 && a.fit > FIT_MAX; i++) {
+          q.addScaledVector(away, 0.6); q.y = Math.min(q.y + 0.15, this.maxY);
+          if (this.room && (Math.abs(q.x) > this.room.hw || Math.abs(q.z) > this.room.hd)) break;
+          if (C.solidAt(q.x, q.y, q.z)) break;
+          const b = solveAim(q, this.bodies, tanV, aspect, rects);
+          if (b.fit < a.fit) { a = b; camPos.copy(q); this.cam.position.copy(q); this.pos.copy(q); }
+        }
+      }
+      if (a.fit < Infinity) {
+        // Ease the aim, but never so slowly that a fighter leaves the safe area: if the eased direction no longer
+        // frames them (and the ideal one does), snap.
+        const kd = snap ? 1 : 1 - Math.exp(-22 * dt);
+        this.aimDir.lerp(a.dir, kd).normalize();
+        let fitNow = fitForDir(camPos, this.aimDir, this.bodies, tanV, aspect, rects);
+        if (fitNow > Math.max(1, a.fit) * 1.02) { this.aimDir.copy(a.dir); fitNow = a.fit; }
+        const want = fitNow > 1 ? THREE.MathUtils.radToDeg(2 * Math.atan(tanV * fitNow * 1.03)) : FOV;
+        this.setFov(Math.min(FOV_MAX, want), dt, snap);
+      } else {
+        this.aimDir.copy(_v.set(this.target.x, this.target.y - 0.15, this.target.z).sub(camPos).normalize());
+        this.setFov(FOV, dt, snap);
+      }
+      this.cam.lookAt(this.cam.position.clone().add(this.aimDir));
+      this.lastFrame = { fit: a.fit, pitch: a.pitch, fov: this.fovNow };
+    }
     // A touch of dutch tilt on heavy impacts.
     if (this.punch > 0) this.cam.rotateZ(Math.sin(this.punch * 9) * 0.035 * this.punch);
     // Controls follow where the camera actually looks (it may have swung round an obstacle).
     const viewYaw = this.avoidYaw ? Math.atan2(camPos.x - this.target.x, camPos.z - this.target.z) : this.yaw;
     this.fwd.set(-Math.sin(viewYaw), 0, -Math.cos(viewYaw));
     this.right.set(Math.cos(viewYaw), 0, -Math.sin(viewYaw));
+  }
+
+  private setFov(want: number, dt: number, snap: boolean) {
+    const k = snap || want > this.fovNow ? 1 : 1 - Math.exp(-2 * dt); // widen at once (never lose a fighter), settle back slowly
+    const f = this.fovNow + (want - this.fovNow) * k;
+    if (Math.abs(f - this.cam.fov) > 0.01) { this.cam.fov = f; this.cam.updateProjectionMatrix(); }
+    this.fovNow = f;
   }
 
   /** Framing point of a fighter who has left the deck: held at the edge at about shoulder height. */
@@ -201,29 +366,57 @@ export class VersusCamera {
   private collide(camPos: THREE.Vector3, dt: number, snap: boolean) {
     const C = this.collider!;
     const F = this.target;
-    if (this.room) { camPos.x = THREE.MathUtils.clamp(camPos.x, -this.room.hw, this.room.hw); camPos.z = THREE.MathUtils.clamp(camPos.z, -this.room.hd, this.room.hd); }
-    const off = camPos.clone().sub(F);
-    const cine = !!this.cinematic;
+    // Keep inside the room by pulling in along the line from the action (an x/z clamp slid the camera along the
+    // wall into a corner and lost the side-on view).
     const room = this.room;
-    const inRoom = (p: THREE.Vector3) => { if (room) { p.x = THREE.MathUtils.clamp(p.x, -room.hw, room.hw); p.z = THREE.MathUtils.clamp(p.z, -room.hd, room.hd); } return p; };
-    const pose = (yo: number, h: number, k = 1, out = new THREE.Vector3()) => inRoom(out.copy(off).setY(0).multiplyScalar(k).applyAxisAngle(UP, yo).add(F).setY(Math.min(Math.max(camPos.y + h, 2, F.y + 0.5), this.maxY))); // never a floor-level lens
+    const inRoom = (p: THREE.Vector3) => {
+      if (!room) return p;
+      const dx = p.x - F.x, dz = p.z - F.z;
+      let t = 1;
+      if (Math.abs(p.x) > room.hw && Math.abs(dx) > 1e-6) t = Math.min(t, (Math.sign(dx) * room.hw - F.x) / dx);
+      if (Math.abs(p.z) > room.hd && Math.abs(dz) > 1e-6) t = Math.min(t, (Math.sign(dz) * room.hd - F.z) / dz);
+      t = Math.max(0, t);
+      p.x = THREE.MathUtils.clamp(F.x + dx * t, -room.hw, room.hw);
+      p.z = THREE.MathUtils.clamp(F.z + dz * t, -room.hd, room.hd);
+      return p;
+    };
+    // Candidates swing the full fitted offset and are pulled into the room each on their own (swinging the already
+    // shortened one left every far-side spot too close to frame both fighters).
+    const off = camPos.clone().sub(F);
+    const baseY = camPos.y; // pose() may write into camPos itself, so read the fitted height once
+    inRoom(camPos);
+    const cine = !!this.cinematic;
+    const pose = (yo: number, h: number, k = 1, out = new THREE.Vector3()) => inRoom(out.copy(off).setY(0).multiplyScalar(k).applyAxisAngle(UP, yo).add(F).setY(Math.min(Math.max(baseY + h, 2, F.y + 0.5), this.maxY))); // never a floor-level lens
     const heads = this.heads;
-    const sees = (from: THREE.Vector3, p: THREE.Vector3) => C.march(from, p) >= from.distanceTo(p);
+    // The focus can sit inside a canopy / wall cells too (fighters in a corner): same generous start as the heads.
+    const sees = (from: THREE.Vector3, p: THREE.Vector3) => C.march(from, p, 1.6) >= from.distanceTo(p);
     // Room around the lens too (a beam right beside the camera fills the near plane even if the view is clear).
     const roomy = (p: THREE.Vector3) => { const r = 0.6; return !C.solidAt(p.x, p.y, p.z) && !C.solidAt(p.x + r, p.y, p.z) && !C.solidAt(p.x - r, p.y, p.z) && !C.solidAt(p.x, p.y + r, p.z) && !C.solidAt(p.x, p.y - r, p.z) && !C.solidAt(p.x, p.y, p.z + r) && !C.solidAt(p.x, p.y, p.z - r); };
     // In frame: a detour that sees everyone but looks at the floor between them is no good (closer poses in halls).
-    const d1 = new THREE.Vector3(), d2 = new THREE.Vector3();
-    const framed = (p: THREE.Vector3, h: THREE.Vector3) => d1.copy(h).sub(p).normalize().dot(d2.copy(F).sub(p).normalize()) > 0.74; // ~42°
-    const seen = (p: THREE.Vector3) => roomy(p) && sees(F, p) && heads.every((h) => sees(h, p));
-    // The fitted pose frames the fighters by construction; detours must prove it (cinematics frame their subject).
-    const clearOf = (p: THREE.Vector3) => seen(p) && (cine || heads.every((h) => framed(p, h)));
-    // When nothing is clear: prefer room + focus visible, then fighters in frame, then fighters visible.
-    const score = (p: THREE.Vector3) => (!roomy(p) || !sees(F, p) ? -1 : heads.reduce((n, h) => n + (framed(p, h) ? 2 : 0) + (sees(h, p) ? 1 : 0), 0));
+    // Framing: from this spot, can both fighters' whole bodies be aimed into the safe area, at a sane pitch, with at
+    // most a moderately widened view? (The real projection: an angle cone let near-overhead views through.)
+    const tanV = Math.tan(THREE.MathUtils.degToRad(FOV / 2)), rects = this.rects(), aspect = this.cam.aspect;
+    const fitAt = (p: THREE.Vector3) => { const a = solveAim(p, this.bodies, tanV, aspect, rects); return a.pitch > MAX_PITCH ? Infinity : a.fit; };
+    const FIT_OK = 1.25; // up to ~68° field of view
+    // A fighter pressed against a wall has their head inside the wall's cells: let those sight lines start further out.
+    const headSees = (h: THREE.Vector3, p: THREE.Vector3) => C.march(h, p, 1.6) >= h.distanceTo(p);
+    const seen = (p: THREE.Vector3) => roomy(p) && sees(F, p) && heads.every((h) => headSees(h, p));
+    const clearOf = (p: THREE.Vector3) => seen(p) && (cine || fitAt(p) <= FIT_OK);
+    // When nothing is clear: room + focus visible first, then how well it frames, then fighters visible.
+    // Framing dominates (a view with both fighters on screen beats one that sees past a pillar but loses one).
+    const score = (p: THREE.Vector3) => {
+      if (!roomy(p)) return -10;
+      const fa = cine ? 1 : fitAt(p);
+      return (fa <= 1.4 ? 8 : fa < Infinity ? 4 / fa : -6) + (sees(F, p) ? 1 : 0) + heads.reduce((n, h) => n + (headSees(h, p) ? 1 : 0), 0);
+    };
     const tmp = new THREE.Vector3();
-    const blocked = !seen(pose(0, 0, 1, tmp));
+    const blocked = !clearOf(pose(0, 0, 1, tmp));
     if (blocked) {
       // Keep the current detour while it still works; otherwise take the cheapest clear one (or the least bad).
-      if (!(this.avoidYawT || this.avoidHT || this.avoidKT !== 1) || !clearOf(pose(this.avoidYawT, this.avoidHT, this.avoidKT, tmp))) {
+      const cur = pose(this.avoidYawT, this.avoidHT, this.avoidKT, tmp);
+      const keep = (this.avoidYawT || this.avoidHT || this.avoidKT !== 1) && (clearOf(cur) || (this.tier2 && roomy(cur) && fitAt(cur) <= 1.4));
+      if (!keep) {
+        this.tier2 = false;
         let best: [number, number, number] | null = null, bestScore = -Infinity, bestAny: [number, number, number] = [0, 0, 1];
         for (const [yo, h, k] of AVOID) {
           if (cine && (h > 5 || k < 0.7)) continue; // cinematics stay low and near their distance: swing round instead
@@ -235,10 +428,39 @@ export class VersusCamera {
           const sc = score(p) * 10 + frac;
           if (sc > bestScore) { bestScore = sc; bestAny = [yo, h, k]; }
         }
-        [this.avoidYawT, this.avoidHT, this.avoidKT] = best ?? bestAny;
+        if (!best && !cine) {
+          // Global search around the action (cluttered walled rooms: tanks, towers): every direction, a few
+          // distances and heights, expressed as the same yaw/height/scale offsets so it eases like any detour.
+          const offYaw = Math.atan2(off.x, off.z), Lh = Math.max(1, Math.hypot(off.x, off.z));
+          let bestCost = Infinity;
+          let best2: [number, number, number] | null = null, best3: [number, number, number] | null = null;
+          // Heights from the deck, not the focus (with a fighter launched high the focus is up in the air too).
+          const wideOk = (p: THREE.Vector3) => seen(p) && fitAt(p) <= 1.4; // up to the widest view
+          for (let i = 0; i < 24; i++) {
+            const rel = wrap((i * Math.PI) / 12 - offYaw); // absolute yaw i·15°
+            for (const dist of [8, 12, 16, 21]) for (const hh of [2.5, 4.5, 7, 10]) {
+              const kk = dist / Lh, h = hh - baseY;
+              const p = pose(rel, h, kk, tmp);
+              if (!wideOk(p)) {
+                // Second tier: fighters under a canopy / behind a counter can't be seen from anywhere, but they can
+                // still be framed from a sensible spot (better than a least-bad pose looking at the floor).
+                if (!best2 && roomy(p) && sees(F, p) && fitAt(p) <= 1.4) best2 = [rel, h, kk];
+                // Third tier: inside the room looking across, framing both even if scenery is partly in the way.
+                else if (!best2 && !best3 && roomy(p) && fitAt(p) <= 1.4) best3 = [rel, h, kk];
+                continue;
+              }
+              const cost = Math.abs(rel) * 2.2 + Math.abs(dist - Lh) * 0.15 + hh * 0.4;
+              if (cost < bestCost) { bestCost = cost; best = [rel, h, kk]; }
+            }
+          }
+          if (!best) this.framedOnly = best2 ?? best3;
+        }
+        if (!best && this.framedOnly) this.tier2 = true;
+        [this.avoidYawT, this.avoidHT, this.avoidKT] = best ?? this.framedOnly ?? bestAny;
+        this.framedOnly = null;
       }
-    } else { this.avoidYawT = 0; this.avoidHT = 0; this.avoidKT = 1; }
-    const k = snap ? 1 : 1 - Math.exp(-(blocked ? 6 : 1.8) * dt);
+    } else { this.avoidYawT = 0; this.avoidHT = 0; this.avoidKT = 1; this.tier2 = false; }
+    const k = snap ? 1 : 1 - Math.exp(-(blocked ? 9 : 1.8) * dt);
     this.avoidYaw += (this.avoidYawT - this.avoidYaw) * k;
     this.avoidH += (this.avoidHT - this.avoidH) * k;
     this.avoidK += (this.avoidKT - this.avoidK) * k;
@@ -248,11 +470,14 @@ export class VersusCamera {
     // Hard guarantee: if this pose still isn't clear (focus or a fighter hidden, or no room around the lens), slide
     // the camera toward a pivot above the action and stop at the first clear point. Pulling straight toward the
     // focus (hip height) dropped the camera to the floor in the middle of the fight in small walled rooms.
-    const P = F.clone().setY(Math.min(F.y + (cine ? 0.6 : 2.5), this.maxY));
+    // Pivot above and behind the action (toward the camera), never straight overhead.
+    const back = new THREE.Vector3(off.x, 0, off.z);
+    if (back.lengthSq() > 1e-4) back.normalize().multiplyScalar(cine ? 0 : 3.5);
+    const P = inRoom(F.clone().add(back).setY(Math.min(F.y + (cine ? 0.6 : 2.2), this.maxY)));
     if (C.solidAt(P.x, P.y, P.z)) P.copy(F);
     const at = (t: number, out = tmp) => out.copy(camPos).lerp(P, t);
     let tNeed = 0, why = '';
-    const ok = (p: THREE.Vector3) => (blocked || this.avoidYaw || this.avoidH || this.avoidK !== 1 ? clearOf(p) : seen(p));
+    const ok = (p: THREE.Vector3) => clearOf(p) || (this.tier2 && roomy(p) && fitAt(p) <= 1.4);
     if (!ok(camPos)) {
       // First clear point toward the pivot; if there is none, the best-scoring one (never just the pivot itself:
       // in a hall with fighters far apart that looked at the floor with nobody in frame).
@@ -262,7 +487,8 @@ export class VersusCamera {
         const q = at(t);
         if (ok(q)) { tNeed = t; break; }
         const sc = score(q);
-        if (sc > bestS) { bestS = sc; bestT = t; }
+        // Only slide for a real gain, never into a spot that can't frame both (between far-apart fighters).
+        if (sc > bestS + 0.5 && (cine || fitAt(q) < Infinity)) { bestS = sc; bestT = t; }
       }
       if (tNeed < 0) tNeed = bestT;
       why = `slid ${(tNeed * 100).toFixed(0)}% to pivot`;

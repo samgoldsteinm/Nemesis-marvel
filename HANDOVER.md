@@ -136,6 +136,7 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 | 11-28 | Rage: the R tap works while walking/running (the neutral-stick requirement is gone) and also from guard/lift. Grabs easier: reach radii+0.9→+1.25, works unless the target is behind you (facing > −0.15, was 0.3), whiffed grab 20→14 ticks, and a grab pressed up to 6 ticks before a light (non-launch) punch lands catches the puncher instead (`TUNING.grabBeatsWindow`, "CAUGHT!"). |
 | 11-28 | Camera collision (user: "the camera goes out of the map / inside a building"): `src/camcollide.ts` voxelises each arena's static opaque geometry (deck, huts, girders, walls, every surrounding building) into a 1 m occupancy grid once per layout (`Arena.camCollider()` / time-sliced `camColliderStep(ms)` from the frame loop; the online loading phase waits for it). `VersusCamera.collide`: a pose is clear when the focus and each fighter's head see it and there's room around the lens; if the fitted pose isn't, ease to the cheapest clear detour from a generated grid (`AVOID`: yaw swing × height × distance scale — closer/higher or closer/lower for halls); if the result still isn't clear, slide toward a pivot 2.5 m above the action and stop at the first clear point (snap in, ease out). Fighters falling off the map are framed at the edge at shoulder height (`onDeck`); the lens never goes below y = 1 or 2 m for detours; Overpass camera stays under the roof (`maxY`); walled arenas keep it inside the room (`room`); cinematics use it too; controls follow the actual view direction. `tests/camsweep.js` (`camSweep` posed sweep, `camBout` seeded CPU bouts, ground truth = ray casts against the real meshes; fighters pressed into scenery and poses where no camera position could see everyone are reported separately) + a check in checks.cjs |
 | 11-28 | Walled-arena collision: Core Lab's four north-wall consoles and four corner pillars, and Market Square's bus-shelter glass back + front posts are now solid (`cover()`); fighters used to walk into them, which hid them from the camera |
+| 11-28 | Camera framing (user: on Foundry the camera went top-down at the floor with both fighters at/over the screen edges; "no matter where you are you should see both fighters"): `solveAim` aims so both fighters' whole bodies (feet, head, sides) project into the safe area — below the HUD bars and, with touch controls on (`touchSafe`), clear of the button cluster (two candidate rects: above the buttons / left of them) — and widens the field of view (57° → up to 75°, instantly; narrows slowly) when they can't fit; detours must pass the same projection test at ≤ 55° pitch (`fitAt`), the fallback pivot is above *and behind* the action (never overhead), walled rooms pull the camera in along its line (not an x/z clamp into a corner), a global search (24 directions × distances × deck-relative heights) plus tiers (framed-only, framed-from-inside-the-room) when nothing is unobstructed, an aim snap when easing would lose a fighter, and an emergency held vantage point when even 75° can't hold both. Detour costs prefer swinging round / coming closer over rising. `tests/camsweep.js` `frameCheck` (phone 844×390) + wall/corner pin and wall-bounce poses |
 
 ## 5. Problems we hit and how they were fixed (don't repeat these)
 
@@ -222,6 +223,23 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 - The Press Start screen is `screen = 'start'`; test hooks (`__game.start`) bypass it.
 
 **Camera**
+- The occlusion sweep said 0 failures while players lost the fighters off screen (11-28, Foundry top-down shot): it
+  only ray-cast for *obstruction*, never projected the fighters into the actual view. The camera's own "framed"
+  test was a 42° cone around the view axis, which ignored the 57° vertical field of view, the phone's wide aspect,
+  the HUD and the touch buttons, so near-overhead fallbacks counted as framed. Measured with the new framing metric
+  (phone 844×390, both bodies inside the safe area, pitch ≤ 60°, each fighter ≥ 4 % of the height) on the 7 arenas
+  × zoom 70/100/140 + wall pins/bounces: posed sweep 629 framing failures / 1,661 poses and seeded bouts 1,233 /
+  4,428 sampled frames before → 0 / 1,650 and 0 / 4,424 after (occlusion: 1.4 % of posed checks, 0.4 % of bout
+  frames, mostly fighters bounced against a wall at head height or under the Market shelter). Always test
+  framing by projecting the fighters through the real camera, at a phone aspect, not with an angle cone.
+- Named framing exclusions in the check (by state, not a percentage): cinematics (one subject on purpose), fighters
+  out / fallen below the deck, and the *size* test only while one fighter is airborne > 4 m or the pair is > 20 m
+  apart (both still must be fully on screen).
+- `pose()` wrote into `camPos` while reading `camPos.y` for the height: the final camera height differed from the
+  candidate that had been checked. Read the fitted height once (`baseY`).
+- A fighter pressed against a wall (or two under the Market shelter) has their head inside solid cells: sight
+  lines from heads/focus may start 1.6 m out (`march(a, b, skip)`), and a framed-only tier keeps them on screen when
+  nothing can see them unobstructed.
 - "Camera goes inside a building / can't see the map" (11-28): the camera only fitted its distance to the fighters
   (up to 28 m × zoom) and knew nothing about geometry, so near deck edges, with a launched fighter, or following one
   falling off the map it backed into the surrounding buildings (inside them you see their interior rooms), behind

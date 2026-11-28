@@ -5,6 +5,45 @@
 //   hidden  - a fighter on the deck (not out / not fallen below the deck) is hidden behind solid geometry
 //   graze   - the near plane is within 0.25 m of a surface (shows building interiors)
 // Returns { poses, fails: [{arena, zoom, pose, kind, detail}] }.
+// Phone-landscape framing (844x390). Safe area in normalised device coords: below the HUD bars, inside the
+// screen edges, and out of the touch-button cluster at the bottom right.
+const PHONE_ASPECT = 844 / 390;
+const SAFE = { x0: -0.96, x1: 0.96, y0: -0.96, y1: 0.76, touchX: 0.32, touchY: -0.1 };
+/**
+ * Framing check for the current camera: both fighters' whole bodies (feet, head, both sides) must project into the
+ * safe area; the view must not be steeper than 60° down; each fighter must take at least 4 % of the screen height.
+ * Returns '' when fine, else the reason. Fighters out of the bout / fallen below the deck are ignored.
+ */
+// eslint-disable-next-line no-unused-vars
+function frameCheck(G, T, fighters) {
+  const cam = G.vcam.cam;
+  cam.updateMatrixWorld();
+  const fwd = new T.Vector3(); cam.getWorldDirection(fwd);
+  const pitch = Math.asin(Math.min(1, -fwd.y)) * 180 / Math.PI;
+  if (pitch > 60) return `steep ${pitch.toFixed(0)}° down`;
+  const right = new T.Vector3().crossVectors(fwd, new T.Vector3(0, 1, 0)).normalize();
+  for (const F of fighters) {
+    if (F.state === 'out' || F.pos.y < -1.5) continue;
+    const h = F.def.height, r = (F.def.radius ?? 0.5) * 0.8;
+    const feet = F.pos.clone().setY(F.pos.y + 0.05), head = F.pos.clone().setY(F.pos.y + h);
+    const mid = F.pos.clone().setY(F.pos.y + h * 0.5);
+    const pts = [feet, head, mid.clone().addScaledVector(right, r), mid.clone().addScaledVector(right, -r)];
+    for (const p of pts) {
+      if (p.clone().sub(cam.position).dot(fwd) < 0.2) return `${F.def.id} behind the camera`;
+      const q = p.clone().project(cam);
+      if (q.x < SAFE.x0 || q.x > SAFE.x1 || q.y < SAFE.y0 || q.y > SAFE.y1) return `${F.def.id} off screen (${q.x.toFixed(2)},${q.y.toFixed(2)})`;
+      if (q.x > SAFE.touchX && q.y < SAFE.touchY) return `${F.def.id} under the touch buttons (${q.x.toFixed(2)},${q.y.toFixed(2)})`;
+    }
+    // Named exclusion (size test only; both must still be fully on screen, checked above): when one fighter is
+    // airborne > 4 m (top of a launch) or the two are > 20 m apart, the pair spans so much that both are small.
+    const live = fighters.filter((q) => q.state !== 'out' && q.pos.y >= -1.5);
+    const apex = live.some((q) => ['launched', 'air', 'fly'].includes(q.state) && q.pos.y > 4) || (live.length === 2 && live[0].pos.distanceTo(live[1].pos) > 20);
+    const size = (head.clone().project(cam).y - feet.clone().project(cam).y) / 2;
+    if (size < 0.04 && !apex) return `${F.def.id} tiny (${(size * 100).toFixed(1)} % of height)`;
+  }
+  return '';
+}
+
 // eslint-disable-next-line no-unused-vars
 async function camSweep(arenaId, zoom, opts = {}) {
   const G = window.__game, T = window.THREE;
@@ -14,6 +53,9 @@ async function camSweep(arenaId, zoom, opts = {}) {
   G.disableCPU();
   G.setManual(true);
   const m = G.match, cam = G.vcam, fs = m.fighters;
+  const aspect0 = cam.cam.aspect;
+  cam.cam.aspect = opts.aspect ?? PHONE_ASPECT; cam.cam.updateProjectionMatrix();
+  cam.touchSafe = opts.touch ?? true;
   m.introT = 0; // no READY banner in screenshots
   cam.userZoom = zoom;
   // Ground-truth occluders: opaque static meshes, double-sided proxies (the game's own materials cull back faces).
@@ -77,6 +119,18 @@ async function camSweep(arenaId, zoom, opts = {}) {
   }
   for (let i = 0; i < 6; i++) { const [ax, az] = i < 4 ? [[-1, -1], [1, -1], [-1, 1], [1, 1]][i].map((k, j) => k * (j ? hd : hw) * 0.85) : deckPt(); const [bx, bz] = deckPt(); poses.push({ name: `intro shot ${i}`, a: [ax, 0, az], b: [bx, 0, bz], cine: 'intro' }); }
   for (let i = 0; i < 6; i++) { const [ax, az] = i < 4 ? [[-1, 1], [1, 1], [-1, -1], [1, -1]][i].map((k, j) => k * (j ? hd : hw) * 0.85) : deckPt(); poses.push({ name: `finisher cine ${i}`, a: [ax, 0, az], b: [ax + 1.6, 0, az * 0.95], cine: 'finisher' }); }
+  // Pinned against / bounced off every wall and corner: the other fighter mid-arena, right next to them, or
+  // launched into the wall.
+  {
+    const W = circle ? [] : [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [0.5, 1], [-0.5, -1]];
+    for (const [wx, wz] of W) {
+      const x = wx * (hw - 0.7), z = wz * (hd - 0.7);
+      const inX = -Math.sign(x) * 1.8, inZ = -Math.sign(z) * 1.8;
+      poses.push({ name: `wall ${wx},${wz} vs mid`, a: [x, 0, z], b: [0, 0, 0] });
+      poses.push({ name: `wall ${wx},${wz} vs close`, a: [x, 0, z], b: [x + inX, 0, z + inZ] });
+      poses.push({ name: `wall ${wx},${wz} bounce`, a: [x * 0.5, 0, z * 0.5], b: [x, 2.2, z], bState: 'launched' });
+    }
+  }
   // Drop poses that would put a standing fighter somewhere it can't be.
   for (let i = poses.length - 1; i >= 0; i--) {
     const P = poses[i];
@@ -130,9 +184,14 @@ async function camSweep(arenaId, zoom, opts = {}) {
       }
       if (bad && !anyView(tgt, want)) { noView.push(`${arenaId}@${zoom} ${P.name} ${bad}`); break; }
       if (bad) { fails.push({ arena: arenaId, zoom, pose: P.name, frame: f, kind: 'hidden', detail: `${bad}cam ${cp.toArray().map((v) => v.toFixed(1))}` }); break; }
+      if (!P.cine && f >= 49) { // settled (cinematics frame one subject on purpose)
+        const fr = frameCheck(G, T, fs);
+        if (fr) { fails.push({ arena: arenaId, zoom, pose: P.name, frame: f, kind: 'frame', detail: `${fr} cam ${cp.toArray().map((v) => v.toFixed(1))}` }); break; }
+      }
     }
   }
   cam.cinematic = null;
+  cam.cam.aspect = aspect0; cam.cam.updateProjectionMatrix();
   return { poses: n, fails, embedded, noView };
 }
 
@@ -151,6 +210,9 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
     G.enableCPUs('hard');
     const m = G.match, cam = G.vcam;
     cam.userZoom = zoom;
+    const aspect0 = cam.cam.aspect;
+    cam.cam.aspect = PHONE_ASPECT; cam.cam.updateProjectionMatrix();
+    cam.touchSafe = true;
     m.introT = 0;
     const dbl = new T.MeshBasicMaterial({ side: T.DoubleSide });
     const occ = [];
@@ -192,9 +254,11 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
         for (const r of [6, 10, 14, 19]) { for (let a = 0; a < 16 && !any; a++) for (const y of [2, 5, 8, 12]) { const c = new T.Vector3(tg.x + Math.sin(a * Math.PI / 8) * r, y, tg.z + Math.cos(a * Math.PI / 8) * r); if (firstHit(c, tg)) continue; if (want.every((p) => { const h = firstHit(c, p); return !h || h.dist > h.len - 0.35; })) { any = true; break; } } if (any) break; }
         if (!any) { noView.push(`${arenaId} ${p1}v${p2} t${m.tick} ${why}`); continue; }
       }
+      if (!why && !cam.cinematic) { const fr = frameCheck(G, T, m.fighters); if (fr) why = 'frame ' + fr + ' [' + JSON.stringify(cam.lastHit) + ' fit ' + (+cam.lastFrame.fit).toFixed(2) + ' F ' + m.fighters.map((q) => q.state + '@' + q.pos.toArray().map((v) => v.toFixed(1))).join(' ') + ']'; }
       if (why) fails.push({ arena: arenaId, zoom, pose: `${p1}v${p2} t${m.tick}`, kind: why.split(' ')[0], detail: `${why} cam ${cp.toArray().map((v) => v.toFixed(1))}${cam.cinematic ? ' (cine)' : ''}` });
     }
   }
   G.disableCPU();
+  G.vcam.cam.aspect = window.innerWidth / window.innerHeight; G.vcam.cam.updateProjectionMatrix();
   return { checks, fails, embedded, noView };
 }
