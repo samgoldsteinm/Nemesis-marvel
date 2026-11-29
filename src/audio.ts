@@ -477,32 +477,132 @@ class Track {
     if (st % 8 === 0) tone(t, deg(0, 1), deg(0, 1), this.spb * 3, 0.18, { type: 'sine', dest: this.out });
   }
 
-  private fightStep(t: number, s: number) {
+  // ---- fight music: one original song per arena (SONGS below), played by a shared step sequencer
+  private song(): Song { return SONGS[this.variant] ?? SONGS.rooftop; }
+  /** Frequency of degree `d` in this song's key and scale, `oct` octaves above D1. */
+  private n(d: number, oct = 1) { const S = this.song(); return D1 * 2 ** (oct + (S.root + S.scale[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7)) / 12); }
+  private fightStep(t0: number, s: number) {
+    const S = this.song();
     const st = s % 16, bar = Math.floor(s / 16), sect = Math.floor(bar / 4) % 4; // A A B A, 4 bars each
-    const over = this.variant === 'overpass' || this.variant === 'lab';
-    // Riff in D phrygian (degrees; -1 = rest). Section B moves up to Bb/C for lift.
-    const A = over ? [0, -1, 0, 0, 1, -1, 0, -1, 0, 0, 3, -1, 1, -1, 0, 6 - 7] : [0, -1, 0, 1, -1, 0, -1, 0, 0, -1, 3, -1, 2, 1, -1, 0];
-    const B = over ? [5 - 7, -1, 5 - 7, 5 - 7, 6 - 7, -1, 5 - 7, -1, 3, -1, 3, 1, -1, 1, 0, -1] : [5 - 7, -1, 5 - 7, 6 - 7, -1, 5 - 7, 6 - 7, -1, 3, -1, 3, 4, -1, 3, 1, -1];
-    const riff = sect === 2 ? B : A;
-    const n = riff[st];
+    const t = t0 + (st % 2 ? S.swing * this.spb : 0); // swing pushes the off 16ths late
+    const riff = sect === 2 ? S.B : S.A;
+    const nn = riff[st];
     const drop = bar % 16 === 15 && st >= 8; // a half-bar gap before the turnaround
-    if (n !== -1 && !drop) this.bass(t, deg(n, 1), this.spb * (riff[(st + 1) % 16] === -1 ? 1.7 : 0.9), st % 4 === 0 ? 1 : 0.8);
-    // Kick: four-ish with syncopation; snare 2 & 4; hats 8ths (16ths when hot).
-    const kicks = over ? [0, 3, 6, 8, 11, 14] : [0, 6, 8, 10];
-    if (!drop && kicks.includes(st)) this.kick(t, st % 8 === 0 ? 1 : 0.75);
-    if (!drop && (st === 4 || st === 12)) this.snare(t, 1);
-    if (st % 2 === 0) this.hat(t, st % 4 === 2 ? 0.8 : 0.5, st === 14);
+    if (nn !== -1 && !drop) this.bass(t, this.n(nn, 1), this.spb * (riff[(st + 1) % 16] === -1 ? 1.7 : 0.9), st % 4 === 0 ? 1 : 0.8);
+    if (!drop && S.kick.includes(st)) this.kick(t, st % 8 === 0 ? 1 : 0.75);
+    if (!drop && S.snare.includes(st)) this.snare(t, 1);
+    if (S.hats === 16 || st % 2 === 0) this.hat(t, st % 4 === 2 ? 0.8 : 0.5, st === 14);
     else this.hat(t, 0.45, false, this.hot);
-    if (st === 14 && bar % 2 === 1) metal(t, deg(1, 4), 0.35, 0.14, this.out, 0.4);
-    // Tension riser over the last bar of every 8.
-    if (bar % 8 === 7 && st === 0) { noise(t, this.spb * 16, 'bandpass', 300, 1.5, 0.12, { dest: this.out, f1: 6000, attack: this.spb * 15 }); tone(t, deg(0, 2), deg(0, 4), this.spb * 16, 0.06, { type: 'sawtooth', dest: this.out, attack: this.spb * 15, filter: ['lowpass', 3000] }); }
-    if (bar % 8 === 0 && st === 0 && bar > 0) { metal(t, deg(0, 4), 1, 0.18, this.out, 0.6); noise(t, 0.6, 'lowpass', 1200, 0.5, 0.2, { dest: this.out, send: 0.4 }); }
-    // Intensity layer (Danger / Rage): stabs on the off-beats and a high octave pedal.
-    if (st === 2 || st === 10) this.stab(t, sect === 2 ? [deg(5, 3), deg(0, 4)] : [deg(0, 3), deg(1, 3)], this.spb * 1.5, 1, this.hot);
-    if (st % 4 === 0) tone(t, deg(0, 4), deg(0, 4), this.spb * 0.8, 0.05, { type: 'square', dest: this.hot, filter: ['lowpass', 2500] });
+    // Chords: two bars each; section B starts two chords further on.
+    const chord = S.chords[(Math.floor(bar / 2) + (sect === 2 ? 2 : 0)) % S.chords.length];
+    if (S.pad && st === 0 && bar % 2 === 0) this.pad(t, chord.map((d) => this.n(d, 3)), this.spb * 30, S.pad);
+    // Signature instrument of this arena.
+    S.sig(this, t, st, bar, sect, chord, drop);
+    // Tension riser over the last bar of every 8, crash on the downbeat after.
+    if (bar % 8 === 7 && st === 0) { noise(t, this.spb * 16, 'bandpass', 300, 1.5, 0.12, { dest: this.out, f1: 6000, attack: this.spb * 15 }); tone(t, this.n(0, 2), this.n(0, 4), this.spb * 16, 0.06, { type: 'sawtooth', dest: this.out, attack: this.spb * 15, filter: ['lowpass', 3000] }); }
+    if (bar % 8 === 0 && st === 0 && bar > 0) { metal(t, this.n(0, 4), 1, 0.18, this.out, 0.6); noise(t, 0.6, 'lowpass', 1200, 0.5, 0.2, { dest: this.out, send: 0.4 }); }
+    // Intensity layer (Danger / Rage): off-beat stabs of the current chord and a high pedal.
+    if (st === 2 || st === 10) this.stab(t, chord.slice(0, 2).map((d) => this.n(d, 3)), this.spb * 1.5, 1, this.hot);
+    if (st % 4 === 0) tone(t, this.n(0, 4), this.n(0, 4), this.spb * 0.8, 0.05, { type: 'square', dest: this.hot, filter: ['lowpass', 2500] });
     if (st === 0 && bar % 2 === 0) this.kick(t, 0.6, this.hot);
   }
+  // Instruments used by the signatures (public so SONGS can call them).
+  pluck(t: number, f: number, dur: number, v = 1, bright = 2600) { tone(t, f, f, dur, 0.09 * v, { type: 'sawtooth', dest: this.out, send: 0.35, filter: ['lowpass', bright, 2, 500] }); tone(t, f * 2, f * 2, dur * 0.5, 0.03 * v, { type: 'triangle', dest: this.out }); }
+  bell(t: number, f: number, v = 1) { for (const [k, a] of [[1, 0.06], [2.76, 0.025], [5.4, 0.012]] as const) tone(t, f * k, f * k, 1.6, a * v, { type: 'sine', dest: this.out, send: 0.7 }); }
+  organ(t: number, fs: number[], dur: number, v = 1) { for (const f of fs) { tone(t, f, f, dur, 0.045 * v, { type: 'square', dest: this.out, send: 0.25, filter: ['lowpass', 1800] }); tone(t, f * 2, f * 2, dur, 0.03 * v, { type: 'triangle', dest: this.out }); } }
+  anvil(t: number, f: number, v = 1) { metal(t, f, 0.5, 0.16 * v, this.out, 0.35); noise(t, 0.03, 'highpass', 3000, 0.7, 0.18 * v, { dest: this.out }); }
+  hammer(t: number, v = 1) { noise(t, 0.05, 'bandpass', 900, 2, 0.35 * v, { dest: this.out, drive: 0.4 }); tone(t, 180, 90, 0.06, 0.25 * v, { type: 'triangle', dest: this.out }); }
+  chug(t: number, v = 1) { noise(t, 0.05, 'bandpass', 500, 1.2, 0.16 * v, { dest: this.out }); }
+  blip(t: number, f: number, v = 1) { tone(t, f, f * 1.5, 0.06, 0.05 * v, { type: 'square', dest: this.out, send: 0.4, filter: ['lowpass', 4000] }); }
+  arp(t: number, f: number, dur: number, v: number, cutoff: number) { tone(t, f, f, dur, 0.06 * v, { type: 'square', dest: this.out, send: 0.3, filter: ['lowpass', cutoff, 6, 400] }); }
+  get sixteenth() { return this.spb; }
+  note(d: number, oct = 1) { return this.n(d, oct); }
 }
+
+/** An arena's fight song. Degrees index `scale` (7 notes) from the key `root` (semitones above D); -1 = rest. */
+interface Song {
+  root: number; scale: number[]; swing: number;
+  A: number[]; B: number[]; kick: number[]; snare: number[]; hats: 8 | 16;
+  chords: number[][]; pad: number;
+  sig: (tr: Track, t: number, st: number, bar: number, sect: number, chord: number[], drop: boolean) => void;
+}
+const PHRYG = [0, 1, 3, 5, 7, 8, 10], MINOR = [0, 2, 3, 5, 7, 8, 10], HARM = [0, 2, 3, 5, 7, 8, 11], DORIAN = [0, 2, 3, 5, 7, 9, 10], PHRYG_DOM = [0, 1, 4, 5, 7, 8, 10];
+/** All original: written for this game, no borrowed melodies. */
+const SONGS: Record<string, Song> = {
+  // Rooftop "Breakline": the main theme. Gritty D phrygian riff, straight rock kit, a metal ping.
+  rooftop: {
+    root: 0, scale: PHRYG, swing: 0,
+    A: [0, -1, 0, 1, -1, 0, -1, 0, 0, -1, 3, -1, 2, 1, -1, 0], B: [-2, -1, -2, -1, -1, -2, -1, -1, 3, -1, 3, 4, -1, 3, 1, -1],
+    kick: [0, 6, 8, 10], snare: [4, 12], hats: 8, chords: [[0, 2, 4], [1, 3, 5]], pad: 0,
+    sig: (tr, t, st, bar) => { if (st === 14 && bar % 2 === 1) metal(t, tr.note(1, 4), 0.35, 0.14, tr.out, 0.4); },
+  },
+  // Overpass "Night Freight": E phrygian, driving syncopated kick, a train-wheel chug on the off 16ths, a siren sweep.
+  overpass: {
+    root: 2, scale: PHRYG, swing: 0,
+    A: [0, -1, 0, 0, 1, -1, 0, -1, 0, 0, 3, -1, 1, -1, 0, -1], B: [-2, -1, -2, -2, -1, -1, -2, -1, 3, -1, 3, 1, -1, 1, 0, -1],
+    kick: [0, 3, 6, 8, 11, 14], snare: [4, 12], hats: 8, chords: [[0, 2, 4], [-2, 0, 2]], pad: 0,
+    sig: (tr, t, st, bar, _s, _c, drop) => {
+      if (!drop && st % 2 === 1) tr.chug(t, st % 4 === 3 ? 1 : 0.6);
+      if (bar % 8 === 4 && st === 0) tone(t, tr.note(4, 4), tr.note(4, 5), tr.sixteenth * 12, 0.035, { type: 'sawtooth', dest: tr.out, send: 0.6, filter: ['bandpass', 1800, 3] });
+    },
+  },
+  // Skyline Site "Rivet Line": C dorian funk bass, hammer hits in a 3-3-2 pattern, a rising pluck at phrase ends.
+  construction: {
+    root: -2, scale: DORIAN, swing: 0.08,
+    A: [0, -1, -1, 0, -1, -1, 0, -1, 4, -1, 3, -1, 2, -1, 0, -1], B: [3, -1, -1, 3, -1, -1, 3, -1, 5, -1, 4, -1, 3, -1, 1, -1],
+    kick: [0, 7, 10], snare: [4, 12], hats: 16, chords: [[0, 2, 4, 6], [3, 5, 7]], pad: 0.5,
+    sig: (tr, t, st, bar) => {
+      if ([0, 3, 6].includes(st % 8) && (st < 8 || bar % 2 === 0)) tr.hammer(t, st === 0 ? 1 : 0.6);
+      if (bar % 4 === 3 && st >= 12) tr.pluck(t, tr.note(st - 8, 3), tr.sixteenth * 1.5, 0.8);
+    },
+  },
+  // Market Square "Neon Bazaar": G harmonic minor, swung groove, offbeat organ stabs, a snaking pluck melody.
+  market: {
+    root: 5, scale: HARM, swing: 0.2,
+    A: [0, -1, -1, 0, -1, 0, -1, -1, -3, -1, -1, -3, -1, -2, -1, -1], B: [3, -1, -1, 3, -1, 2, -1, -1, 1, -1, -1, 1, -1, -1, -3, -1],
+    kick: [0, 8, 11], snare: [4, 12], hats: 16, chords: [[0, 2, 4], [3, 5, 7], [-3, -1, 1], [4, 6, 8]], pad: 0,
+    sig: (tr, t, st, bar, sect, chord) => {
+      if (st === 2 || st === 6 || st === 10 || st === 14) tr.organ(t, chord.map((d) => tr.note(d, 3)), tr.sixteenth * 1.2, st === 6 ? 1 : 0.7);
+      const mel = sect === 2 ? [7, -1, 6, -1, 4, -1, 6, 7, 8, -1, 7, -1, 6, -1, 4, -1] : [4, -1, -1, 5, 4, -1, 2, -1, 1, -1, 2, -1, 4, -1, -1, -1];
+      if (bar % 2 === 1 && mel[st] !== -1) tr.pluck(t, tr.note(mel[st], 3), tr.sixteenth * 1.6, 0.9, 3200);
+    },
+  },
+  // The Archive "Dust and Vellum": B natural minor, half-time drums, harpsichord-style arpeggios, a bell on each bar.
+  archive: {
+    root: -3, scale: MINOR, swing: 0,
+    A: [0, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, -2, -1, -1, -1], B: [-3, -1, -1, -1, -1, -1, -3, -1, -1, -1, -1, -1, -2, -1, -1, -1],
+    kick: [0, 10], snare: [8], hats: 8, chords: [[0, 2, 4], [-2, 0, 2], [-3, -1, 1], [-1, 1, 3]], pad: 0.8,
+    sig: (tr, t, st, bar, _s, chord) => {
+      const up = [chord[0], chord[1], chord[2], chord[0] + 7];
+      const order = [0, 1, 2, 3, 2, 1, 0, 1];
+      if (st % 2 === 0) tr.pluck(t, tr.note(up[order[(st / 2) % 8]], 3), tr.sixteenth * 2.2, 0.85, 3600);
+      if (st === 0) tr.bell(t, tr.note(chord[0], 4), bar % 4 === 0 ? 1 : 0.6);
+    },
+  },
+  // Foundry Roof "Anvil Works": A-flat phrygian dominant, stomping beat, anvil strikes on 2 and 4, a molten low drop.
+  foundry: {
+    root: -6, scale: PHRYG_DOM, swing: 0,
+    A: [0, -1, 0, -1, 1, -1, 0, -1, 0, -1, 2, 1, -1, 0, -1, -1], B: [3, -1, 3, -1, 2, -1, 1, -1, 2, -1, 1, -1, 0, -1, 1, -1],
+    kick: [0, 2, 8, 10], snare: [4, 12], hats: 8, chords: [[0, 2, 4], [1, 3, 5]], pad: 0,
+    sig: (tr, t, st, bar) => {
+      if (st === 4 || st === 12) tr.anvil(t, tr.note(0, 4), st === 12 ? 1 : 0.8);
+      if (st === 15 && bar % 2 === 1) tr.anvil(t, tr.note(1, 4), 0.5);
+      if (st === 0 && bar % 4 === 0) tone(t, tr.note(0, 1), tr.note(0, 0), tr.sixteenth * 14, 0.18, { type: 'sawtooth', dest: tr.grit, filter: ['lowpass', 400] });
+    },
+  },
+  // Core Lab "Containment": F minor at the fastest tempo, a resonant 16th arpeggio whose filter sweeps, sci-fi blips.
+  lab: {
+    root: 3, scale: MINOR, swing: 0,
+    A: [0, -1, -1, 0, -1, -1, 0, -1, -1, 0, -1, -1, 3, -1, 2, -1], B: [-2, -1, -1, -2, -1, -1, -2, -1, -1, -2, -1, -1, 1, -1, 0, -1],
+    kick: [0, 4, 8, 12], snare: [4, 12], hats: 16, chords: [[0, 2, 4], [-2, 0, 2], [-4, -2, 0], [-1, 1, 3]], pad: 0.4,
+    sig: (tr, t, st, bar, _s, chord) => {
+      const up = [chord[0], chord[1], chord[2], chord[0] + 7, chord[2], chord[1]];
+      const sweep = 700 + 2600 * (0.5 + 0.5 * Math.sin(((bar * 16 + st) / 64) * Math.PI * 2));
+      tr.arp(t, tr.note(up[st % 6], 3), tr.sixteenth * 0.9, 1, sweep);
+      if (st === 7 && bar % 2 === 0) tr.blip(t, tr.note(4, 5), 0.8);
+    },
+  },
+};
 
 let cur: Track | null = null;
 let timer: number | null = null;

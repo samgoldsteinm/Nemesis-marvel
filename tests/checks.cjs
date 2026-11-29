@@ -335,6 +335,29 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: JSON.stringify({ rounds: m.round, lives: L.map((l) => [l.loser, l.how, l.stats.map((s) => `${s.hits}h/${s.dmg.toFixed(0)}d`)]), last: m.fighters.map((f) => `${f.stats.hits}h/${f.stats.dmg.toFixed(0)}d`), total: [sum(0, 'hits'), sum(1, 'hits')] }) };
   });
 
+  await check('Music: every arena has its own fight track; no clipping, levels within a few dB', async () => {
+    const A = await import('/src/audio.ts');
+    const out = {}, sigs = [];
+    let pass = true;
+    for (const arena of ['rooftop', 'overpass', 'construction', 'market', 'archive', 'foundry', 'lab']) {
+      const buf = await A.renderOffline('fight', 4, { variant: arena, intensity: 1 });
+      const L = buf.getChannelData(0);
+      let peak = 0, sum = 0;
+      for (let i = 0; i < L.length; i++) { peak = Math.max(peak, Math.abs(L[i])); sum += L[i] * L[i]; }
+      const db = 20 * Math.log10(Math.sqrt(sum / L.length));
+      // Coarse loudness envelope (50 ms windows) as a fingerprint: two arenas sharing a track would match.
+      const env = []; for (let i = 0; i + 2205 <= L.length; i += 2205) { let e = 0; for (let k = i; k < i + 2205; k++) e += L[k] * L[k]; env.push(Math.sqrt(e / 2205)); }
+      sigs.push(env);
+      out[arena] = { db: +db.toFixed(1), peak: +peak.toFixed(2) };
+      if (peak > 0.95 || db < -28 || db > -15) pass = false;
+    }
+    const corr = (a, b) => { const n = Math.min(a.length, b.length); let ma = 0, mb = 0; for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; } ma /= n; mb /= n; let x = 0, ya = 0, yb = 0; for (let i = 0; i < n; i++) { x += (a[i] - ma) * (b[i] - mb); ya += (a[i] - ma) ** 2; yb += (b[i] - mb) ** 2; } return x / Math.sqrt(ya * yb); };
+    let maxCorr = 0;
+    for (let i = 0; i < sigs.length; i++) for (let j = i + 1; j < sigs.length; j++) maxCorr = Math.max(maxCorr, corr(sigs[i], sigs[j]));
+    if (maxCorr > 0.9) pass = false;
+    return { pass, info: JSON.stringify(out) + ` most similar pair corr ${maxCorr.toFixed(2)}` };
+  });
+
   await check('Aerin flight dash costs energy and cannot be chained', () => {
     const m = T.setup('aerin', 'basalt');
     const [a] = m.fighters;
