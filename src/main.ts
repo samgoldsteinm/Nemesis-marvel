@@ -37,6 +37,7 @@ import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppD
 import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked } from './progress';
 import { renderRewards, rewardsState, altPicker, RewardsTab } from './rewards';
 import { skinDef, altCss, validAlt } from './alts';
+import { QuickMatch } from './quickmatch';
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
@@ -582,6 +583,14 @@ const online = new Online({
   onFight: () => { trackers.forEach((t) => t.reset()); paused = false; if (screen !== 'none' && screen !== 'pause') showScreen('none'); },
   leave: () => { endIntro(); sceneWarm = true; if (match) { match.dispose(); match = null; } hud.show(false); touchRoot.classList.add('off'); paused = false; setup.mode = 'cpu'; startMusic('menu'); },
 });
+/** Quick Match: random opponent over the relay; it hosts/joins an ordinary room, then the online lobby takes over. */
+const qm = new QuickMatch({
+  host: () => { online.host(); return online.code; },
+  join: (code) => online.join(code),
+  drop: () => { online.close(); online.error = ''; if (qm.searching) showScreen('online'); },
+  connected: () => online.connected,
+  onChange: () => { if (screen === 'online') rerender(); },
+});
 // ------------------------------------------------------------ friends (see friends.ts)
 const friends = new Friends();
 let friendsReturn: Screen = 'title';
@@ -706,13 +715,25 @@ function onlineAct(a: string, arg?: string): boolean {
     case 'swap': return true;
     case 'select': case 'netlobby': online.changeFighters(); return true;
     case 'netleave': onlineLeaveAsk(); return true;
-    case 'title': case 'online-leave': online.close(); online.error = ''; act('title-raw'); return true;
+    case 'title': case 'online-leave': qm.stop(false); online.close(); online.error = ''; act('title-raw'); return true;
     case 'resume': paused = false; showScreen('none'); return true;
   }
   return false;
 }
 function renderOnline() {
   const err = online.error ? `<p class="net-err">${online.error}</p>` : '';
+  if (qm.searching) {
+    const n = qm.others;
+    return `
+    <div class="screen online-screen">
+      <div class="topbar"><button class="pill" data-nav data-act="qm-cancel">← Cancel</button><h2>Quick match</h2><span></span></div>
+      <div class="net-body qm-body">
+        <div class="qm-radar"><span></span><span></span><span></span></div>
+        <p class="net-status"><span class="dot ${qm.stage !== 'search' ? 'ok' : ''}"></span>${qm.stage === 'search' ? 'Searching for an opponent…' : 'Opponent found, connecting…'}</p>
+        <p class="note">${n ? `${n} other player${n === 1 ? '' : 's'} searching` : 'No one else is searching right now. Keep this open, or invite a friend.'} · ${qm.seconds}s</p>
+      </div>
+    </div>`;
+  }
   if (!online.active) return `
     <div class="screen online-screen">
       <div class="topbar"><button class="pill" data-nav data-act="title">← Back</button><h2>Play online</h2><span></span></div>
@@ -720,6 +741,7 @@ function renderOnline() {
         ${err}
         <div class="net-me"><span>Playing as</span><b>${playerName || 'no name yet'}</b><button class="pill" data-nav data-act="profile">${playerName ? 'Change name' : 'Set your name'}</button><button class="pill" data-nav data-act="friends">👥 Friends</button></div>
         <div class="net-cards">
+          <div class="net-card"><h3>Quick match</h3><p>Play the next person who's also searching. No code needed.</p><button class="btn2 primary" data-nav data-act="qm-start">Find opponent</button></div>
           <div class="net-card"><h3>Host a match</h3><p>Get a room code and send it (or the link) to a friend.</p><button class="btn2 primary" data-nav data-act="online-host">Host</button></div>
           <div class="net-card"><h3>Join a match</h3><p>Enter the code your friend gave you.</p>
             <input id="roomCode" class="net-code-in" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -1289,6 +1311,8 @@ function act(a: string, arg?: string) {
     case 'tut-retry': tutorial.restartLesson(); act('resume'); break;
     case 'start': startPressed(); break;
     case 'online': online.error = ''; showScreen('online'); break;
+    case 'qm-start': if (online.active) online.close(); online.error = ''; qm.start(); showScreen('online'); break;
+    case 'qm-cancel': qm.stop(false); online.close(); online.error = ''; showScreen('online'); break;
     case 'online-host': online.host(); break;
     case 'online-join': { const el = document.getElementById('roomCode') as HTMLInputElement | null; online.join(el?.value ?? ''); break; }
     case 'online-copy': try { void navigator.clipboard.writeText(online.shareUrl); toast('Link copied'); } catch { toast(online.shareUrl); } break;
@@ -1787,6 +1811,7 @@ const hooks = {
   online,
   friends,
   cpus: () => cpus,
+  qm: () => qm,
   training: trainer,
   tutorial,
   arcade,
