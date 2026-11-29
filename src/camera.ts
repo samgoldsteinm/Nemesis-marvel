@@ -123,7 +123,8 @@ export class VersusCamera {
   height = 7;
   target = new THREE.Vector3(0, 1, 0);
   private pos = new THREE.Vector3(0, 8, 16);
-  cinematic: { focus: () => THREE.Vector3; yaw: number; dist: number; h: number; t: number } | null = null;
+  /** Cinematic shot: focus, yaw/dist/h around it; `orbit` rad/s (default 0.35), `fov` override, `snap` = cut (consumed). */
+  cinematic: { focus: () => THREE.Vector3; yaw: number; dist: number; h: number; t: number; orbit?: number; fov?: number; snap?: boolean } | null = null;
   fwd = new THREE.Vector3(0, 0, -1);
   /** Brief zoom-in on heavy impacts. */
   punch = 0;
@@ -242,6 +243,7 @@ export class VersusCamera {
       // Grabbed: power grapples hoist the victim overhead within a few frames — leave room above in advance.
       if (f.state === 'grabbed') this.ahead.push(f.pos.clone().setY(f.pos.y + f.def.height + 2.6));
     }
+    if (this.cinematic?.snap) { snap = true; this.cinematic.snap = false; } // a cut between cinematic shots
     if (this.anchor && !this.cinematic && this.bodies.length) { this.anchoredUpdate(dt, shake, snap || this.wasCine); this.wasCine = false; return; }
     if (!this.wasCine) { this.cam.clearViewOffset(); this.wasCine = true; }
     this.aPrevOk = false; // a cinematic may cut: the 0.9 m/frame clamp restarts after it
@@ -266,7 +268,7 @@ export class VersusCamera {
       const c = this.cinematic;
       c.t += dt;
       focus = c.focus();
-      wantYaw = c.yaw + c.t * 0.35;
+      wantYaw = c.yaw + c.t * (c.orbit ?? 0.35);
       wantDist = c.dist;
       wantH = c.h;
     } else {
@@ -340,7 +342,7 @@ export class VersusCamera {
     }
     if (this.cinematic || !this.bodies.length) {
       this.cam.lookAt(this.target.x, this.target.y - 0.15, this.target.z);
-      this.setFov(FOV, dt, snap);
+      this.setFov(this.cinematic?.fov ?? FOV, dt, snap);
     } else {
       // Aim so both fighters' whole bodies sit in the safe area (HUD / touch buttons excluded); widen the view if
       // they can't fit otherwise. Measured before this: in ~40 % of sampled frames on a phone a fighter was under the

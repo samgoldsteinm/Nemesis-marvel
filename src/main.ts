@@ -40,6 +40,7 @@ import { skinDef, altCss, validAlt } from './alts';
 import { QuickMatch } from './quickmatch';
 import { a11y } from './a11y';
 import { MOVE_DESC, moveCost } from './movedesc';
+import { FinisherCine } from './finishers';
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
@@ -475,6 +476,7 @@ function setZoom(z: number) {
   try { localStorage.setItem('bl.zoom', String(camZoom)); } catch { /* */ }
 }
 const introEl = document.getElementById('intro')!;
+const finCine = new FinisherCine(document.body);
 function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) { victory.finish(); victory = null; } victoryDone = false; }
 /** Victory cinematic after the final K.O. (presentational only; skipped when intros are off or for test matches). */
 let victory: VictoryCine | null = null, victoryDone = false, matchCine = false;
@@ -1880,6 +1882,7 @@ function frame(now: number) {
   if (match) {
     for (const f of match.fighters) f.animate(feelDt, time);
     vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
+    finCine.update(match.fighters, vcam); // finisher shots, letterbox and title card (presentation only)
     vcam.update(match.fighters, rawDt, a11y.shake ? fx.shake : 0); // Screen shake setting (accessibility)
     arena.setCutaway(vcam.cut);
     hud.update(match, time);

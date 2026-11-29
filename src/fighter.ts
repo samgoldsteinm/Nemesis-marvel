@@ -10,6 +10,7 @@ import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
 import { REELING } from './combo';
+import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, FINISHER_IMPACT, stopFinFx, heldTilt, type FinFx } from './finishers';
 import { a11y } from './a11y';
 
 export type FState =
@@ -20,7 +21,6 @@ export type FState =
   | 'finisher' | 'finished' | 'ko' | 'out' | 'victory' | 'idleLock' | 'powerCharge' | 'pgrapple';
 
 /** Finisher tick of each fighter's big impact (presentation cue only). */
-const FINISHER_IMPACT: Record<string, number> = { ember: 70, magna: 85, vanta: 100, rift: 102, basalt: 82, tether: 90, aerin: 88, shunt: 100 };
 
 /** Longest R press (ticks) that still counts as a tap for Rage. */
 const TAP_R = 24;
@@ -111,6 +111,8 @@ export class Fighter {
   line: THREE.Line;
   private lineGeo: THREE.BufferGeometry;
   finisherData: { start: THREE.Vector3; yaw0: number } | null = null;
+  /** Cosmetic finisher effects (beams); never in snapshots (netplay FIGHTER_SKIP). */
+  finFx: FinFx | null = null;
   lastLaunchSpeed = 0;
   hitSide = 1;
 
@@ -264,6 +266,7 @@ export class Fighter {
   }
 
   setState(s: FState) {
+    if (this.state === 'finisher' && s !== 'finisher') { stopFinFx(this); this.rig.root.visible = true; }
     if (s === 'launched') this.recUsed = false;
     this.state = s;
     this.t = 0;
@@ -1797,6 +1800,15 @@ export class Fighter {
       case 'launched': return this.lastLaunchSpeed < 11 && this.t < 40 ? once('Hit_Knockback', 50, 'kb' + this.lastHitSerial, undefined, 0.05) : null;
       case 'getup': return once('LayToIdle', 40, 'gu' + this.lastHitSerial, undefined, 0.12);
       case 'victory': return loop(st.victory, 1, 0.3);
+      case 'finisher': {
+        // Per-phase clips of this fighter's finisher (finishers.ts); a phase without a clip uses the procedural pose.
+        const segs = FINISHER_CLIPS[this.def.id] ?? [];
+        let seg: (typeof segs)[number] | null = null;
+        for (const sg of segs) if (sg[0] <= this.t && this.t < sg[0] + sg[2]) seg = sg;
+        if (!seg) return null;
+        return seg[4] ? (hasClip(seg[1]) ? loop(seg[1], 1, 0.12) : null) : once(seg[1], seg[2], 'fin' + seg[0], seg[3], 0.08);
+      }
+      case 'finished': return this.grabbedBy && heldTilt(this.grabbedBy.def.id, this.grabbedBy.t) ? null : this.t < (FINISHER_IMPACT[this.grabbedBy?.def.id ?? ''] ?? 90) ? loop(FINISHED_CLIP, 0.7, 0.15) : null;
       case 'attack': {
         const m = this.move;
         if (!m) return null;
@@ -2233,80 +2245,15 @@ export class Fighter {
     const fwd = new THREE.Vector3(Math.sin(this.finisherData.yaw0), 0, Math.cos(this.finisherData.yaw0));
     const front = (d: number, h: number) => s.clone().addScaledVector(fwd, d).add(new THREE.Vector3(0, h, 0));
     const id = this.def.id;
-    if (t < 30) {
-      o.pos.lerp(front(this.def.radius + o.def.radius + 0.2, 0.3), 0.3);
-    } else if (id === 'ember') {
-      // Inferno: hoist them overhead, then spike them into a rising pillar of fire.
-      if (t < 60) o.pos.lerp(s.clone().add(new THREE.Vector3(0, this.def.height + 0.6, 0)), 0.15);
-      else if (t < 70) o.pos.lerp(front(1.6, 0), 0.5);
-      if (t < 60 && t % 2 === 0) fx.wisp(o.center, new THREE.Color(0xff5a10).multiplyScalar(0.8), 0.7);
-      if (t === 70) { fx.fireball(front(1.6, 0.2), 2.4); fx.ring(front(1.6, 0), 6, 0xff7a3a, 0.6); fx.shake = 1.2; fx.screenFlash = 0.6; sfx.explosion(); }
-      if (t > 70 && t < 100 && t % 2 === 0) for (let i = 0; i < 2; i++) fx.wisp(front(1.6, (t - 70) * 0.12 + Math.random() * 0.6), new THREE.Color(Math.random() < 0.5 ? 0xff4a10 : 0xffb030).multiplyScalar(0.8), 1.0);
-    } else if (id === 'magna') {
-      // Crush Field: float them up inside a spinning shell of shards, compress, and drop.
-      const c = front(2, 2.4);
-      if (t < 85) { o.pos.lerp(c, 0.08); o.yaw += 0.2; }
-      const r = Math.max(0.6, 2.4 - (t - 30) * 0.03);
-      for (let i = 0; i < 3; i++) { const a = t * 0.4 + (i / 3) * Math.PI * 2; fx.trail(o.center.add(new THREE.Vector3(Math.cos(a) * r, Math.sin(a * 0.7) * r * 0.6, Math.sin(a) * r)), 0xff5a7a, 0.16, 0.3); }
-      if (t === 85) { fx.flash(o.center, 1.6, 0xff5a7a, 0.3); fx.ring(o.center, 4, 0xff5a7a, 0.5); fx.shake = 1.1; fx.screenFlash = 0.5; sfx.explosion(); sfx.zap(); }
-      if (t > 85) o.pos.lerp(front(2, 0), 0.35);
-    } else if (id === 'vanta') {
-      // Thousand Cuts: dart through them from every angle in gold streaks.
-      if (t < 98 && t % 7 === 0) {
-        const a = srand() * Math.PI * 2;
-        const from = this.pos.clone();
-        this.pos.copy(o.pos).add(new THREE.Vector3(Math.sin(a) * 1.8, 0, Math.cos(a) * 1.8));
-        this.yaw = Math.atan2(o.pos.x - this.pos.x, o.pos.z - this.pos.z);
-        for (let i = 0; i <= 6; i++) fx.trail(from.clone().lerp(this.pos, i / 6).setY(s.y + 1.1), 0xe8c040, 0.14, 0.3);
-        fx.sparksAt(o.center, 8, 0xe8c040, 7);
-        o.hitFlash = 4;
-        sfx.hit(false);
-      }
-      this.rig.root.visible = t % 7 > 1;
-      if (t === 100) { this.rig.root.visible = true; this.pos.copy(s); fx.flash(o.center, 1.4, 0xe8c040, 0.3); fx.ring(o.pos.clone(), 5, 0xe8c040, 0.5); fx.blur = 0.6; sfx.explosion(); }
-    } else if (id === 'rift') {
-      // Gate Barrage: drop them through a chain of portals, falling faster each time, then slam.
-      const cycle = 16;
-      const k = t - 30;
-      if (k < cycle * 4) {
-        const ph = k % cycle;
-        o.pos.copy(front(2.2, 9 - ph * 0.55));
-        if (ph === 0) { fx.ring(front(2.2, 9), 1.8, 0x7dff6a, 0.3); fx.ring(front(2.2, 0.1), 1.8, 0x7dff6a, 0.3); sfx.teleport(); }
-        if (ph === cycle - 1) { fx.flash(front(2.2, 0.6), 0.7, 0x7dff6a, 0.12); }
-      } else if (k < cycle * 4 + 8) o.pos.lerp(front(2.2, 0), 0.6);
-      if (k === cycle * 4 + 8) { fx.flash(front(2.2, 0.8), 1.6, 0x7dff6a, 0.3); fx.ring(front(2.2, 0), 6, 0x7dff6a, 0.6); fx.shake = 1.2; fx.screenFlash = 0.5; sfx.explosion(); }
-    } else if (id === 'basalt') {
-      if (t < 70) o.pos.lerp(s.clone().add(new THREE.Vector3(0, this.def.height + 0.6, 0)), 0.15);
-      else if (t < 82) o.pos.lerp(front(1.6, 0), 0.5);
-      if (t === 82) { fx.ring(front(1.6, 0), 6, 0xff7a3a, 0.6); fx.burstDebris(front(1.6, 0.2), 40, 0x6a6a72, 10, 0.4); fx.shake = 1.2; fx.screenFlash = 0.7; fx.blur = 0.6; sfx.explosion(); }
-    } else if (id === 'tether') {
-      const ang = (t - 30) * 0.25;
-      const r = 2.2;
-      this.yaw = this.finisherData.yaw0 + ang;
-      if (t < 90) { o.pos.copy(s).add(new THREE.Vector3(Math.sin(this.yaw) * r, 1.2 + Math.sin(t * 0.2) * 0.3, Math.cos(this.yaw) * r)); if (t % 4 === 0) fx.trail(o.center, 0xeaffff, 0.2, 0.6); }
-      if (t === 90) { o.vel.copy(fwd).multiplyScalar(14); o.vel.y = 8; fx.flash(o.center, 1.2, 0xffffff, 0.2); sfx.hit(true); }
-      if (t > 90 && t < 120) { o.pos.addScaledVector(o.vel, 1 / 60); o.vel.y -= 0.5; if (o.pos.y < s.y) { o.pos.y = s.y; o.vel.set(0, 0, 0); } }
-    } else if (id === 'aerin') {
-      if (t < 75) { this.pos.lerp(s.clone().add(new THREE.Vector3(0, 7, 0)), 0.05); o.pos.lerp(this.pos.clone().addScaledVector(fwd, 0.9).add(new THREE.Vector3(0, 0.2, 0)), 0.3); if (t % 2 === 0) fx.trail(this.pos, 0xa070ff, 0.25, 0.5); }
-      else if (t < 88) o.pos.lerp(front(2, 0), 0.4);
-      if (t === 88) { fx.flash(front(2, 1), 3, 0xc9a8ff, 0.35); fx.ring(front(2, 0), 6, 0xa070ff, 0.6); fx.shake = 1.1; fx.screenFlash = 0.7; fx.blur = 0.6; sfx.explosion(); sfx.zap(); }
-      if (t > 95) this.pos.lerp(s, 0.08);
-    } else {
-      // Shunt: scatter strikes from every side.
-      if (t < 100 && t % 14 === 0) {
-        const a = srand() * Math.PI * 2;
-        this.pos.copy(o.pos).add(new THREE.Vector3(Math.sin(a) * 1.4, 0, Math.cos(a) * 1.4));
-        this.yaw = Math.atan2(o.pos.x - this.pos.x, o.pos.z - this.pos.z);
-        fx.flash(o.center, 0.9, this.tpColor, 0.12);
-        fx.sparksAt(o.center, 10, this.tpColor, 7);
-        sfx.hit(true);
-      }
-      if (t === 100) { this.pos.copy(s); fx.flash(o.center, 2.2, this.tpColor, 0.3); fx.ring(o.pos.clone(), 5, this.tpColor, 0.5); sfx.explosion(); }
-    }
+    // Each fighter's own sequence (finishers.ts): deterministic positions, cosmetic effects.
+    runFinisher(this, o, t);
+    void fx; void front;
     o.vel.set(0, 0, 0);
     // Presentation beat (slow-mo, flash, rumble) on each finisher's big impact frame.
     if (t === (FINISHER_IMPACT[id] ?? 100)) this.match.emitFeel({ kind: 'finisher', victim: o, by: this, final: this.match.lives[o.idx] <= 1 });
     if (t === 105) {
+      stopFinFx(this);
+      this.rig.root.visible = true;
       o.health = 0;
       o.stamina = 0;
       o.grabbedBy = null;
@@ -2365,7 +2312,7 @@ export class Fighter {
       case 'fly': pose = P.fly(hs); break;
       case 'teleport': pose = P.teleport(); rate = 40; break;
       case 'recover': pose = P.air(2); break;
-      case 'finisher': pose = this.t < 30 ? P.grab() : this.t < 80 ? P.holdOver() : P.slamS(); rate = 20; break;
+      case 'finisher': pose = finisherPose(this.def.id, this.t, time); rate = 22; break;
       case 'powerCharge': pose = this.t < 18 ? P.charge(time) : P.clapW(); rate = 14; break;
       case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' ? P.crossS() : P.teleport(); rate = 20; break;
       case 'finished': pose = P.launched(); break;
@@ -2396,6 +2343,9 @@ export class Fighter {
         this.leanZ += (targetZ - this.leanZ) * k;
         this.leanX += (targetX - this.leanX) * k;
         this.skinned.model.rotation.set(this.leanX, 0, this.leanZ);
+        // Held overhead in a finisher: lie sideways (limp across the arms, then on the floor where slammed).
+        const tilt = this.state === 'finished' && this.grabbedBy ? heldTilt(this.grabbedBy.def.id, this.grabbedBy.t) : 0;
+        if (tilt) this.skinned.model.rotation.set(0, 0, tilt);
         this.prevVel.copy(this.vel);
       }
     }

@@ -795,6 +795,18 @@
   #perf { position: absolute; right: 12px; bottom: 10px; font: 11px monospace; color: #9f9; background: rgba(0,0,0,.6); padding: 4px 6px; white-space: pre; }
   #toast { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 2px solid var(--hot); padding: 8px 14px; font-weight: 700; z-index: 30; transition: opacity .3s; opacity: 0; pointer-events: none; }
   /* ---------------- cinematic fight intro */
+  /* Finisher cinematic (finishers.ts FinisherCine): letterbox bars + title card in the fighter's colour. */
+  #fincine { position: fixed; inset: 0; z-index: 24; pointer-events: none; }
+  #fincine .lb { position: absolute; left: 0; right: 0; height: 10vh; background: #000; transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+  #fincine .lb.top { top: 0; transform: translateY(-101%); } #fincine .lb.bot { bottom: 0; transform: translateY(101%); }
+  #fincine.on .lb { transform: none; }
+  #fincine .fc-card { position: absolute; left: max(5vw, env(safe-area-inset-left)); bottom: calc(10vh + 3vh); opacity: 0; transform: translateX(-40px) skewX(-8deg); transition: opacity .25s, transform .4s cubic-bezier(.2,.8,.2,1); }
+  #fincine.card .fc-card { opacity: 1; transform: skewX(-8deg); }
+  #fincine .fc-card small { display: block; font: 700 clamp(11px, 1.6vw, 16px)/1 var(--cond, sans-serif); letter-spacing: .4em; color: #fff; opacity: .8; margin-bottom: 4px; }
+  #fincine .fc-name { display: block; font: 900 clamp(30px, 6.5vw, 72px)/0.95 Impact, "Arial Black", sans-serif; color: var(--c, #fff); letter-spacing: .03em; text-shadow: 4px 4px 0 #000, 0 0 28px color-mix(in srgb, var(--c, #fff) 55%, transparent); }
+  #fincine .fc-card i { display: block; height: 5px; margin-top: 8px; width: 0; background: linear-gradient(90deg, var(--c, #fff), transparent); transition: width .5s .15s ease-out; }
+  #fincine.card .fc-card i { width: 110%; }
+  #hud.cine-fin .hud-p, #hud.cine-fin .hud-center { opacity: 0; transition: opacity .3s; }
   #intro { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
   #intro.on { display: block; }
   #intro .lb { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform .5s ease; }

@@ -186,6 +186,29 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: started === 'finisher' && m.ended?.how === 'finisher' && m.ended.winner === a && a.energy < 15, info: `start=${started} end=${m.ended?.how} energy=${a.energy.toFixed(1)}` };
   });
 
+  await check('Every fighter\'s finisher plays to a K.O., cleans up its effects, and replays tick-for-tick identically (online-safe)', () => {
+    const out = [];
+    let pass = true;
+    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
+      const run = () => {
+        const m = T.setup(id, id === 'tether' ? 'magna' : 'tether');
+        const [a, b] = m.fighters;
+        T.faceEachOther(m, 1.6);
+        a.energy = 100; b.health = 20; b.stamina = 5;
+        T.hold(0, ['power', 'grab'], 1);
+        const started = a.state === 'finisher';
+        const trace = [];
+        for (let i = 0; i < 115; i++) { T.idle(1); trace.push(a.pos.x.toFixed(3), a.pos.y.toFixed(3), b.pos.x.toFixed(3), b.pos.y.toFixed(3), b.pos.z.toFixed(3)); }
+        return { started, how: m.ended?.how, vic: b.state, vis: a.rig.root.visible, fx: a.finFx === null, trace: trace.join(',') };
+      };
+      const r1 = run(), r2 = run();
+      const ok = r1.started && r1.how === 'finisher' && r1.vic === 'ko' && r1.vis && r1.fx && r1.trace === r2.trace;
+      if (!ok) pass = false;
+      out.push(`${id}:${ok ? 'ok' : JSON.stringify({ ...r1, trace: undefined, same: r1.trace === r2.trace })}`);
+    }
+    return { pass, info: out.join(' ') };
+  });
+
   await check('Failed finisher with too little energy becomes an ordinary grab', () => {
     const m = T.setup('basalt', 'shunt');
     const [a, b] = m.fighters;
