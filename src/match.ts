@@ -7,6 +7,7 @@ import { VersusCamera } from './camera';
 import { CharacterDef, MoveDef, HitSpec } from './characters';
 import { sfx } from './audio';
 import type { ProjectileHandle } from './vfx';
+import { updateHazards } from './hazards';
 
 const PROJ: Record<ProjKind, { speed: number; color: number; scale: number; trail: number; light: number }> = {
   bolt: { speed: 30, color: 0xc9a8ff, scale: 1.1, trail: 0xa070ff, light: 0xb48cff },
@@ -46,6 +47,8 @@ export class Match {
   round = 1;
   setLives(n: number) { this.livesMax = Math.max(1, Math.round(n)); this.lives = [this.livesMax, this.livesMax]; this.round = 1; }
   events: string[] = [];
+  /** Arena hazards (walled arenas) are on; the training room turns them off. Driven only by `tick` (see hazards.ts). */
+  hazards = true;
 
   constructor(public scene: THREE.Scene, public arena: Arena, public fx: FX, public camera: VersusCamera, defs: [CharacterDef, CharacterDef]) {
     this.camBasis = { fwd: camera.fwd, right: camera.right };
@@ -487,6 +490,7 @@ export class Match {
     this.updateThrownProps();
     this.updateProjectiles(dt);
     this.updateMines(dt);
+    updateHazards(this);
     // Lives left: after the K.O. beat, the loser drops a life and both reset for the next round.
     if (this.ended && !this.finalBout && this.tick - this.ended.tick > 150) { this.nextRound(); return; }
     // Post-bout poses.

@@ -229,7 +229,7 @@ export function buildMarket(a: Arena) {
   }
   merged(s, esc, iron, false);
   // Steam vents (grates) that breathe green steam.
-  const vents: V3[] = [[-6, 0.02, 4], [7.5, 0.02, -5], [-11, 0.02, -7]];
+  const vents: V3[] = [[-6, 0.02, 4], [7.5, 0.02, -5], [-10, 0.02, -2]]; // keep clear of parked props: they are geyser spots (hazards.ts)
   merged(s, vents.map(([x, y, z]) => boxG(1.2, 0.04, 0.8, x, y, z)), std({ color: 0x101414, roughness: 0.5, metalness: 0.7 }), false);
   let steamT = 0;
   a.ambient = (dt) => {

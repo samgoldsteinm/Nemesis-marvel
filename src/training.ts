@@ -103,6 +103,7 @@ export class Training {
   begin(m: Match) {
     this.active = true;
     this.match = m;
+    m.hazards = false; // practice without geysers / coil zaps
     this.rng = new Rng((m.seed ^ 0x5eed1e) >>> 0);
     this.tick = 0;
     this.randUntil = 0;

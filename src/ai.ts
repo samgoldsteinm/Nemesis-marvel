@@ -5,6 +5,7 @@ import type { Fighter } from './fighter';
 import type { Match } from './match';
 import { BOUNDS, Prop } from './arena';
 import { TUNING } from './fighter';
+import { hazardThreat } from './hazards';
 
 // CPU fighter. Perceives distance, altitude, props it can lift, open edges, danger and energy,
 // then commits to short plans with a human-like reaction delay. Difficulty changes decision quality
@@ -203,6 +204,9 @@ export class CPU {
     }
     // 2. Rage when ready and close.
     if (f.rage >= 100 && !f.raging && dist < 6 && f.state === 'ground') { this.set('rage', 4, { press: ['power'] }); return; }
+    // 2b. Standing in a warned arena hazard (vent / hearth / coil range): step out (harder CPUs more reliably).
+    const haz = hazardThreat(this.match, f);
+    if (haz && f.onGround && rnd > this.p.err) { const away = new THREE.Vector3(f.pos.x - haz.x, 0, f.pos.z - haz.z); if (away.lengthSq() < 1e-4) away.set(-f.pos.x, 0, -f.pos.z); this.set('dodge-hazard', 16, { move: away }); return; }
     // 3. Holding a prop: throw it from range.
     if (f.heldProp) {
       if (dist > 3 && dist < 18 && rnd < 0.7) { f.yaw = Math.atan2(toO.x, toO.z); this.set('throw-prop', 4, { press: ['grab'] }); return; }

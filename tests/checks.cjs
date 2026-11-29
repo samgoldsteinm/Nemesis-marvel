@@ -645,6 +645,46 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: outcomes.every((o) => !o.includes('timeout') && !o.includes('ringout')), info: outcomes.join(' ; ') };
   });
 
+  await check('Arena hazards: each walled arena erupts on schedule, hits a fighter on the spot, spares one away from it', async () => {
+    const H = await import('/src/hazards.ts');
+    const out = {};
+    let pass = true;
+    for (const arena of ['market', 'archive', 'foundry', 'lab']) {
+      const m = T.setup('basalt', 'tether', arena);
+      let t = m.tick, h = null;
+      while (t < 3000) { h = H.hazardAt(arena, t); if (h && h.phase === 'fire' && h.t === 0) break; t++; }
+      const [a, b] = m.fighters;
+      const sx = h.spot.x, sz = arena === 'archive' ? h.spot.z + 2 : h.spot.z;
+      const far = Math.abs(sx) > 8 ? -Math.sign(sx) * 6 : 8;
+      // Walk to the tick before the eruption, then put a on the spot and b 6+ m away.
+      T.idle(t - 1 - m.tick);
+      T.place(a, sx + 0.3, sz, 0); T.place(b, far, 6, 0);
+      const s0 = [a.stamina + a.health, b.stamina + b.health];
+      T.idle(2);
+      const hits = m.events.filter((e) => e.includes('hazard'));
+      const ok = s0[0] - (a.stamina + a.health) > 3 && s0[1] === b.stamina + b.health && hits.length === 1 && hits[0].startsWith(String(t));
+      out[arena] = { fireTick: t, spot: [sx, sz], aLost: +(s0[0] - a.stamina - a.health).toFixed(1), bLost: +(s0[1] - b.stamina - b.health).toFixed(1), hits };
+      if (!ok) pass = false;
+    }
+    // Open arenas have none; the training room turns them off.
+    if (H.hazardAt('rooftop', 600) !== null) pass = false;
+    return { pass, info: JSON.stringify(out) };
+  });
+
+  await check('Arena hazards do nothing while match.hazards = false (the training room sets it)', async () => {
+    const H = await import('/src/hazards.ts');
+    const m = T.setup('basalt', 'tether', 'lab');
+    m.hazards = false;
+    let t = m.tick; while (!(H.hazardAt('lab', t).phase === 'fire' && H.hazardAt('lab', t).t === 0)) t++;
+    T.idle(t - 1 - m.tick);
+    const [a] = m.fighters; const h = H.hazardAt('lab', t).spot;
+    T.place(a, h.x + 2, h.z, 0);
+    const s0 = a.stamina + a.health;
+    T.idle(3);
+    const lost = s0 - a.stamina - a.health;
+    return { pass: lost === 0 && !m.events.some((e) => e.includes('hazard')), info: 'lost ' + lost };
+  });
+
   await check('Determinism: same seed + inputs give identical state on every arena, independent of animation rate', async () => {
     const np = await import('/src/netplay.ts');
     const G = T.G;

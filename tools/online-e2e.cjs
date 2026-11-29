@@ -1,5 +1,5 @@
 // Two-page online start test: host + guest over ?net=local, optional lag/loss/CPU throttle; measures start timeline.
-// usage (dev server running; --port defaults to 5193): node tools/online-e2e.cjs [--lag ms] [--loss p] [--throttle n (guest)] [--skip A|B|none] [--fight s] [--norender 1] [--rtc 1] [--rematch 1] [--port n] [--shot prefix]
+// usage (dev server running; --port defaults to 5193): node tools/online-e2e.cjs [--lag ms] [--loss p] [--throttle n (guest)] [--skip A|B|none] [--fight s] [--norender 1] [--rtc 1] [--rematch 1] [--port n] [--shot prefix] [--arena id]
 const { chromium } = require('playwright');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
 const lag = +arg('lag', 0), loss = +arg('loss', 0), thr = +arg('throttle', 0), skip = arg('skip', 'none'), fightS = +arg('fight', 6);
@@ -29,6 +29,8 @@ const port = arg('port', '5193');
   await B.evaluate(() => { const G = window.__game; G.act('pick', 'vanta'); G.act('confirm'); });
   for (const p of [A, B]) await p.waitForFunction(() => window.__game.screen === 'map', null, { timeout: 120000 });
   const t0 = Date.now();
+  const arenaId = arg('arena', '');
+  if (arenaId) { await A.evaluate((a) => window.__game.act('arena', a), arenaId); console.log('--- host picks arena', arenaId); }
   console.log('--- host presses FIGHT');
   await A.evaluate(() => window.__game.act('fight'));
   // Skip the intro on one side (a key press), like a player mashing through it.
@@ -46,7 +48,7 @@ const port = arg('port', '5193');
   // Fight a few seconds with inputs, then compare ticks.
   const play = async (p, keys) => { for (let i = 0; i < fightS * 2; i++) { const k = keys[i % keys.length]; await p.keyboard.down(k); await p.waitForTimeout(250); await p.keyboard.up(k); await p.waitForTimeout(250); } };
   await Promise.all([play(A, ['KeyD', 'KeyJ', 'KeyW', 'KeyJ']), play(B, ['KeyA', 'KeyJ', 'KeyS', 'KeyL'])]);
-  const st = async (p) => p.evaluate(() => ({ phase: window.__game.online.phase, tick: window.__game.match?.tick, ping: window.__game.online.ping, desync: window.__game.online.lock?.desyncs, err: window.__game.online.error, handlers: window.__game.online.link?.handlers?.length, rtx: window.__game.online.link?.retransmits, direct: window.__game.online.direct, overlay: document.getElementById('netwait')?.classList.contains('on') ? document.querySelector('#netwait b').textContent : null }));
+  const st = async (p) => p.evaluate(() => ({ phase: window.__game.online.phase, tick: window.__game.match?.tick, arena: window.__game.match?.arena.layout, hazards: (window.__game.match?.events ?? []).filter((e) => e.includes('hazard')).join(' / '), ping: window.__game.online.ping, desync: window.__game.online.lock?.desyncs, err: window.__game.online.error, handlers: window.__game.online.link?.handlers?.length, rtx: window.__game.online.link?.retransmits, direct: window.__game.online.direct, overlay: document.getElementById('netwait')?.classList.contains('on') ? document.querySelector('#netwait b').textContent : null }));
   console.log('A', JSON.stringify(await st(A)), '\nB', JSON.stringify(await st(B)));
   if (arg('rematch')) {
     console.log('--- host-only KO (forces a desync; guest must resync from a snapshot), then rematch');
