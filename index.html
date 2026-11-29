@@ -888,6 +888,61 @@
     .map-opts { flex-wrap: wrap; } .map-opts .fight { width: 100%; margin-left: 0; }
     .sel-next { display: none; }
   }
+
+  /* ---- training room + tutorial (training.ts / tutorial.ts) */
+  #trainui { position: fixed; inset: 0; pointer-events: none; z-index: 21; display: none; font-family: var(--cond); --top: 64px; }
+  #trainui.on { display: block; }
+  #trainui .tr-band { position: absolute; top: var(--top); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  #trainui.tut .tr-band { display: none; }
+  .tr-inputs { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; min-width: 0; }
+  .tr-inputs .ti { flex: 0 0 auto; padding: 3px 7px; background: rgba(10,6,10,0.72); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; font: 700 12px var(--cond); letter-spacing: .04em; color: #f4efe6; white-space: nowrap; }
+  .tr-inputs .ti.new { border-color: var(--hot); box-shadow: inset 0 -2px 0 var(--hot); }
+  .tr-dmg { flex: 0 0 auto; display: flex; gap: 10px; align-items: center; padding: 3px 10px; background: rgba(10,6,10,0.72); border-left: 3px solid var(--hot); font: 500 11px var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
+  .tr-dmg b { color: #fff; font-size: 13px; letter-spacing: .02em; }
+  .tr-dmg .td-mode { color: var(--hot); font-weight: 700; }
+  #trainui .tut-box { display: none; position: absolute; top: var(--top); left: 50%; transform: translateX(-50%); width: min(620px, calc(100% - 24px)); padding: 6px 12px 7px; background: linear-gradient(90deg, rgba(24,8,12,0.92), rgba(10,6,8,0.86)); border: 1px solid rgba(255,255,255,0.08); border-left: 4px solid var(--hot); }
+  #trainui.tut .tut-box { display: block; }
+  .tut-head { display: flex; align-items: center; gap: 8px; font: 400 15px var(--display); letter-spacing: .06em; text-transform: uppercase; color: #fff; }
+  .tut-n { font: 700 11px var(--cond); letter-spacing: .14em; color: var(--hot); }
+  .tut-dots { display: flex; gap: 3px; margin-left: auto; }
+  .tut-dots i { width: 7px; height: 7px; background: rgba(255,255,255,0.18); transform: skewX(-12deg); }
+  .tut-dots i.ok { background: var(--hot); } .tut-dots i.sk { background: #6a5a60; } .tut-dots i.cur { background: #fff; }
+  .tut-skip { pointer-events: auto; margin-left: 6px; padding: 4px 10px; border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); color: #f4efe6; font: 700 11px var(--cond); letter-spacing: .1em; text-transform: uppercase; border-radius: 3px; }
+  .tut-txt { margin-top: 3px; font: 500 13.5px/1.35 var(--cond); letter-spacing: .02em; color: #e9e2d8; }
+  .tut-txt.ok { color: #7dff9a; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .tut-txt kbd, .tr-opts kbd { font: 700 12px var(--cond); background: rgba(255,59,78,0.22); border-bottom-color: var(--hot2); }
+  .tut-offer { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(4,2,6,0.72); }
+  .tut-offer .card { width: min(380px, calc(100% - 32px)); display: grid; gap: 10px; padding: 20px 22px; background: linear-gradient(180deg, rgba(24,10,14,0.97), rgba(10,6,8,0.97)); border-top: 4px solid var(--hot); }
+  .tut-offer h2 { margin: 0; font: 400 34px var(--display); letter-spacing: .05em; text-transform: uppercase; color: #fff; }
+  .tut-offer p { margin: 0 0 4px; color: var(--dim); font-size: 14px; }
+  .pause-screen.tr-pause .card { width: min(560px, 100%); }
+  .tr-opts { display: grid; gap: 8px; }
+  .tr-opts .note { margin: 0; }
+  .tr-opts .seg { display: flex; flex-wrap: wrap; flex: 1; } .tr-opts .tr-seg { display: flex; align-items: center; gap: 10px; }
+  .tr-lab { font: 700 12px var(--cond); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .tr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tr-tog { display: flex; justify-content: space-between; gap: 8px; }
+  .tr-tog b { color: var(--dim); } .tr-tog.on b { color: #7dff9a; }
+  .tr-done { font: 700 12px var(--cond); color: #7dff9a; letter-spacing: .12em; vertical-align: middle; }
+  .tut-done .card .note { margin: 0 0 6px; text-align: center; }
+  .tut-done .kicker { text-align: center; margin: 0; }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .tr-inputs .ti { font-size: 11px; padding: 2px 6px; }
+    .tr-dmg { gap: 8px; font-size: 10px; } .tr-dmg b { font-size: 12px; }
+    .tut-txt { font-size: 12.5px; }
+    .pause-screen.tr-pause .card { width: min(640px, 100%); padding: 12px 16px; gap: 6px; grid-template-columns: 1fr 1fr; align-content: start; }
+    .pause-screen.tr-pause .card > * { grid-column: span 1; }
+    .pause-screen.tr-pause .card > .tr-opts { grid-column: 1 / -1; }
+    .pause-screen.tr-pause .paused-h { font-size: 26px !important; margin: 0 !important; align-self: center; }
+    .pause-screen.tr-pause .btn2 { padding: 7px 12px; font-size: 13px; }
+    .pause-screen.tr-pause .segbtn { padding: 5px 10px; }
+    .tr-opts { gap: 6px; } .tr-row { gap: 6px; }
+    .pause-screen.tr-pause .zoomctl { grid-column: span 1; }
+    .tut-offer .card { padding: 14px 18px; gap: 8px; } .tut-offer h2 { font-size: 28px; }
+    .pause-screen.tut-done .card { padding: 12px 18px; gap: 6px; } .tut-done .paused-h { font-size: 28px !important; }
+    .tut-done .btn2 { padding: 8px 12px; }
+  }
+  @media (orientation: portrait) { .tr-dmg { display: none; } }
 </style>
 </head>
 <body>

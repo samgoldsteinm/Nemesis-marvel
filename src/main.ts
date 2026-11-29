@@ -29,6 +29,8 @@ import { renderPortraits, portraitOf, comicOf, faceOf, profileOf, bustOf } from 
 import { loadBodyModels, loadPropModels } from './skinned';
 import { loadCityKit, hasCityKit } from './citykit';
 import { PROP_MODELS } from './arena';
+import { Training, renderTrainingMenu } from './training';
+import { Tutorial } from './tutorial';
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
@@ -370,6 +372,10 @@ let bloomOn = !new URLSearchParams(location.search).has('nobloom');
 let postOn = !new URLSearchParams(location.search).has('nopost');
 const hud = new HUD(document.getElementById('hud')!);
 hud.show(false);
+// Training room + guided tutorial (training.ts, tutorial.ts): hooks in startMatch, simTick, the frame loop and menus.
+const trainer = new Training(vcam);
+const tutorial = new Tutorial(trainer);
+tutorial.onComplete = () => { paused = true; showScreen('tutdone'); };
 const keysHint = document.createElement('div');
 keysHint.className = 'keys';
 document.getElementById('hud')!.appendChild(keysHint);
@@ -418,7 +424,7 @@ function goLandscape() {
 }
 
 // ============================================================ app state
-type Mode = 'cpu' | 'versus' | 'online';
+type Mode = 'cpu' | 'versus' | 'online' | 'training' | 'tutorial';
 interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human: boolean; arena: LayoutId; lives: number }
 const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1 };
 try { const l = Number(localStorage.getItem('bl.lives')); if ([1, 2, 3, 5].includes(l)) setup.lives = l; } catch { /* storage optional */ }
@@ -426,7 +432,7 @@ let match: Match | null = null;
 let cpus: (CPU | null)[] = [null, null];
 const trackers = [new EdgeTracker(), new EdgeTracker()];
 let paused = false;
-type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'padsetup' | 'online' | 'profile' | 'friends' | 'none';
+type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'none';
 let screen: Screen = 'title' as Screen;
 /** Test/automation override: when set, replaces a player's raw input each tick. */
 const forced: (RawState | null)[] = [null, null];
@@ -434,7 +440,7 @@ let simSpeed = 1;
 let manualStep = false;
 
 function bindings(): DeviceBinding[] {
-  if (setup.mode === 'cpu' || setup.mode === 'online') return [{ keyboard: [0, 1], gamepad: 0, touch: true }, { keyboard: [], gamepad: null, touch: false }];
+  if (setup.mode !== 'versus') return [{ keyboard: [0, 1], gamepad: 0, touch: true }, { keyboard: [], gamepad: null, touch: false }];
   return [{ keyboard: [0], gamepad: 0, touch: true }, { keyboard: [1], gamepad: 1, touch: false }];
 }
 
@@ -480,6 +486,9 @@ function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) 
 let victory: VictoryCine | null = null, victoryDone = false, matchCine = false;
 function startMatch(withIntro = true, seed?: number) {
   endIntro();
+  const practice = setup.mode === 'training' || setup.mode === 'tutorial';
+  if (practice) withIntro = false;
+  trainer.end(); tutorial.end();
   sceneWarm = true;
   if (match) match.dispose();
   const d: [CharacterDef, CharacterDef] = [charById(setup.p1), charById(setup.p2)];
@@ -499,7 +508,8 @@ function startMatch(withIntro = true, seed?: number) {
   cpus = [null, setup.mode === 'cpu' ? new CPU(match.fighters[1], match, setup.diff) : null];
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
-  hud.setNames(match, setup.mode === 'cpu' ? [me, `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
+  if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); }
+  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : 'DUMMY'] : setup.mode === 'cpu' ? [me, `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
   hud.show(true);
   keysHint.innerHTML = 'Move <b>WASD</b> · Attack <b>J</b> · Jump <b>K</b> · Grab <b>L</b> · Guard <b>I</b> · Mobility <b>U</b> · Power <b>O</b> · Pause <b>Esc</b>' + (setup.mode === 'versus' ? '<br>P2: Arrows · Attack <b>.</b> · Jump <b>/</b> · Grab <b>,</b> · Guard <b>;</b> · Mobility <b>R-Shift</b> · Power <b>Enter</b> (or numpad 1 2 3 5 4 6)' : '');
   if (connectedPads().length) noteInput('pad');
@@ -936,6 +946,7 @@ const TITLE_ITEMS: [string, string, string, string][] = [
   ['mode', 'versus', '2 Players', 'Same screen · two pads, or pad + keyboard'],
   ['online', '', 'Play Online', '1v1 with a friend · room code'],
   ['friends', '', 'Friends', "See who's online · invite to fight"],
+  ['training', '', 'Training', 'Tutorial · practice room with a dummy'],
   ['moves', '', 'How to Play', 'Controls, combat basics and move lists'],
 ];
 /** Panel order on the title band (alternating facing directions; the first two sit left of the menu). */
@@ -950,6 +961,7 @@ function renderTitle() {
   const pads = connectedPads().length;
   return `
     <div class="screen home">
+      ${tutorial.offerHtml()}
       <div class="home-top">${prompts([['confirm', 'Select']])}<span class="home-tag">ROOFTOP · OVERPASS · NO WAY DOWN</span></div>
       <div class="home-band">
         <div class="home-panels">${TITLE_ORDER.slice(0, 2).map(panel).join('')}<div class="home-gap"></div>${TITLE_ORDER.slice(2).map((c, i) => panel(c, i + 2)).join('')}</div>
@@ -984,7 +996,7 @@ const statsOpen: [boolean, boolean] = [false, false];
 function selHalf(side: 0 | 1) {
   const id = side === 0 ? setup.p1 : setup.p2;
   const def = charById(id);
-  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : setup.mode === 'cpu' ? 'CPU' : 'PLAYER 2';
+  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : setup.mode === 'cpu' ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
   const active = selectSide === side && !(locked[0] && locked[1]);
   const art = comicOf(def);
   return `
@@ -1003,7 +1015,7 @@ function selHalf(side: 0 | 1) {
     </div>`;
 }
 function renderSelect() {
-  const who = setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'cpu' ? 'the CPU' : 'Player 2';
+  const who = setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'cpu' ? 'the CPU' : setup.mode === 'training' ? 'the dummy' : 'Player 2';
   const net = online.active;
   const netNote = net ? `<div class="net-sel"><span class="dot ok"></span>Online · room ${online.code} · ${online.ping || '…'} ms · vs <b>${online.theirName || 'opponent'}</b>${online.isHost ? ' · you pick the arena next' : ' · the host picks the arena next'}${locked[online.side] && !locked[1 - online.side] ? ' · waiting for your opponent to lock in…' : ''}<button class="pill net-ctl" data-nav data-act="moves">? Controls</button></div>` : '';
   return `
@@ -1082,7 +1094,7 @@ function renderMap() {
         </div>
       </div>
       <div class="options map-opts">
-        <div class="opt"><span class="opt-label">Lives</span><div class="seg">${[1, 2, 3, 5].map((n) => `<button class="segbtn ${setup.lives === n ? 'on' : ''}" ${nav}data-act="lives" data-arg="${n}" ${host ? '' : 'disabled'}>${n} ♥</button>`).join('')}</div></div>
+        ${setup.mode === 'training' ? '<span class="sel-next">Training room · dummy options in the pause menu</span>' : `<div class="opt"><span class="opt-label">Lives</span><div class="seg">${[1, 2, 3, 5].map((n) => `<button class="segbtn ${setup.lives === n ? 'on' : ''}" ${nav}data-act="lives" data-arg="${n}" ${host ? '' : 'disabled'}>${n} ♥</button>`).join('')}</div></div>`}
         ${setup.mode === 'cpu' ? `<div class="opt"><span class="opt-label">CPU level</span><div class="seg">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="segbtn ${setup.diff === d ? 'on' : ''}" data-nav data-act="diff" data-arg="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}</div></div>` : ''}
         ${host ? '<button class="fight" data-nav data-act="fight">FIGHT ▶</button>' : '<button class="fight" disabled>Waiting for host…</button>'}
       </div>
@@ -1123,6 +1135,8 @@ function render(s: Screen): string {
   if (s === 'title') return renderTitle();
   if (s === 'online') return renderOnline();
   if (s === 'friends') return renderFriends();
+  if (s === 'training') return renderTrainingMenu(tutorial.done, charById(setup.p1).name);
+  if (s === 'tutdone') return tutorial.renderDone();
   if (s === 'profile') return `
     <div class="screen online-screen profile-screen">
       <div class="topbar"><button class="pill" data-nav data-act="profile-back">← Back</button><h2>Player name</h2><span></span></div>
@@ -1139,11 +1153,11 @@ function render(s: Screen): string {
   if (s === 'map') { if (online.active) syncOnlineSelect(); return renderMap(); }
   if (s === 'result') return renderResult();
   if (s === 'pause') return `
-    <div class="screen pause-screen">
+    <div class="screen pause-screen${trainer.active ? ' tr-pause' : ''}">
       <div class="card">
-        <h2 class="paused-h">Paused</h2>
+        <h2 class="paused-h">${tutorial.active ? 'Tutorial' : trainer.active ? 'Training' : 'Paused'}</h2>
         <button class="btn2 primary wide" data-nav data-act="resume">▶ Resume</button>
-        ${online.active ? `<p class="note">${online.phase === 'fight' ? 'Online: the match is paused for both players.' : 'Online: the intro keeps running.'}</p><button class="btn2 wide" data-nav data-act="netlobby">Change fighters</button>` : '<button class="btn2 wide" data-nav data-act="rematch">↻ Restart bout</button>'}
+        ${tutorial.active ? tutorial.pauseHtml() : trainer.active ? trainer.pauseHtml() : online.active ? `<p class="note">${online.phase === 'fight' ? 'Online: the match is paused for both players.' : 'Online: the intro keeps running.'}</p><button class="btn2 wide" data-nav data-act="netlobby">Change fighters</button>` : '<button class="btn2 wide" data-nav data-act="rematch">↻ Restart bout</button>'}
         <button class="btn2 wide" data-nav data-act="moves">? How to play</button>
         ${zoomCtl(true)}
         ${cursorCtl(true)}
@@ -1229,7 +1243,15 @@ function rerender(keepFocus = true) {
 function act(a: string, arg?: string) {
   if (a === 'back' || a === 'title') sfx.back(); else if (a === 'confirm' || a === 'fight') sfx.lockIn(); else sfx.select();
   if (onlineAct(a, arg)) return;
+  if (a.startsWith('tr-') && a !== 'tr-room') { if (trainer.act(a, arg)) act('resume'); else rerender(); return; }
   switch (a) {
+    case 'training': showScreen('training'); break;
+    case 'tr-room': setup.mode = 'training'; act('select'); break;
+    case 'tut-offer-yes': tutorial.closeOffer(); act('tut-start'); break;
+    case 'tut-offer-no': tutorial.closeOffer(); rerender(); break;
+    case 'tut-start': tutorial.closeOffer(); setup.mode = 'tutorial'; setup.p2 = 'basalt'; setup.arena = 'foundry'; setup.lives = 1; goLandscape(); startMatch(false); break;
+    case 'tut-skip': tutorial.skip(); act('resume'); break;
+    case 'tut-retry': tutorial.restartLesson(); act('resume'); break;
     case 'start': startPressed(); break;
     case 'online': online.error = ''; showScreen('online'); break;
     case 'online-host': online.host(); break;
@@ -1237,7 +1259,7 @@ function act(a: string, arg?: string) {
     case 'online-copy': try { void navigator.clipboard.writeText(online.shareUrl); toast('Link copied'); } catch { toast(online.shareUrl); } break;
     case 'online-leave': break;
     case 'title-raw': act('title'); break;
-    case 'mode': setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; showScreen('select'); break;
+    case 'mode': if (match) act('title'); setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; showScreen('select'); break;
     case 'side': selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
     case 'stats': { const sd = Number(arg) as 0 | 1; statsOpen[sd] = !statsOpen[sd]; rerender(); break; }
     case 'pick': {
@@ -1274,8 +1296,8 @@ function act(a: string, arg?: string) {
     case 'diff': setup.diff = arg as Difficulty; rerender(); break;
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
-    case 'title': titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
-    case 'select': startMusic('menu'); endIntro(); selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
+    case 'title': titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'training' || setup.mode === 'tutorial') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
+    case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'tutorial') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
     case 'resume': paused = false; showScreen('none'); break;
@@ -1494,6 +1516,7 @@ function simTick() {
     let raw: RawState;
     if (forced[i]) raw = forced[i]!;
     else if (cpus[i]) raw = cpus[i]!.read();
+    else if (i === 1 && trainer.active) raw = trainer.dummyRaw();
     else raw = readDevices(b[i]);
     if (match.inputLocked && f.state !== 'finisher') { const r = emptyRaw(); r.pause = raw.pause; raw = r; }
     trackers[i].update(raw);
@@ -1504,8 +1527,11 @@ function simTick() {
   // Online the stick arrives already in a fixed world frame (identical on both machines).
   match.camBasis.fwd = setup.mode === 'online' ? CANON.fwd : vcam.fwd;
   match.camBasis.right = setup.mode === 'online' ? CANON.right : vcam.right;
+  trainer.beforeSim();
   match.update(DT);
   fx.update(DT);
+  trainer.afterTick(); // training room: dummy refills, damage readout, lesson checks (no-op otherwise)
+  if (!match) return;
   // Music intensity follows the fight: Rage, Danger and low health raise the extra layer.
   setIntensity(match.ended ? 0 : Math.max(...match.fighters.map((f) => (f.raging ? 1 : f.danger ? 0.8 : f.health < 40 ? 0.45 : 0))));
   if (match.resultReady && screen === 'none' && !victory) {
@@ -1591,6 +1617,7 @@ function frame(now: number) {
   }
 
   if (!match) arena.setCutaway(null);
+  trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame();
   updateControlOverlay();
   updateNetStat();
   if (match) {
@@ -1669,6 +1696,8 @@ const hooks = {
   online,
   friends,
   cpus: () => cpus,
+  training: trainer,
+  tutorial,
   start(p1: string, p2: string, mode: Mode = 'cpu', diff: Difficulty = 'normal', arenaId: LayoutId = 'rooftop') { setup.p1 = p1; setup.p2 = p2; setup.mode = mode; setup.diff = diff; setup.arena = layoutOr(arenaId); startMatch(false); vcam.collider = arena.camCollider(); }, // tests: camera collision complete from the first tick (the game builds it over frames)
   setLives(n: number) { setup.lives = n; },
   startWithIntro(p1: string, p2: string) { setup.p1 = p1; setup.p2 = p2; setup.mode = 'cpu'; startMatch(true); },

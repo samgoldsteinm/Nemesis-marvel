@@ -686,6 +686,80 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `${n} samples · framing/inside/graze/jitter ${hard.length} (must be 0) · hidden ≥1 s ${hidden} (${(100 * hidden / n).toFixed(1)} %), brief ${brief} · teleport-excused frames ${excused} · yaw p95 ${smoothAll.yawP95.toFixed(1)}°/s, max step ${smoothAll.stepMax.toFixed(2)} m, zoom max ${smoothAll.fovMax.toFixed(0)}°/s, reversals ${smoothAll.reversals}/${smoothAll.frames} | ` + out.join(' ') + (hard.length ? ' | ' + hard.slice(0, 4).join(' | ') : '') };
   });
 
+  // ---------------------------------------------------------------- training room + tutorial
+  await check('Training: infinite health holds through a long combo (no K.O., dummy health stays full)', () => {
+    T.G.start('vanta', 'tether', 'training', 'normal', 'foundry');
+    T.G.setManual(true);
+    const m = T.G.match, [a, b] = m.fighters, tr = T.G.training;
+    tr.opts.dummy = 'stand'; tr.opts.infHealth = true;
+    T.G.forced[1] = null; T.G.forced[0] = T.G.emptyRaw(); T.G.step(60);
+    let minH = 100, hits0 = a.stats.hits;
+    for (let i = 0; i < 1500; i++) {
+      if (i % 120 === 0) { T.place(a, -1, 0, Math.PI / 2); T.place(b, 0.9, 0, -Math.PI / 2); }
+      const r = T.G.emptyRaw(); if (i % 7 === 0) r.down.attack = true; if (i % 120 === 60) { r.down.power = true; r.down.attack = true; }
+      T.G.forced[0] = r; T.G.step(1); minH = Math.min(minH, b.health);
+    }
+    T.G.forced[0] = null;
+    const hits = a.stats.hits - hits0;
+    return { pass: hits >= 40 && minH >= 99 && !m.ended && b.alive && tr.readout.best > 20, info: `hits ${hits} · min dummy health ${minH.toFixed(1)} · ended ${m.ended?.how} · best combo ${tr.readout.best.toFixed(1)} dmg` };
+  });
+
+  await check('Training dummy modes: stand stays, block blocks, jump jumps, attack hits you, random varies', () => {
+    const out = [];
+    const run = (mode, n, playerAttacks) => {
+      T.G.start('tether', 'basalt', 'training', 'normal', 'foundry');
+      T.G.setManual(true);
+      const m = T.G.match, [a, b] = m.fighters, tr = T.G.training;
+      tr.opts.dummy = mode;
+      T.G.forced[1] = null; T.G.forced[0] = T.G.emptyRaw(); T.G.step(60);
+      T.place(a, -1.2, 0, Math.PI / 2); T.place(b, 1.0, 0, Math.PI / 2); // dummy faces away: it must turn to block
+      const start = b.pos.clone(), bs0 = b.blockSerial, j0 = b.jumpSerial, ph0 = a.lastHitSerial;
+      let maxY = 0, moved = 0, states = new Set();
+      for (let i = 0; i < n; i++) {
+        const r = T.G.emptyRaw(); if (playerAttacks && i > 40 && i % 9 === 0) r.down.attack = true;
+        T.G.forced[0] = r; T.G.step(1);
+        maxY = Math.max(maxY, b.pos.y); moved = Math.max(moved, Math.hypot(b.pos.x - start.x, b.pos.z - start.z)); states.add(b.state);
+      }
+      T.G.forced[0] = null;
+      return { blocks: b.blockSerial - bs0, jumps: b.jumpSerial - j0, hitsOnYou: a.lastHitSerial - ph0, maxY, moved, states: [...states].join('/'), taken: tr.readout.taken };
+    };
+    const st = run('stand', 300, false), bl = run('block', 400, true), ju = run('jump', 300, false), at = run('attack', 400, false), ra = run('random', 1500, false);
+    out.push(`stand moved ${st.moved.toFixed(2)} m`, `block ${bl.blocks} blocks`, `jump ${ju.jumps} jumps (max y ${ju.maxY.toFixed(1)})`, `attack hit you ${at.hitsOnYou}× (taken ${at.taken.toFixed(0)})`, `random states ${ra.states}`);
+    const pass = st.moved < 0.3 && st.jumps === 0 && bl.blocks >= 3 && ju.jumps >= 3 && ju.maxY > 0.8 && at.hitsOnYou >= 2 && ra.states.split('/').length >= 3;
+    return { pass, info: out.join(' · ') };
+  });
+
+  await check('Tutorial: lessons advance only on the right action', () => {
+    const G = T.G;
+    G.setup.p1 = 'tether';
+    G.act('tut-start');
+    G.setManual(true);
+    const tut = G.tutorial, m = G.match, [a, b] = m.fighters;
+    G.forced[1] = null;
+    const raw = (down = [], mx = 0, my = 0) => { const r = G.emptyRaw(); r.mx = mx; r.my = my; for (const k of down) r.down[k] = true; return r; };
+    const press = (down, n = 1, mx = 0, my = 0) => { G.forced[0] = raw(down, mx, my); G.step(n); G.forced[0] = raw(); G.step(1); };
+    const idle = (n) => { G.forced[0] = raw(); G.step(n); };
+    const log = [];
+    const wait = () => { let g = 0; while (tut.doneT > 0 && g++ < 400) idle(1); };
+    const expect = (id) => { const ok = tut.lesson?.id === id; log.push(`${id}${ok ? '' : '✗(' + tut.lesson?.id + ')'}`); return ok; };
+    let ok = expect('move');
+    idle(60); press(['attack']); idle(30); press(['jump']); idle(30);
+    ok = ok && expect('move'); // wrong actions don't count
+    for (let i = 0; i < 80 && tut.doneT === 0; i++) { G.forced[0] = raw([], 1, 0); G.step(1); }
+    wait(); ok = expect('jump') && ok;
+    press(['attack']); idle(40); ok = expect('jump') && ok;
+    press(['jump']); idle(20); wait(); ok = expect('chain') && ok;
+    press(['jump']); idle(40); press(['attack']); idle(40); ok = expect('chain') && ok; // one hit is not a chain
+    for (let i = 0; i < 4; i++) { press(['attack']); idle(6); }
+    idle(10); wait(); ok = expect('launcher') && ok;
+    for (let k = 0; k < 6 && tut.lesson?.id === 'launcher'; k++) { for (let i = 0; i < 4; i++) { press(['attack']); idle(6); } idle(60); }
+    wait(); ok = expect('guard') && ok;
+    idle(120); ok = expect('guard') && ok; // getting hit is not guarding
+    G.forced[0] = raw(['guard']); for (let i = 0; i < 400 && tut.lesson?.id === 'guard' && tut.doneT === 0; i++) G.step(1);
+    idle(1); wait(); ok = expect('grab') && ok;
+    return { pass: ok && a.alive && b.alive, info: log.join(' → ') + ` (results ${tut.results.join(',')})` };
+  });
+
   await check('SHUNT Displace drops the victim off an open edge for a ring-out', () => {
     const m = T.setup('shunt', 'basalt');
     const [a, b] = m.fighters;

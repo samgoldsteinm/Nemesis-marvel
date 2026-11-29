@@ -159,6 +159,8 @@ export class VersusCamera {
   private bodies: THREE.Vector3[] = [];
   /** Touch controls on screen: keep the fighters out of the button cluster (bottom right). */
   touchSafe = false;
+  /** Top of the gameplay safe area (NDC): below the HUD bars, lowered by overlays such as the tutorial prompt. */
+  safeTop = 0.66;
   private fovNow = FOV;
   /** Anchored gameplay view for this arena (null = legacy fitted camera). */
   anchor: CamAnchor | null = null;
@@ -199,7 +201,7 @@ export class VersusCamera {
   lastFrame = { fit: 0, pitch: 0, fov: FOV };
   /** Safe screen rectangles (NDC): below the HUD bars; with touch controls, either above the buttons or left of them. */
   private rects(): Rect[] {
-    const top = 0.66;
+    const top = this.safeTop;
     return this.touchSafe ? [[-0.9, 0.9, -0.08, top], [-0.9, 0.26, -0.86, top]] : [[-0.9, 0.9, -0.86, top]];
   }
 
@@ -445,14 +447,14 @@ export class VersusCamera {
     // are shown — the real L shape, not a rectangle inside it (that wasted the top right and made fighters small).
     // The projection centre (lens shift) is fixed per input mode, so the view never has to turn.
     const touch = this.touchSafe;
-    const cx = touch ? -0.15 : 0, cy = touch ? 0 : -0.1;
+    const top = this.safeTop, cx = touch ? -0.15 : 0, cy = (touch ? 0 : -0.1) - (0.66 - top) / 2;
     const ok = (set: THREE.Vector3[], d: number, tanV: number) => {
       for (const b of set) {
         v.copy(b).sub(T);
         const z = d + v.dot(fwd);
         if (z < 0.5) return false;
         const x = cx + v.dot(right) / (z * tanV * aspect), y = cy + v.dot(up) / (z * tanV);
-        if (x < -0.9 || x > 0.9 || y < -0.86 || y > 0.66) return false;
+        if (x < -0.9 || x > 0.9 || y < -0.86 || y > top) return false;
         if (touch && x > 0.26 && y < -0.08) return false;
       }
       return true;
