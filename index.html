@@ -135,6 +135,18 @@
   .rlife { display: grid; grid-template-columns: auto 1fr 1fr auto; gap: 10px; align-items: baseline; padding: 4px 10px; background: rgba(255,255,255,0.04); font-size: 12px; }
   .rlife b { font-family: Oswald, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .rlife span { color: var(--c); font-weight: 600; white-space: nowrap; } .rlife em { font-style: normal; color: var(--dim); font-weight: 400; }
+  /* Colour-blind HUD (a11y.ts): Okabe-Ito sky blue / orange players, vermillion striped health vs light-blue stamina. */
+  body.cvd { --p1: #56b4e9; --p2: #e69f00; --hp: #d55e00; }
+  body.cvd .bar .hp { background: repeating-linear-gradient(135deg, rgba(0,0,0,.28) 0 3px, transparent 3px 7px), linear-gradient(180deg, #ff9a5a, var(--hp)); }
+  body.cvd .bar .st { background: linear-gradient(180deg, #eaf6ff, #8fd0f5); }
+  /* Keyboard remapping table (How to play → Controls). */
+  .kbpanel { margin-top: 10px; }
+  .kbhead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .kbtab { border-collapse: collapse; margin-top: 6px; }
+  .kbtab td, .kbtab th { padding: 2px 8px; text-align: left; }
+  .kbtab .kbind { min-width: 72px; justify-content: center; padding: 3px 10px; min-height: 0; font-size: 13px; line-height: 1.3; }
+  .kbtab td, .kbtab th { padding: 1px 8px; font-size: 13px; }
+  .kbtab .kbind.on { outline: 2px solid var(--hot, #ff3b4e); }
   /* Quick match searching screen: a pulsing radar. */
   .qm-body { display: grid; justify-items: center; align-content: start; gap: 6px; text-align: center; padding-top: 12px; }
   .qm-body > * { margin: 0; }

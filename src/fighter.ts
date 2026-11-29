@@ -10,6 +10,7 @@ import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
 import { REELING } from './combo';
+import { a11y } from './a11y';
 
 export type FState =
   | 'ground' | 'air' | 'attack' | 'guard' | 'sblock' | 'evade' | 'charge'
@@ -171,7 +172,7 @@ export class Fighter {
     this.rageAura = new THREE.Mesh(auraGeo, new GlowMaterial(0xff3a20, 'shell'));
     this.rig.root.add(this.aura, this.rageAura);
     // Player ring marker on the ground.
-    const ring = new THREE.Mesh(new THREE.RingGeometry(def.radius + 0.15, def.radius + 0.32, 32), new THREE.MeshBasicMaterial({ color: idx === 0 ? 0x3aa0ff : 0xff4a4a, transparent: true, opacity: 0.75, depthWrite: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(def.radius + 0.15, def.radius + 0.32, 32), new THREE.MeshBasicMaterial({ color: a11y.playerColor(idx), transparent: true, opacity: 0.75, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
     this.shadowBlob = ring;
     match.scene.add(ring);

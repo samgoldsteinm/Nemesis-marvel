@@ -84,14 +84,77 @@ const KB_LAYOUTS: { move: [string[], string[], string[], string[]]; map: Record<
   },
 ];
 
+// ---- remappable keys: per layout (0 = P1, 1 = P2), one key per slot replaces that slot's defaults. Saved in bl.keys.
+export type KbSlot = 'up' | 'down' | 'left' | 'right' | ActionName | 'pause';
+export const KB_SLOTS: KbSlot[] = ['up', 'down', 'left', 'right', 'attack', 'jump', 'grab', 'guard', 'mobility', 'power', 'pause'];
+const KB_DEFAULT = KB_LAYOUTS.map((l) => ({ move: l.move.map((m) => [...m]) as typeof l.move, map: Object.fromEntries(Object.entries(l.map).map(([k, v]) => [k, [...v]])) as typeof l.map, pause: [...l.pause] }));
+const MOVE_IX: Record<string, number> = { up: 0, down: 1, left: 2, right: 3 };
+function slotList(layout: number, slot: KbSlot): string[] {
+  const l = KB_LAYOUTS[layout];
+  return slot in MOVE_IX ? l.move[MOVE_IX[slot]] : slot === 'pause' ? l.pause : l.map[slot as ActionName];
+}
+function setSlotList(layout: number, slot: KbSlot, keys: string[]) {
+  const l = KB_LAYOUTS[layout];
+  if (slot in MOVE_IX) l.move[MOVE_IX[slot]] = keys; else if (slot === 'pause') l.pause = keys; else l.map[slot as ActionName] = keys;
+}
+/** The key shown for a slot (its first key). */
+export function kbKey(layout: number, slot: KbSlot) { return slotList(layout, slot)[0] ?? ''; }
+let kbOverrides: Record<string, Partial<Record<KbSlot, string>>> = {};
+function saveKb() { try { localStorage.setItem('bl.keys', JSON.stringify(kbOverrides)); } catch { /* */ } }
+/**
+ * Bind `code` to a slot. If another slot (either player) uses that key, the two swap, so no key ever drives two
+ * things. Escape can only be bound to pause; menus keep reading Escape as Back regardless.
+ */
+export function setKbKey(layout: number, slot: KbSlot, code: string) {
+  const old = kbKey(layout, slot);
+  for (const L of [0, 1]) for (const S of KB_SLOTS) {
+    if (L === layout && S === slot) continue;
+    if (slotList(L, S).includes(code)) {
+      const rest = slotList(L, S).filter((k) => k !== code);
+      const next = rest.length ? rest : old ? [old] : [];
+      setSlotList(L, S, next);
+      (kbOverrides[L] ??= {})[S] = next[0] ?? '';
+    }
+  }
+  setSlotList(layout, slot, [code]);
+  (kbOverrides[layout] ??= {})[slot] = code;
+  saveKb();
+  rebuildGameKeys();
+}
+export function resetKbKeys() {
+  kbOverrides = {};
+  saveKb();
+  KB_DEFAULT.forEach((d, i) => { KB_LAYOUTS[i].move = d.move.map((m) => [...m]) as typeof d.move; KB_LAYOUTS[i].map = Object.fromEntries(Object.entries(d.map).map(([k, v]) => [k, [...v]])) as typeof d.map; KB_LAYOUTS[i].pause = [...d.pause]; });
+  rebuildGameKeys();
+}
+export function kbCustomised() { return Object.values(kbOverrides).some((o) => Object.keys(o).length > 0); }
+/** Short readable name for a KeyboardEvent.code. */
+export function keyName(code: string) {
+  if (!code) return '—';
+  const named: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftRight: 'R-Shift', ShiftLeft: 'L-Shift', ControlLeft: 'L-Ctrl', ControlRight: 'R-Ctrl', AltLeft: 'L-Alt', AltRight: 'R-Alt', Escape: 'Esc', Backspace: 'Bksp', Enter: 'Enter', NumpadEnter: 'Num Enter', Space: 'Space', Tab: 'Tab', Period: '.', Comma: ',', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`', CapsLock: 'Caps' };
+  if (named[code]) return named[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
+  return code;
+}
+
 const keys = new Set<string>();
 // Keys pressed since the last input read: a tap shorter than one frame still registers.
 const tapped = new Set<string>();
 const GAME_KEYS = new Set<string>();
-for (const l of KB_LAYOUTS) {
-  l.move.flat().forEach((k) => GAME_KEYS.add(k));
-  Object.values(l.map).flat().forEach((k) => GAME_KEYS.add(k));
+function rebuildGameKeys() {
+  GAME_KEYS.clear();
+  for (const l of KB_LAYOUTS) {
+    l.move.flat().forEach((k) => GAME_KEYS.add(k));
+    Object.values(l.map).flat().forEach((k) => GAME_KEYS.add(k));
+  }
 }
+try {
+  kbOverrides = JSON.parse(localStorage.getItem('bl.keys') || '{}') || {};
+  for (const [L, o] of Object.entries(kbOverrides)) for (const [S, code] of Object.entries(o ?? {})) if ((L === '0' || L === '1') && KB_SLOTS.includes(S as KbSlot) && typeof code === 'string') setSlotList(Number(L), S as KbSlot, code ? [code] : []);
+} catch { kbOverrides = {}; }
+rebuildGameKeys();
 
 let inputListenersInstalled = false;
 export function installKeyboard() {

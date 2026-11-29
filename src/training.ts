@@ -5,7 +5,7 @@
 // after every simulation tick and `frame()` once per rendered frame.
 import * as THREE from 'three';
 import { Rng } from './rng';
-import { ActionName, ACTIONS, RawState, emptyRaw, actionLabel, lastInputKind, padActivity } from './input';
+import { ActionName, ACTIONS, RawState, emptyRaw, actionLabel, lastInputKind, padActivity, kbKey, keyName } from './input';
 import type { Match } from './match';
 import type { Fighter } from './fighter';
 import type { VersusCamera } from './camera';
@@ -16,7 +16,8 @@ export const DUMMY_MODES: [DummyMode, string][] = [['stand', 'Stand'], ['block',
 // ------------------------------------------------------------ button names for the device in use
 type Kind = 'touch' | 'pad' | 'keys';
 export type Cmd = ActionName | 'special' | 'recover' | 'finish' | 'rage' | 'charge';
-const KEYS: Record<ActionName, string> = { attack: 'J', jump: 'K', grab: 'L', guard: 'I', mobility: 'U', power: 'O' };
+/** P1's keyboard key for an action (follows remapping). */
+const KEYS = new Proxy({} as Record<ActionName, string>, { get: (_t, a: string) => keyName(kbKey(0, a as ActionName)) });
 const TOUCH: Record<Cmd, string> = {
   attack: 'ATTACK', jump: 'JUMP', grab: 'GRAB', guard: 'GUARD', mobility: 'DASH', power: 'POWER',
   special: 'SPECIAL', recover: 'RECOVER', finish: 'FINISH', rage: 'RAGE', charge: 'CHARGE',

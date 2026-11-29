@@ -22,7 +22,7 @@ import { HUD } from './hud';
 import { Feel, vibrationEnabled, setVibration } from './feel';
 import { CPU, Difficulty } from './ai';
 import { ROSTER, CharacterDef, charById } from './characters';
-import { EdgeTracker, installKeyboard, installTouch, readDevices, readGamepad, emptyRaw, RawState, DeviceBinding, connectedPads, isTouchActive, refreshTouchLabels, padLayout, setPadLayout, autoLayoutForPads, layoutText, actionLabel, getBinding, saveBinding, bindingFor, PadBinding, PadSrc, ACTIONS, keyDown, endInputRead, padActivity, noteInput, lastInputKind, setTouchContext } from './input';
+import { EdgeTracker, installKeyboard, installTouch, readDevices, readGamepad, emptyRaw, RawState, DeviceBinding, connectedPads, isTouchActive, refreshTouchLabels, padLayout, setPadLayout, autoLayoutForPads, layoutText, actionLabel, getBinding, saveBinding, bindingFor, PadBinding, PadSrc, ACTIONS, keyDown, endInputRead, padActivity, noteInput, lastInputKind, setTouchContext, kbKey, keyName, setKbKey, resetKbKeys, kbCustomised, KB_SLOTS, type KbSlot } from './input';
 import { initAudio, sfx, startMusic, stopMusic, setMuted, muted, setIntensity } from './audio';
 import { TUNING } from './fighter';
 import { RIM_COLOR } from './characters';
@@ -38,6 +38,7 @@ import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked }
 import { renderRewards, rewardsState, altPicker, RewardsTab } from './rewards';
 import { skinDef, altCss, validAlt } from './alts';
 import { QuickMatch } from './quickmatch';
+import { a11y } from './a11y';
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
@@ -396,7 +397,7 @@ const touchRoot = document.getElementById('touch')!;
 installTouch(touchRoot);
 
 // Grab-target markers: show what X will pick up or grapple right now.
-const markers = [0x3aa0ff, 0xff4a4a].map((c) => {
+const markers = [a11y.playerColor(0), a11y.playerColor(1)].map((c) => {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 4), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
   m.rotation.x = -Math.PI / 2;
   m.visible = false;
@@ -526,7 +527,7 @@ function startMatch(withIntro = true, seed?: number) {
   if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); }
   hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
   hud.show(true);
-  keysHint.innerHTML = 'Move <b>WASD</b> · Attack <b>J</b> · Jump <b>K</b> · Grab <b>L</b> · Guard <b>I</b> · Mobility <b>U</b> · Power <b>O</b> · Pause <b>Esc</b>' + (setup.mode === 'versus' ? '<br>P2: Arrows · Attack <b>.</b> · Jump <b>/</b> · Grab <b>,</b> · Guard <b>;</b> · Mobility <b>R-Shift</b> · Power <b>Enter</b> (or numpad 1 2 3 5 4 6)' : '');
+  keysHint.innerHTML = keysLine(0) + (setup.mode === 'versus' ? '<br>P2: ' + keysLine(1) : '');
   if (connectedPads().length) noteInput('pad');
   updateControlOverlay();
   paused = false;
@@ -1021,7 +1022,7 @@ function renderTitle() {
           <button class="pill" data-nav data-act="curscycle"><i class="pi">🖱</i> Cursor ${Math.round(cursorSpeed * 100)}%</button>
           <button class="pill" data-nav data-act="gfxcycle"><i class="pi">🖥</i> Graphics ${gfxLabel()}</button>
           <button class="pill" data-nav data-act="layoutcycle"><i class="pi">🎮</i> ${padLayout === 'xbox' ? 'Xbox' : 'GameCube'}<span class="pl-long">&nbsp;buttons</span></button>
-          <span class="pill static">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: WASD + J K L I U O'}</span>
+          <span class="pill static">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: ' + ['up', 'left', 'down', 'right'].map((x) => keyName(kbKey(0, x as KbSlot))).join('') + ' + ' + (['attack', 'jump', 'grab', 'guard', 'mobility', 'power'] as const).map((a) => keyName(kbKey(0, a))).join(' ')}</span>
         </div>
         <span class="home-copy">© 2026 BREAKLINE</span>
       </div>
@@ -1247,14 +1248,14 @@ function render(s: Screen): string {
     const k = (x: string) => `<kbd>${x}</kbd>`;
     const kp = (x: string) => `<kbd>${layoutText(x)}</kbd>`; // pad button, named for the active layout
     const ctl: [string, string, string, string][] = [
-      ['Move', 'Left stick', k('W') + k('A') + k('S') + k('D'), 'Drag anywhere on the left'],
-      ['Attack', kp('X'), k('J'), 'ATTACK'],
-      ['Jump', kp('A'), k('K'), 'JUMP'],
-      ['Grab / pick up / throw', kp('Y'), k('L'), 'GRAB (becomes THROW)'],
-      ['Guard (tap as a prop arrives to catch it)', padLayout === 'gamecube' ? kp('B') : kp('B') + '/' + kp('LT'), k('I'), 'GUARD (+ stick = dodge)'],
-      ['Mobility: sprint, swing, fly, teleport', kp('LB'), k('U'), 'DASH (hold)'],
-      ['Power modifier', padLayout === 'gamecube' ? kp('RT') : kp('RT') + '/' + kp('RB'), k('O'), 'SPECIAL = power attack · hold to charge it up'],
-      ['Pause', k('Start'), k('Esc'), '❚❚'],
+      ['Move', 'Left stick', (['up', 'left', 'down', 'right'] as const).map((x) => k(keyName(kbKey(0, x)))).join(''), 'Drag anywhere on the left'],
+      ['Attack', kp('X'), k(keyName(kbKey(0, 'attack'))), 'ATTACK'],
+      ['Jump', kp('A'), k(keyName(kbKey(0, 'jump'))), 'JUMP'],
+      ['Grab / pick up / throw', kp('Y'), k(keyName(kbKey(0, 'grab'))), 'GRAB (becomes THROW)'],
+      ['Guard (tap as a prop arrives to catch it)', padLayout === 'gamecube' ? kp('B') : kp('B') + '/' + kp('LT'), k(keyName(kbKey(0, 'guard'))), 'GUARD (+ stick = dodge)'],
+      ['Mobility: sprint, swing, fly, teleport', kp('LB'), k(keyName(kbKey(0, 'mobility'))), 'DASH (hold)'],
+      ['Power modifier', padLayout === 'gamecube' ? kp('RT') : kp('RT') + '/' + kp('RB'), k(keyName(kbKey(0, 'power'))), 'SPECIAL = power attack · hold to charge it up'],
+      ['Pause', k('Start'), k(keyName(kbKey(0, 'pause'))), '❚❚'],
     ];
     const body = howTab === 'controls' ? `
       <table class="ctl"><thead><tr><th>Action</th><th>Gamepad</th><th>Keyboard</th><th>Touch</th></tr></thead>
@@ -1264,6 +1265,8 @@ function render(s: Screen): string {
       <div class="padopts">${zoomCtl()}</div>
       <div class="padopts">${cursorCtl()}</div>
       ${gfxCtl()}
+      ${a11yCtl()}
+      ${keysPanel()}
       <p class="note"><b>On a phone:</b> drag anywhere on the left half to move. <b>GUARD + SPECIAL</b> together = super block. Extra buttons pop up when you can use them: <b>RAGE</b> (meter full), <b>FINISH</b> (opponent in Danger), <b>RECOVER</b> (knocked into the air) and <b>CHARGE</b> (hold to refill energy).</p>
       <p class="note">GameCube controllers switch to the GameCube layout automatically. If a button doesn't respond (some adapters report unusual button numbers), use <b>Set up controller</b> and press each button once.</p>
       <p class="note">Player 2 on keyboard: arrows to move, ${k('.')} attack, ${k('/')} jump, ${k(',')} grab, ${k(';')} guard, ${k('Right Shift')} mobility, ${k('Enter')} power.</p>`
@@ -1448,6 +1451,10 @@ function act(a: string, arg?: string) {
       break;
     }
     case 'curscycle': setCursorSpeed(cursorSpeed >= 1.55 ? 0.4 : cursorSpeed + 0.1); rerender(); break;
+    case 'a11y-shake': a11y.setShake(arg === '1'); rerender(); break;
+    case 'a11y-cvd': a11y.setCvd(arg === '1'); setPlayerColors(); rerender(); break;
+    case 'rebind': { const [L, slot] = (arg ?? '').split(':'); rebinding = rebinding && rebinding.L === Number(L) && rebinding.slot === slot ? null : { L: Number(L) === 1 ? 1 : 0, slot: slot as KbSlot }; rerender(); break; }
+    case 'rebind-reset': resetKbKeys(); rebinding = null; toast('Keys reset'); rerender(); break;
     case 'gfx': setGfxMode(arg === 'quality' || arg === 'perf' ? arg : 'auto'); rerender(); break;
     case 'gfxcycle': setGfxMode(gfxMode === 'auto' ? 'quality' : gfxMode === 'quality' ? 'perf' : 'auto'); toast(`Graphics: ${gfxLabel()}`); rerender(); break;
     case 'zoomcycle': setZoom(camZoom >= ZOOM_MAX - 0.01 ? ZOOM_MIN : camZoom + 0.1); rerender(); break;
@@ -1659,6 +1666,45 @@ function simTick() {
   }
 }
 
+// ============================================================ accessibility + keyboard remapping (How to play → Controls)
+/** Key-hint line for keyboard layout 0 (P1) or 1 (P2), from the current bindings. */
+function keysLine(L: number) {
+  const n = (x: KbSlot) => `<b>${keyName(kbKey(L, x))}</b>`;
+  return `Move ${n('up')}${n('left')}${n('down')}${n('right')} · Attack ${n('attack')} · Jump ${n('jump')} · Grab ${n('grab')} · Guard ${n('guard')} · Mobility ${n('mobility')} · Power ${n('power')} · Pause ${n('pause')}`;
+}
+function a11yCtl() {
+  const seg = (act: string, on: boolean) => `<div class="seg">${[true, false].map((v) => `<button class="segbtn ${on === v ? 'on' : ''}" data-nav data-act="${act}" data-arg="${v ? 1 : 0}">${v ? 'On' : 'Off'}</button>`).join('')}</div>`;
+  return `<div class="padopts"><span class="opt-label">Screen shake</span>${seg('a11y-shake', a11y.shake)}</div>
+      <div class="padopts"><span class="opt-label">Colour-blind HUD</span>${seg('a11y-cvd', a11y.cvd)}</div>`;
+}
+const SLOT_LABEL: Record<KbSlot, string> = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', attack: 'Attack', jump: 'Jump', grab: 'Grab', guard: 'Guard', mobility: 'Mobility', power: 'Power', pause: 'Pause' };
+/** Rebinding in progress: next key press goes to this slot. */
+let rebinding: { L: number; slot: KbSlot } | null = null;
+function keysPanel() {
+  const cell = (L: number, slot: KbSlot) => {
+    const on = rebinding && rebinding.L === L && rebinding.slot === slot;
+    return `<button class="pill kbind ${on ? 'on' : ''}" data-nav data-act="rebind" data-arg="${L}:${slot}">${on ? 'Press a key…' : keyName(kbKey(L, slot))}</button>`;
+  };
+  return `<div class="kbpanel"><div class="kbhead"><span class="opt-label">Keyboard keys</span><span class="note">${rebinding ? 'Press the new key (Esc cancels). A key already in use swaps over.' : 'Tap a key to change it.'}</span>${kbCustomised() ? '<button class="pill" data-nav data-act="rebind-reset">Reset keys</button>' : ''}</div>
+      <table class="kbtab"><thead><tr><th></th><th>Player 1</th><th>Player 2</th></tr></thead><tbody>${KB_SLOTS.map((sl) => `<tr><td>${SLOT_LABEL[sl]}</td><td>${cell(0, sl)}</td><td>${cell(1, sl)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+// Capture the next key while rebinding, before the game or the menus see it.
+window.addEventListener('keydown', (e) => {
+  if (!rebinding) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.repeat) return;
+  const r = rebinding;
+  rebinding = null;
+  if (e.code === 'Escape' && r.slot !== 'pause') { rerender(); return; }
+  setKbKey(r.L, r.slot, e.code);
+  sfx.select();
+  rerender();
+}, true);
+function setPlayerColors() {
+  markers.forEach((mk, i) => (mk.material as THREE.MeshBasicMaterial).color.setHex(a11y.playerColor(i)));
+  match?.fighters.forEach((f, i) => (f.shadowBlob.material as THREE.MeshBasicMaterial).color.setHex(a11y.playerColor(i)));
+}
+
 // ============================================================ performance monitor
 const frameTimes: number[] = [];
 function perfStats() {
@@ -1791,7 +1837,7 @@ function frame(now: number) {
   if (match) {
     for (const f of match.fighters) f.animate(feelDt, time);
     vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
-    vcam.update(match.fighters, rawDt, fx.shake);
+    vcam.update(match.fighters, rawDt, a11y.shake ? fx.shake : 0); // Screen shake setting (accessibility)
     arena.setCutaway(vcam.cut);
     hud.update(match, time);
     hud.el.classList.toggle('menu-up', screen !== 'none');
@@ -1866,6 +1912,8 @@ const hooks = {
   friends,
   cpus: () => cpus,
   qm: () => qm,
+  a11y,
+  kb: { kbKey, keyName },
   gfx: () => ({ mode: gfxMode, level: gfxLevel, max: GFX_MAX, bloom: bloomOn, blur: fx.blurAllowed, fxq: fx.quality, shadows: renderer.shadowMap.enabled, ratio: pixelRatio, frames: fightFrames.length, work95: fightWork.length ? +[...fightWork].sort((a, b) => a - b)[Math.floor(fightWork.length * 0.95)].toFixed(1) : 0 }),
   training: trainer,
   tutorial,
