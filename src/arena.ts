@@ -873,6 +873,7 @@ export class Arena {
     frame.position.set(0, 1.2, 1.6); hut.add(frame);
     hut.position.set(11, 0, -5.5);
     s.add(hut);
+    hut.userData.fadeBox = new THREE.Box3(new THREE.Vector3(9, 0, -7.1), new THREE.Vector3(13, 3.6, -3.9));
     this.fadeables.push(hut);
     this.fixedSolids.push({ min: new THREE.Vector3(9, 0, -7.1), max: new THREE.Vector3(13, 3.6, -3.9), kind: 'hut', clingable: true });
 
@@ -1294,7 +1295,8 @@ export class Arena {
         (o as THREE.Mesh).material = hide ? o.userData.fadeMat : o.userData.baseMat;
       });
     };
-    if (this.fadeables[0]) check(this.fadeables[0], new THREE.Vector3(9, 0, -7.1), new THREE.Vector3(13, 3.6, -3.9));
+    // Fadeable scenery (hut, Lab tesla coil, Market bus shelter): each carries the box it occupies.
+    for (const f of this.fadeables) { const fb = f.userData.fadeBox as THREE.Box3 | undefined; if (fb) check(f, fb.min, fb.max); }
     for (const p of this.props) if (p.state === 'rest' && p.cls >= 1) check(p.mesh, p.solid.min, p.solid.max);
   }
 }

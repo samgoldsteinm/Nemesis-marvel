@@ -393,8 +393,7 @@ export class Fighter {
       // Damage over time: mostly stamina, a little lasting health. Never finishes a fighter off on its own.
       this.stamina = Math.max(0, this.stamina - 4 * dt);
       this.health = Math.max(1, this.health - 1.2 * dt);
-      this.stamina = Math.min(this.stamina, this.health);
-      this.lastHit = 0;
+      this.stamina = Math.min(this.stamina, this.health); // (no longer blocks stamina regen)
       if (this.tick % 3 === 0 && !this.match.fx.vfx) {
         const p = this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.6));
         this.match.fx.wisp(p, new THREE.Color(Math.random() < 0.5 ? 0xff5a10 : 0xffb030).multiplyScalar(0.8), 0.4);
@@ -402,8 +401,7 @@ export class Fighter {
     }
     if (this.bleedT > 0 && this.alive) {
       this.bleedT--;
-      this.stamina = Math.max(0, this.stamina - 3 * dt);
-      this.lastHit = 0;
+      this.stamina = Math.max(0, this.stamina - 2 * dt); // drains, but no longer blocks stamina regen
       if (this.tick % 5 === 0) this.match.fx.sparksAt(this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.3) * 0.8, (Math.random() - 0.5) * 0.5)), 2, 0xc0102a, 1.5, 0.05, 9);
     }
     // Ember's Heat Up: a permanent flame aura below half health.
@@ -908,7 +906,7 @@ export class Fighter {
 
   private stFly(dt: number) {
     const b = this.input.b;
-    this.spend(TUNING.flightDrain * dt);
+    this.spend((this.def.flightDrain ?? TUNING.flightDrain) * dt);
     if (!this.raging) this.energy = Math.max(0, this.energy - 0); // drain applied via spend
     if (this.energy <= 0 && !this.raging) { this.say('FLIGHT SPENT'); this.setState('air'); return; }
     if (b.mobility.pressed) { this.setState('air'); return; }
@@ -1487,7 +1485,7 @@ export class Fighter {
           const wish = this.wishDir();
           const dir = wish.lengthSq() > 0.2 ? wish.normalize() : new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
           this.yaw = Math.atan2(dir.x, dir.z);
-          release(dir, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 12, kbF: 19, kbU: 7, stun: 40, launch: true, heavy: true, breaksWalls: 90 });
+          release(dir, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 12, kbF: 15, kbU: 7, stun: 40, launch: true, heavy: true, breaksWalls: 90 });
         }
         break;
       }
@@ -1985,12 +1983,12 @@ export class Fighter {
     // Hit.
     if (this.heldProp) this.dropProp();
     if (this.grabbed) this.releaseGrabbed();
-    const vuln = (this.state === 'charge' ? 1.25 : 1) * (this.def.id === 'basalt' ? 0.85 : 1) * (att.def.id === 'ember' && att.health < 50 ? 1.25 : 1);
+    const vuln = (this.state === 'charge' ? 1.25 : 1) * (this.def.id === 'basalt' ? 0.92 : 1) * (att.def.id === 'ember' && att.health < 50 ? 1.25 : 1);
     const rageMul = att.raging ? 1.2 : 1;
     // Basalt's Bedrock: light hits don't interrupt his power moves.
     const credit = opts.source !== 'hazard'; // arena hazards aren't the opponent's hits/damage
     const hpBefore = this.health;
-    if (this.def.id === 'basalt' && this.state === 'attack' && this.move?.energy && !spec.heavy && !spec.launch) {
+    if (this.def.id === 'basalt' && this.state === 'attack' && (this.move === this.def.moves.chargePower || this.move === this.def.moves.dashPower) && !spec.heavy && !spec.launch) {
       const v0b = this.health + this.stamina;
       this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul, spec.health * vuln * rageMul);
       if (credit) att.stats.dmg += hpBefore - this.health;
@@ -2032,8 +2030,8 @@ export class Fighter {
     this.yaw = Math.atan2(-dir.x, -dir.z);
     sfx.impact(spec.heavy ? 0.9 : Math.min(0.7, spec.stamina / 12), att.def.id, (att.move?.limb ?? '').endsWith('f'));
     this.match.fx.hitstop = spec.heavy ? 0.085 : 0.045;
-    if (att.def.burns && spec.heavy && this.health > 0) { this.burnT = 150; this.say('BURNING'); }
-    if (att.def.id === 'vanta' && opts.source === 'melee' && this.health > 0) { if (this.bleedT <= 0) this.say('BLEEDING'); this.bleedT = 140; }
+    if (att.def.burns && spec.heavy && this.health > 0 && (opts.source === 'projectile' || (opts.source === 'melee' && (att.move?.energy ?? 0) > 0))) { this.burnT = 150; this.say('BURNING'); }
+    if (att.def.id === 'vanta' && opts.source === 'melee' && this.health > 0 && !!att.move && (att.move === att.def.moves.chain[att.def.moves.chain.length - 1] || (att.move.energy ?? 0) > 0)) { if (this.bleedT <= 0) this.say('BLEEDING'); this.bleedT = 140; }
     if (att.def.id === 'aerin' && (opts.source === 'melee' || opts.source === 'projectile')) {
       att.staticCount++;
       if (att.staticCount % 3 === 0) {

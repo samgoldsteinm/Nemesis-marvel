@@ -62,6 +62,8 @@ export interface CharacterDef {
   radius: number;
   height: number;
   durability: number; // stamina recovery multiplier
+  /** Energy per second while flying (default TUNING.flightDrain). */
+  flightDrain?: number;
   proportions: Proportions;
   moves: {
     chain: MoveDef[];
@@ -85,7 +87,7 @@ export interface CharacterDef {
   lineColor?: number;
   /** Colour of teleport / phase effects (defaults to cyan). */
   fxColor?: number;
-  /** Heavy hits set the target burning (damage over time). */
+  /** His special hits (projectiles, energy moves) set the target burning (damage over time). */
   burns?: boolean;
   /** Small constant flame wisps from the hands. */
   embers?: boolean;
@@ -185,14 +187,14 @@ const basalt: CharacterDef = {
   lift: 2,
   speed: 5.6,
   jumpV: 10.5,
-  weight: 1.6,
+  weight: 1.4,
   heavy: 1,
   radius: 0.75,
   height: 2.3,
-  durability: 1.35,
+  durability: 1.15,
   proportions: { thigh: 0.55, shin: 0.5, torso: 0.95, shoulderW: 1.25, hipW: 0.55, upperArm: 0.62, foreArm: 0.62, neck: 0.12 },
   moves: {
-    chain: [jab(7, 1.15), cross(8, 1.2), launcher(12, 1.25, 11, 7, { id: 'hammer', wind: P.overheadW, strike: P.slamS, startup: 13 })],
+    chain: [jab(6, 1.15), cross(7, 1.2), launcher(10, 1.25, 11, 7, { id: 'hammer', wind: P.overheadW, strike: P.slamS, startup: 13 })],
     airRise: airRise(8),
     airDive: airDive(11),
     mobilityAtk: {
@@ -218,7 +220,7 @@ const basalt: CharacterDef = {
     },
     chargePower: {
       id: 'tectonic', name: 'Tectonic Slam', limb: 'both', wind: P.overheadW, strike: P.slamS, startup: 6, active: 4, recovery: 30, energy: 20, special: 'quake',
-      hit: { fwd: 0, up: 0.5, radius: 4.8, stamina: 16, health: 14, kbF: 12, kbU: 11, stun: 40, launch: true, heavy: true, breaksWalls: 70 },
+      hit: { fwd: 0, up: 0.5, radius: 4.8, stamina: 16, health: 11, kbF: 12, kbU: 11, stun: 40, launch: true, heavy: true, breaksWalls: 70 },
     },
   },
   powerGrapple: 'piledriver',
@@ -289,7 +291,7 @@ const tether: CharacterDef = {
   durability: 0.9,
   proportions: { thigh: 0.5, shin: 0.5, torso: 0.64, shoulderW: 0.6, hipW: 0.26, upperArm: 0.35, foreArm: 0.33, neck: 0.1 },
   moves: {
-    chain: [jab(4, 0.9), cross(5, 0.95), launcher(8, 1.0, 7, 10, { id: 'flipkick', wind: P.upperW, strike: P.kickS, startup: 8 })],
+    chain: [jab(5, 0.9), cross(6, 0.95), launcher(9, 1.0, 7, 10, { id: 'flipkick', wind: P.upperW, strike: P.kickS, startup: 8 })],
     airRise: airRise(6),
     airDive: airDive(7),
     mobilityAtk: {
@@ -378,9 +380,10 @@ const aerin: CharacterDef = {
   radius: 0.45,
   height: 1.95,
   durability: 1.0,
+  flightDrain: 4,
   proportions: { thigh: 0.52, shin: 0.5, torso: 0.6, shoulderW: 0.5, hipW: 0.28, upperArm: 0.33, foreArm: 0.31, neck: 0.11 },
   moves: {
-    chain: [jab(4, 0.9), cross(5, 0.95), launcher(8, 1.0, 8, 9)],
+    chain: [jab(5, 0.9), cross(6, 0.95), launcher(9, 1.0, 8, 9)],
     airRise: airRise(6),
     airDive: airDive(7),
     mobilityAtk: {
@@ -395,7 +398,7 @@ const aerin: CharacterDef = {
       hit: { fwd: 0.9, up: 1.2, radius: 0.9, stamina: 8, health: 1, kbF: 8, kbU: 3, stun: 24 },
     },
     dashPower: {
-      id: 'stormDash', name: 'Storm Dash', limb: 'both', wind: P.fly.bind(null, 12), strike: P.diveS, startup: 5, active: 14, recovery: 14, lunge: 18, energy: 20, airOk: true,
+      id: 'stormDash', name: 'Storm Dash', limb: 'both', wind: P.fly.bind(null, 12), strike: P.diveS, startup: 5, active: 14, recovery: 14, lunge: 18, energy: 16, airOk: true,
       hit: { fwd: 0.9, up: 1.0, radius: 1.0, stamina: 10, health: 8, kbF: 12, kbU: 6, stun: 30, launch: true, heavy: true, breaksWalls: 40 },
     },
     chargePower: { id: 'chainLightning', name: 'Chain Lightning', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 4, active: 2, recovery: 20, energy: 15, special: 'bigbolt', airOk: true },
@@ -495,12 +498,12 @@ const shunt: CharacterDef = {
       hit: { fwd: 1.0, up: 1.2, radius: 0.9, stamina: 9, health: 4, kbF: 11, kbU: 6, stun: 30, launch: true, heavy: true, breaksWalls: 25 },
     },
     power: {
-      id: 'pulse', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 12, active: 4, recovery: 20, energy: 22, special: 'pulse', airOk: true,
-      hit: { fwd: 0, up: 1.0, radius: 2.8, stamina: 10, health: 7, kbF: 12, kbU: 7, stun: 32, launch: true, heavy: true, breaksWalls: 30 },
+      id: 'pulse', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 9, active: 4, recovery: 20, energy: 16, special: 'pulse', airOk: true,
+      hit: { fwd: 0, up: 1.0, radius: 2.8, stamina: 10, health: 9, kbF: 12, kbU: 7, stun: 32, launch: true, heavy: true, breaksWalls: 30 },
     },
     powerAir: {
-      id: 'pulseAir', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 10, active: 4, recovery: 18, energy: 22, special: 'pulse', airOk: true,
-      hit: { fwd: 0, up: 1.0, radius: 2.8, stamina: 10, health: 7, kbF: 12, kbU: 7, stun: 32, launch: true, heavy: true, breaksWalls: 30 },
+      id: 'pulseAir', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 8, active: 4, recovery: 18, energy: 16, special: 'pulse', airOk: true,
+      hit: { fwd: 0, up: 1.0, radius: 2.8, stamina: 10, health: 9, kbF: 12, kbU: 7, stun: 32, launch: true, heavy: true, breaksWalls: 30 },
     },
     counter: counter(),
     runAttack: {
@@ -713,7 +716,7 @@ const ember: CharacterDef = {
   burns: true,
   embers: true,
   moves: {
-    chain: [jab(6, 1.0), cross(7, 1.05), launcher(11, 1.1, 9, 8)],
+    chain: [jab(5, 1.0), cross(6, 1.05), launcher(10, 1.1, 9, 8)],
     airRise: airRise(7),
     airDive: airDive(10),
     mobilityAtk: {
@@ -781,8 +784,8 @@ const rift: CharacterDef = {
       id: 'riftStep', name: 'Rift Step', limb: 'lf', wind: P.teleport, strike: P.kickS, startup: 10, active: 6, recovery: 14, special: 'blinkStrike', energy: 10,
       hit: { fwd: 1.0, up: 1.2, radius: 0.9, stamina: 9, health: 4, kbF: 11, kbU: 6, stun: 30, launch: true, heavy: true, breaksWalls: 25 },
     },
-    power: { id: 'swapGate', name: 'Swap Gate', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 8, active: 2, recovery: 16, energy: 22, special: 'swap', airOk: true },
-    powerAir: { id: 'swapGateAir', name: 'Swap Gate', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 7, active: 2, recovery: 14, energy: 22, special: 'swap', airOk: true },
+    power: { id: 'swapGate', name: 'Swap Gate', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 8, active: 2, recovery: 16, energy: 16, special: 'swap', airOk: true },
+    powerAir: { id: 'swapGateAir', name: 'Swap Gate', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 7, active: 2, recovery: 14, energy: 16, special: 'swap', airOk: true },
     counter: counter(),
     runAttack: {
       id: 'gateElbow', name: 'Gate Elbow', limb: 'rh', wind: P.crossW, strike: P.crossS, startup: 6, active: 6, recovery: 12, lunge: 9,

@@ -250,7 +250,9 @@ export function buildMarket(a: Arena) {
   cover(a, -HW + 4.5, 6.5, 2.6, 1.8, 2.7);
   a.anchors.push(new THREE.Vector3(-HW + 4.5, 6, 6.5));
   const shelter: THREE.BufferGeometry[] = [boxG(3.6, 0.12, 1.6, 12, 2.6, -HD + 2.1), boxG(0.1, 2.6, 0.1, 10.3, 1.3, -HD + 1.4), boxG(0.1, 2.6, 0.1, 13.7, 1.3, -HD + 1.4), boxG(0.1, 2.6, 0.1, 10.3, 1.3, -HD + 2.8), boxG(0.1, 2.6, 0.1, 13.7, 1.3, -HD + 2.8)];
-  merged(s, shelter, iron);
+  // The shelter fades when a fighter is behind it (corner fights were hidden from the camera); its posts stay solid.
+  const shelterMesh = merged(s, shelter, iron);
+  if (shelterMesh) { shelterMesh.userData.fadeBox = new THREE.Box3(new THREE.Vector3(10.2, 0, -HD + 1.3), new THREE.Vector3(13.8, 2.7, -HD + 2.9)); a.fadeables.push(shelterMesh); }
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.2), std({ color: 0x9adfd0, transparent: true, opacity: 0.18, roughness: 0.1, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide }));
   glass.position.set(12, 1.4, -HD + 1.4); s.add(glass);
   // Solid back pane and posts (walking through the glass hid fighters from the camera); the roof stays open below.
@@ -630,9 +632,12 @@ export function buildLab(a: Arena) {
   const TX = -HW + 4, TZ = -2;
   const coil: THREE.BufferGeometry[] = [cylG(0.9, 1.1, 0.8, TX, 0.4, TZ, 14), cylG(0.35, 0.45, 3.4, TX, 2.5, TZ, 12)];
   for (let y = 1.2; y < 4; y += 0.35) coil.push(cylG(0.52, 0.52, 0.14, TX, y, TZ, 14));
-  merged(s, coil, std({ color: 0x6a6a7a, roughness: 0.3, metalness: 0.85 }));
+  const coilMesh = merged(s, coil, std({ color: 0x6a6a7a, roughness: 0.3, metalness: 0.85 }));
   const torus = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.28, 10, 24), std({ color: 0x9a9aaa, roughness: 0.2, metalness: 0.9 }));
   torus.rotation.x = Math.PI / 2; torus.position.set(TX, 4.5, TZ); torus.castShadow = true; s.add(torus);
+  // The coil fades when it stands between the camera and a fighter (fights behind it were hidden).
+  const coilBox = new THREE.Box3(new THREE.Vector3(TX - 1.2, 0, TZ - 1.2), new THREE.Vector3(TX + 1.2, 5.4, TZ + 1.2));
+  for (const o of [coilMesh, torus]) if (o) { o.userData.fadeBox = coilBox; a.fadeables.push(o); }
   cover(a, TX, TZ, 1.8, 1.8, 4.6);
   a.anchors.push(new THREE.Vector3(TX, 7, TZ));
   const gant: THREE.BufferGeometry[] = [];
