@@ -441,7 +441,7 @@ let match: Match | null = null;
 let cpus: (CPU | null)[] = [null, null];
 const trackers = [new EdgeTracker(), new EdgeTracker()];
 let paused = false;
-type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'arcade' | 'vscard' | 'rewards' | 'none';
+type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'arcade' | 'vscard' | 'rewards' | 'none';
 let screen: Screen = 'title' as Screen;
 /** Test/automation override: when set, replaces a player's raw input each tick. */
 const forced: (RawState | null)[] = [null, null];
@@ -473,24 +473,6 @@ function setZoom(z: number) {
   camZoom = Math.round(THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX) * 10) / 10;
   vcam.userZoom = camZoom;
   try { localStorage.setItem('bl.zoom', String(camZoom)); } catch { /* */ }
-}
-/** −/+ stepper (works with touch, mouse, keys and the pad cursor). */
-function zoomCtl(compact = false) {
-  const pct = Math.round(camZoom * 100), k = (camZoom - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN);
-  return `<div class="zoomctl${compact ? ' compact' : ''}"><span class="opt-label">Camera</span>
-    <button class="pill zbtn" data-nav data-act="zoom" data-arg="-1" aria-label="Closer"${camZoom <= ZOOM_MIN ? ' disabled' : ''}>${compact ? '−' : '− Closer'}</button>
-    <span class="zbar" aria-hidden="true"><i style="width:${(k * 100).toFixed(0)}%"></i><u style="left:${(((1 - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)) * 100).toFixed(0)}%"></u></span>
-    <button class="pill zbtn" data-nav data-act="zoom" data-arg="1" aria-label="Wider"${camZoom >= ZOOM_MAX ? ' disabled' : ''}>${compact ? '+' : 'Wider +'}</button>
-    <b class="zval">${pct}%</b></div>`;
-}
-/** Controller cursor speed stepper (30 %–160 %). */
-function cursorCtl(compact = false) {
-  const pct = Math.round(cursorSpeed * 100), k = (cursorSpeed - 0.3) / 1.3;
-  return `<div class="zoomctl${compact ? ' compact' : ''}"><span class="opt-label">Cursor</span>
-    <button class="pill zbtn" data-nav data-act="curs" data-arg="-1" aria-label="Slower"${cursorSpeed <= 0.3 ? ' disabled' : ''}>${compact ? '−' : '− Slower'}</button>
-    <span class="zbar" aria-hidden="true"><i style="width:${(k * 100).toFixed(0)}%"></i></span>
-    <button class="pill zbtn" data-nav data-act="curs" data-arg="1" aria-label="Faster"${cursorSpeed >= 1.6 ? ' disabled' : ''}>${compact ? '+' : 'Faster +'}</button>
-    <b class="zval">${pct}%</b></div>`;
 }
 const introEl = document.getElementById('intro')!;
 function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) { victory.finish(); victory = null; } victoryDone = false; }
@@ -1015,14 +997,7 @@ function renderTitle() {
       <div class="home-bot">
         <div class="home-opts">
           <button class="pill" data-nav data-act="profile"><i class="pi">👤</i> ${playerName || 'Set your name'}</button>
-          <button class="pill" data-nav data-act="mute"><i class="pi">${muted ? '🔇' : '🔊'}</i> Sound ${muted ? 'off' : 'on'}</button>
-          <button class="pill" data-nav data-act="intros"><i class="pi">🎬</i> Intros ${introsOn ? 'on' : 'off'}</button>
-          <button class="pill" data-nav data-act="voices"><i class="pi">🗣</i> Voices ${voicesOn ? 'on' : 'off'}</button>
-          <button class="pill" data-nav data-act="vibe"><i class="pi">📳</i> Vibration ${vibrationEnabled() ? 'on' : 'off'}</button>
-          <button class="pill" data-nav data-act="zoomcycle"><i class="pi">🎥</i> Camera ${Math.round(camZoom * 100)}%</button>
-          <button class="pill" data-nav data-act="curscycle"><i class="pi">🖱</i> Cursor ${Math.round(cursorSpeed * 100)}%</button>
-          <button class="pill" data-nav data-act="gfxcycle"><i class="pi">🖥</i> Graphics ${gfxLabel()}</button>
-          <button class="pill" data-nav data-act="layoutcycle"><i class="pi">🎮</i> ${padLayout === 'xbox' ? 'Xbox' : 'GameCube'}<span class="pl-long">&nbsp;buttons</span></button>
+          <button class="pill" data-nav data-act="settings"><i class="pi">⚙</i> Settings</button>
           <span class="pill static">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: ' + ['up', 'left', 'down', 'right'].map((x) => keyName(kbKey(0, x as KbSlot))).join('') + ' + ' + (['attack', 'jump', 'grab', 'guard', 'mobility', 'power'] as const).map((a) => keyName(kbKey(0, a))).join(' ')}</span>
         </div>
         <span class="home-copy">© 2026 BREAKLINE</span>
@@ -1212,6 +1187,7 @@ function render(s: Screen): string {
   if (s === 'select') { if (online.active) syncOnlineSelect(); return renderSelect(); }
   if (s === 'map') { if (online.active) syncOnlineSelect(); return renderMap(); }
   if (s === 'result') return renderResult();
+  if (s === 'settings') return renderSettings();
   if (s === 'pause') return `
     <div class="screen pause-screen${trainer.active ? ' tr-pause' : ''}">
       <div class="card">
@@ -1219,10 +1195,7 @@ function render(s: Screen): string {
         <button class="btn2 primary wide" data-nav data-act="resume">▶ Resume</button>
         ${tutorial.active ? tutorial.pauseHtml() : trainer.active ? trainer.pauseHtml() : online.active ? `<p class="note">${online.phase === 'fight' ? 'Online: the match is paused for both players.' : 'Online: the intro keeps running.'}</p><button class="btn2 wide" data-nav data-act="netlobby">Change fighters</button>` : '<button class="btn2 wide" data-nav data-act="rematch">↻ Restart bout</button>'}
         <button class="btn2 wide" data-nav data-act="moves">? How to play</button>
-        ${zoomCtl(true)}
-        ${cursorCtl(true)}
-        ${gfxCtl()}
-        <button class="btn2 wide" data-nav data-act="mute"><i class="pi">${muted ? '🔇' : '🔊'}</i> Sound ${muted ? 'off' : 'on'}</button>
+        <button class="btn2 wide" data-nav data-act="settings">⚙ Settings</button>
         <button class="btn2 wide" data-nav data-act="title">${online.active ? 'Leave match' : 'Quit to menu'}</button>
       </div>
     </div>`;
@@ -1262,15 +1235,11 @@ function render(s: Screen): string {
       <table class="ctl"><thead><tr><th>Action</th><th>Gamepad</th><th>Keyboard</th><th>Touch</th></tr></thead>
       <tbody>${ctl.map(([a, g, kb, t]) => `<tr><td>${a}</td><td>${g}</td><td>${kb}</td><td>${t}</td></tr>`).join('')}</tbody></table>
       <div class="padopts"><span class="opt-label">Button layout</span><div class="seg">${(['xbox', 'gamecube'] as const).map((l) => `<button class="segbtn ${padLayout === l ? 'on' : ''}" data-nav data-act="layout" data-arg="${l}">${l === 'xbox' ? 'Xbox' : 'GameCube'}</button>`).join('')}</div>
-        <button class="pill" data-nav data-act="padsetup">🎮 Set up controller</button></div>
-      <div class="padopts">${zoomCtl()}</div>
-      <div class="padopts">${cursorCtl()}</div>
-      ${gfxCtl()}
-      ${a11yCtl()}
-      ${keysPanel()}
+        <button class="pill" data-nav data-act="padsetup">🎮 Set up controller</button>
+        <button class="pill" data-nav data-act="settings">⚙ Settings: keys, camera, graphics, sound, accessibility</button></div>
       <p class="note"><b>On a phone:</b> drag anywhere on the left half to move. <b>GUARD + SPECIAL</b> together = super block. Extra buttons pop up when you can use them: <b>RAGE</b> (meter full), <b>FINISH</b> (opponent in Danger), <b>RECOVER</b> (knocked into the air) and <b>CHARGE</b> (hold to refill energy).</p>
       <p class="note">GameCube controllers switch to the GameCube layout automatically. If a button doesn't respond (some adapters report unusual button numbers), use <b>Set up controller</b> and press each button once.</p>
-      <p class="note">Player 2 on keyboard: arrows to move, ${k('.')} attack, ${k('/')} jump, ${k(',')} grab, ${k(';')} guard, ${k('Right Shift')} mobility, ${k('Enter')} power.</p>`
+      <p class="note">Player 2 on keyboard: ${keysLine(1)}.</p>`
       : howTab === 'combat' ? `
       <div class="tips">
         <div class="tip"><h4>Combos</h4><p>Press ${kp('X')} up to three times for a chain. Attack while running, jumping or using mobility for different moves.</p></div>
@@ -1298,6 +1267,9 @@ function render(s: Screen): string {
 }
 
 let movesReturn: Screen = 'title';
+/** Where Settings / controller set-up return to. */
+let settingsReturn: Screen = 'title';
+let padsetupReturn: Screen = 'moves';
 let rewardsReturn: Screen = 'title';
 let profileReturn: Screen = 'title';
 function rerender(keepFocus = true) {
@@ -1409,15 +1381,25 @@ function act(a: string, arg?: string) {
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
     case 'resume': paused = false; showScreen('none'); break;
+    case 'settings': if (screen !== 'settings' && screen !== 'padsetup' && screen !== 'profile') settingsReturn = screen; rebinding = null; showScreen('settings'); break;
+    case 'settings-back': rebinding = null; showScreen(settingsReturn); if (online.active && (settingsReturn === 'select' || settingsReturn === 'map')) onlineRefresh(); break;
+    case 'opt': { // Settings screen on/off rows: arg "key:1|0" (no-op when already in that state)
+      const [k, v] = (arg ?? '').split(':'); const on = v === '1';
+      if (k === 'sound' && muted === on) setMuted(!on);
+      if (k === 'intros' && introsOn !== on) { introsOn = on; try { localStorage.setItem('bl.intros', on ? '1' : '0'); } catch { /* */ } }
+      if (k === 'voices' && voicesOn !== on) { voicesOn = on; try { localStorage.setItem('bl.voices', on ? '1' : '0'); } catch { /* */ } }
+      if (k === 'vibe' && vibrationEnabled() !== on) setVibration(on);
+      rerender(); break;
+    }
     case 'moves': movesReturn = screen === 'pause' || screen === 'select' || screen === 'map' ? screen : 'title'; howTab = 'controls'; showScreen('moves'); break;
     case 'back': showScreen(movesReturn); if (online.active && (movesReturn === 'select' || movesReturn === 'map')) onlineRefresh(); break;
     case 'mute': setMuted(!muted); rerender(); break;
     case 'layout': setPadLayout(arg as 'xbox' | 'gamecube'); refreshLayoutLabels(); rerender(); break;
     case 'layoutcycle': setPadLayout(padLayout === 'xbox' ? 'gamecube' : 'xbox'); refreshLayoutLabels(); rerender(); break;
-    case 'padsetup': startPadSetup(); break;
+    case 'padsetup': padsetupReturn = screen === 'settings' ? 'settings' : 'moves'; startPadSetup(); break;
     case 'padsetup-skip': setupStep++; setupArmed = false; if (setupStep >= PAD_STEPS.length) finishPadSetup(); else rerender(); break;
-    case 'padsetup-reset': { const g = firstPad(); if (g) saveBinding(g.id, null); toast('Controller reset to the default layout'); showScreen('moves'); break; }
-    case 'padsetup-cancel': showScreen('moves'); break;
+    case 'padsetup-reset': { const g = firstPad(); if (g) saveBinding(g.id, null); toast('Controller reset to the default layout'); showScreen(padsetupReturn); break; }
+    case 'padsetup-cancel': showScreen(padsetupReturn); break;
     case 'zoom': setZoom(camZoom + 0.1 * Number(arg)); rerender(); break;
     case 'curs': setCursorSpeed(cursorSpeed + 0.1 * Number(arg)); rerender(); break;
     case 'profile': if (screen !== 'profile') profileReturn = screen; showScreen('profile'); setTimeout(() => { const el = document.getElementById('nameIn') as HTMLInputElement | null; if (el && !padCursorActive()) { el.focus(); el.select(); } }, 50); break;
@@ -1489,7 +1471,7 @@ function finishPadSetup() {
     saveBinding(g.id, merged);
     toast('Controller saved');
   }
-  showScreen('moves');
+  showScreen(padsetupReturn);
 }
 function pollPadSetup() {
   const g = firstPad();
@@ -1552,6 +1534,7 @@ function menuBack() {
   }
   else if (screen === 'map') act('mapback');
   else if (screen === 'moves') act('back');
+  else if (screen === 'settings') act('settings-back');
   else if (screen === 'profile') act('profile-back');
   else if (screen === 'friends') act('fr-back');
   else if (screen === 'rewards') act('rw-back');
@@ -1574,7 +1557,7 @@ function menuInput(dtMs: number) {
   if (screen === 'padsetup') { hidePadCursor(); pollPadSetup(); }
   // The pad cursor is only for screens with things laid out in 2D (fighter select, arena select, settings, online);
   // list menus (title, pause, results) use highlighted items stepped with the stick / D-pad.
-  const cursorScreen = screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade';
+  const cursorScreen = screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade';
   let padUsed = false;
   if (cursorScreen) padUsed = updatePadCursor(menu, screen, dtMs, () => { if (navCooldown <= 0) { navCooldown = 180; sfx.menu(); menuBack(); } });
   else if (screen !== 'padsetup') {
@@ -1673,11 +1656,6 @@ function keysLine(L: number) {
   const n = (x: KbSlot) => `<b>${keyName(kbKey(L, x))}</b>`;
   return `Move ${n('up')}${n('left')}${n('down')}${n('right')} · Attack ${n('attack')} · Jump ${n('jump')} · Grab ${n('grab')} · Guard ${n('guard')} · Mobility ${n('mobility')} · Power ${n('power')} · Pause ${n('pause')}`;
 }
-function a11yCtl() {
-  const seg = (act: string, on: boolean) => `<div class="seg">${[true, false].map((v) => `<button class="segbtn ${on === v ? 'on' : ''}" data-nav data-act="${act}" data-arg="${v ? 1 : 0}">${v ? 'On' : 'Off'}</button>`).join('')}</div>`;
-  return `<div class="padopts"><span class="opt-label">Screen shake</span>${seg('a11y-shake', a11y.shake)}</div>
-      <div class="padopts"><span class="opt-label">Colour-blind HUD</span>${seg('a11y-cvd', a11y.cvd)}</div>`;
-}
 const SLOT_LABEL: Record<KbSlot, string> = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', attack: 'Attack', jump: 'Jump', grab: 'Grab', guard: 'Guard', mobility: 'Mobility', power: 'Power', pause: 'Pause' };
 /** Rebinding in progress: next key press goes to this slot. */
 let rebinding: { L: number; slot: KbSlot } | null = null;
@@ -1701,6 +1679,43 @@ window.addEventListener('keydown', (e) => {
   sfx.select();
   rerender();
 }, true);
+/** Settings: every option in one place (title bar ⚙ and the pause menu). Grouped; saved per device as before. */
+function renderSettings() {
+  const onOff = (key: string, on: boolean) => `<div class="seg">${[true, false].map((v) => `<button class="segbtn ${on === v ? 'on' : ''}" data-nav data-act="opt" data-arg="${key}:${v ? 1 : 0}">${v ? 'On' : 'Off'}</button>`).join('')}</div>`;
+  const row = (label: string, ctl: string, note = '') => `<div class="set-row"><span class="set-label">${label}${note ? `<small>${note}</small>` : ''}</span><span class="set-ctl">${ctl}</span></div>`;
+  const seg = (act: string, cur: string, opts: [string, string][]) => `<div class="seg">${opts.map(([v, l]) => `<button class="segbtn ${cur === v ? 'on' : ''}" data-nav data-act="${act}" data-arg="${v}">${l}</button>`).join('')}</div>`;
+  const stepper = (act: string, label: string, val: number, min: number, max: number, lo: string, hi: string) => `<div class="set-step"><button class="pill zbtn" data-nav data-act="${act}" data-arg="-1" aria-label="${lo}"${val <= min + 1e-6 ? ' disabled' : ''}>−</button><span class="zbar" aria-hidden="true"><i style="width:${(((val - min) / (max - min)) * 100).toFixed(0)}%"></i></span><button class="pill zbtn" data-nav data-act="${act}" data-arg="1" aria-label="${hi}"${val >= max - 1e-6 ? ' disabled' : ''}>+</button><b class="zval">${label}</b></div>`;
+  const pads = firstPad();
+  return `
+    <div class="screen settings-screen">
+      <div class="topbar"><button class="pill" data-nav data-act="settings-back">← Back</button><h2>Settings</h2><span></span></div>
+      <div class="set-grid">
+        <section class="set-sec"><h3>Player</h3>
+          ${row('Name', `<button class="pill" data-nav data-act="profile">👤 ${playerName || 'Set your name'}</button>`, 'Shown on the HUD, results and to online opponents')}
+        </section>
+        <section class="set-sec"><h3>Sound</h3>
+          ${row('Sound', onOff('sound', !muted))}
+          ${row('Fight intros', onOff('intros', introsOn), 'Cinematic intro and victory scenes')}
+          ${row('Intro voices', onOff('voices', voicesOn))}
+        </section>
+        <section class="set-sec"><h3>Display</h3>
+          ${row('Camera distance', stepper('zoom', `${Math.round(camZoom * 100)}%`, camZoom, ZOOM_MIN, ZOOM_MAX, 'Closer', 'Wider'), 'Closer makes fighters bigger')}
+          ${row('Graphics', seg('gfx', gfxMode, [['auto', 'Auto'], ['quality', 'Quality'], ['perf', 'Performance']]), gfxMode === 'auto' ? `Adjusts itself during fights${gfxLevel ? ' · now ' + (gfxLevel >= 4 ? 'light' : 'medium') : ''}` : gfxMode === 'perf' ? 'Lighter effects, no shadows: smoother on older phones' : 'Full effects at all times')}
+        </section>
+        <section class="set-sec"><h3>Controller</h3>
+          ${row('Button layout', seg('layout', padLayout, [['xbox', 'Xbox'], ['gamecube', 'GameCube']]))}
+          ${row('Vibration', onOff('vibe', vibrationEnabled()))}
+          ${row('Menu cursor speed', stepper('curs', `${Math.round(cursorSpeed * 100)}%`, cursorSpeed, 0.3, 1.6, 'Slower', 'Faster'))}
+          ${row('Controller buttons', `<button class="pill" data-nav data-act="padsetup">🎮 Set up controller</button>`, pads ? 'If a button doesn\'t respond, record each one' : 'Connect a controller first')}
+        </section>
+        <section class="set-sec"><h3>Accessibility</h3>
+          ${row('Screen shake', seg('a11y-shake', a11y.shake ? '1' : '0', [['1', 'On'], ['0', 'Off']]))}
+          ${row('Colour-blind HUD', seg('a11y-cvd', a11y.cvd ? '1' : '0', [['1', 'On'], ['0', 'Off']]), 'Blue / orange players, striped health bar')}
+        </section>
+        <section class="set-sec set-keys"><h3>Keyboard</h3>${keysPanel()}</section>
+      </div>
+    </div>`;
+}
 function setPlayerColors() {
   markers.forEach((mk, i) => (mk.material as THREE.MeshBasicMaterial).color.setHex(a11y.playerColor(i)));
   match?.fighters.forEach((f, i) => (f.shadowBlob.material as THREE.MeshBasicMaterial).color.setHex(a11y.playerColor(i)));
@@ -1753,9 +1768,6 @@ function setGfxMode(m: GfxMode) {
 /** At match start (a hitch here is hidden by the loading/intro): auto mode resumes from the remembered level. */
 function gfxForMatch() { if (gfxMode === 'auto') applyGfx(savedAutoLevel()); }
 function gfxLabel() { return gfxMode === 'auto' ? `Auto${gfxLevel ? ' · ' + (gfxLevel >= SHADOW_LEVEL ? 'light' : 'medium') : ''}` : gfxMode === 'quality' ? 'Quality' : 'Performance'; }
-function gfxCtl() {
-  return `<div class="padopts"><span class="opt-label">Graphics</span><div class="seg">${(['auto', 'quality', 'perf'] as const).map((m) => `<button class="segbtn ${gfxMode === m ? 'on' : ''}" data-nav data-act="gfx" data-arg="${m}">${m === 'auto' ? 'Auto' : m === 'quality' ? 'Quality' : 'Performance'}</button>`).join('')}</div></div>`;
-}
 applyGfx(gfxMode === 'quality' ? 0 : gfxMode === 'perf' ? SHADOW_LEVEL : savedAutoLevel());
 function adaptQuality(now: number, rawMs: number, workMs: number) {
   if (gfxMode !== 'auto') return;
@@ -1807,7 +1819,7 @@ function frame(now: number) {
   if (online.active) {
     // Online: the lockstep decides when ticks run (both players' inputs known); menus never pause the simulation.
     // This side's pause menu (or How to play opened from it) pauses the match for both players.
-    online.setPaused(online.phase === 'fight' && !!match && !match.ended && (screen === 'pause' || (screen === 'moves' && movesReturn === 'pause')));
+    online.setPaused(online.phase === 'fight' && !!match && !match.ended && (screen === 'pause' || (screen === 'moves' && movesReturn === 'pause') || (screen === 'settings' && settingsReturn === 'pause')));
     // Paused by the opponent: our own pause button still opens our menu.
     if (online.paused && screen === 'none' && match) { const r = readDevices(bindings()[0]); if (r.pause && !onlinePausePrev) { paused = true; showScreen('pause'); endInputRead(); navCooldown = 250; } onlinePausePrev = r.pause; }
     if (fx.hitstop > 0 && !online.paused) fx.hitstop = Math.max(0, fx.hitstop - rawDt);

@@ -67,19 +67,23 @@ const gpu = process.argv.includes('--gpu');
   // Pinned modes, set through the real pause menu (pause opens once the READY lock-in is over).
   await page.evaluate(() => window.__game.enableCPU('normal')); // pause only opens for a human fighter: P1 back to the keyboard
   await pause();
+  await page.click('.screen [data-act="settings"]');
   await page.click('[data-act="gfx"][data-arg="quality"]');
+  await page.click('[data-act="settings-back"]');
   await page.click('[data-act="resume"]');
   await throttle(8);
   await fightFor(12000);
   await throttle(1);
   const gQ = await gfx();
-  report('Quality mode (picked in the pause menu): stays at full quality even when slow', gQ.mode === 'quality' && gQ.level === 0 && gQ.shadows && gQ.bloom, JSON.stringify(gQ));
+  report('Quality mode (picked in pause → Settings): stays at full quality even when slow', gQ.mode === 'quality' && gQ.level === 0 && gQ.shadows && gQ.bloom, JSON.stringify(gQ));
   await pause();
+  await page.click('.screen [data-act="settings"]');
   await page.click('[data-act="gfx"][data-arg="perf"]');
   const gP = await gfx();
   const perfOn = await page.evaluate(() => document.querySelector('[data-act="gfx"][data-arg="perf"]').classList.contains('on'));
   report('Performance mode: no bloom / blur / shadows, half particles, native resolution kept; button shows selected', gP.mode === 'perf' && gP.level === 4 && !gP.bloom && !gP.blur && !gP.shadows && gP.fxq === 0.5 && perfOn, JSON.stringify(gP));
   await page.click('[data-act="gfx"][data-arg="auto"]');
+  await page.click('[data-act="settings-back"]');
   await page.click('[data-act="resume"]');
 
   report('No page errors', errors.length === 0, errors.slice(0, 3).join(' | ') || 'none');
