@@ -54,7 +54,9 @@
   .pill.static { color: var(--dim); }
   .pill:hover { background: rgba(255,255,255,0.12); }
   /* shared */
-  .topbar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; margin-bottom: 14px; }
+  /* Equal side columns so the title is centred on the screen, whatever the back button's width. */
+  .topbar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .topbar > :first-child { justify-self: start; } .topbar > :last-child { justify-self: end; }
   .topbar h2 { margin: 0; text-align: center; font-size: 22px; font-weight: 800; letter-spacing: .02em; }
   .hintline { color: var(--dim); font-size: 14px; }
   .hintline b { color: #fff; }
