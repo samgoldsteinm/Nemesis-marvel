@@ -56,6 +56,34 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     }
   }
 
+  // Must run first: the page is still on Press Start. Real-time frames, fake Xbox pad (tests/pad-start-e2e.cjs is
+  // the standalone version).
+  await check('Pad: the A that leaves Press Start does not click the first title item; a fresh press does', async () => {
+    const G = T.G;
+    if (G.screen !== 'start') return { pass: false, info: 'not on Press Start: ' + G.screen };
+    localStorage.setItem('bl.tutOffered', '1'); localStorage.setItem('bl.tutDone', '1');
+    const btns = Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false }));
+    const gp = { id: 'Xbox Wireless Controller (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: btns };
+    const set = (on) => { btns[0].pressed = on; btns[0].value = on ? 1 : 0; gp.timestamp++; };
+    navigator.getGamepads = () => [gp, null, null, null];
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (fn, ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await sleep(30); } return false; };
+    try {
+      await sleep(1000); // the start screen sees an idle pad first
+      set(true);
+      const reached = await until(() => G.screen !== 'start', 30000);
+      const seen = new Set();
+      const t0 = performance.now();
+      while (performance.now() - t0 < 2500) { seen.add(G.screen); await sleep(50); }
+      set(false); await sleep(800); set(true);
+      const fresh = await until(() => G.screen !== 'title', 15000);
+      const after = G.screen;
+      set(false);
+      const pass = reached && seen.size === 1 && seen.has('title') && fresh;
+      return { pass, info: JSON.stringify({ reached, whileHeld: [...seen], afterFreshPress: after }) };
+    } finally { delete navigator.getGamepads; G.act('title'); }
+  });
+
   await check('Normal K.O. by depleting health', () => {
     const m = T.setup('basalt', 'tether');
     const [a, b] = m.fighters;

@@ -1528,7 +1528,9 @@ function menuInput(dtMs: number) {
     const nav = padListNav(dtMs);
     padUsed = nav.used;
     if (nav.step) { setFocus(focusIdx + nav.step); sfx.menu(); }
-    if (nav.confirm) { const el = focusables()[focusIdx]; if (el) { initAudio(); el.click(); } }
+    // padListNav isn't polled on Press Start, so its previous-confirm state is stale there: the A that left Press
+    // Start (still held on the first title frame) reads as a fresh press. startPressed's navCooldown covers it.
+    if (nav.confirm && navCooldown <= 0) { const el = focusables()[focusIdx]; if (el) { initAudio(); el.click(); } }
     if (nav.back && navCooldown <= 0) { navCooldown = 180; menuBack(); }
   }
   if (padUsed) initAudio();
