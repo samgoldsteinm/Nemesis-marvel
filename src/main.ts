@@ -1244,7 +1244,7 @@ function render(s: Screen): string {
       <div class="tips">
         <div class="tip"><h4>Combos</h4><p>Press ${kp('X')} up to three times for a chain. Attack while running, jumping or using mobility for different moves.</p></div>
         <div class="tip"><h4>Power moves</h4><p>Hold ${kp('RT')} and press ${kp('X')}. Keep ${kp('X')} held to charge a stronger version, or use it while running for a dash attack. Power moves cost energy (the blue pips).</p></div>
-        <div class="tip"><h4>Grabs &amp; throws</h4><p>${kp('Y')} grabs the opponent or picks up an object. Press ${kp('X')} to pummel, ${kp('Y')} to throw. ${kp('RT')}+${kp('Y')} is your fighter's power grapple.</p></div>
+        <div class="tip"><h4>Grabs &amp; throws</h4><p>${kp('Y')} grabs the opponent or picks up an object. Press ${kp('X')} to pummel, ${kp('Y')} to throw. ${kp('RT')}+${kp('Y')} is your fighter's power grapple. <b>Grabbed?</b> Tap ${kp('Y')} right away to break free (not out of a power grapple).</p></div>
         <div class="tip"><h4>Defence</h4><p>Hold ${kp('B')} to guard, and add a direction to roll away. ${kp('RT')}+${kp('B')} super-blocks and reflects projectiles.</p></div>
         <div class="tip"><h4>Energy &amp; Rage</h4><p>Hold ${kp('RT')} while standing still to recharge. Landing hits fills Rage: tap ${kp('RT')} when it's full for ${TUNING.rageDuration}s of unlimited power.</p></div>
         <div class="tip"><h4>Winning</h4><p>Empty their health (<b>K.O.</b>), knock them off the edge (<b>Ring out</b>), or press ${kp('RT')}+${kp('Y')} when they flash <b>DANGER</b> and you have one energy pip (<b>Finisher</b>).</p></div>

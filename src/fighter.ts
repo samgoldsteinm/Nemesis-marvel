@@ -29,6 +29,10 @@ export const TUNING = {
   gravity: 30,
   dangerHealth: 25,
   dangerStamina: 10,
+  /** Low stamina only puts a fighter in Danger below this health (finishers need some real damage first). */
+  dangerStaminaHealth: 60,
+  /** Ticks after being grabbed in which pressing grab breaks free (not power grapples). */
+  grabEscapeWindow: 14,
   staminaScale: 0.75, // global multiplier on ordinary (recoverable) damage
   healthScale: 0.5, // global multiplier on lasting health damage (longer bouts)
   finisherCost: 25,
@@ -99,7 +103,7 @@ export class Fighter {
   notice = '';
   noticeT = 0;
   /** Per life (reset each round); Match.lifeStats keeps the finished lives. dmg = lasting health taken off the opponent. */
-  stats = { hits: 0, throws: 0, catches: 0, recoveries: 0, dmg: 0 };
+  stats: { hits: number; throws: number; catches: number; recoveries: number; dmg: number; escapes?: number } = { hits: 0, throws: 0, catches: 0, recoveries: 0, dmg: 0 };
   lineTarget: { kind: 'fighter' | 'prop'; f?: Fighter; p?: Prop; point: THREE.Vector3 } | null = null;
   aura: THREE.Mesh;
   rageAura: THREE.Mesh;
@@ -202,7 +206,7 @@ export class Fighter {
   }
   /** Live Danger check: very low health OR stamina exposes the fighter to a finisher. */
   get danger() {
-    return this.alive && (this.health <= TUNING.dangerHealth || this.stamina <= TUNING.dangerStamina);
+    return this.alive && (this.health <= TUNING.dangerHealth || (this.stamina <= TUNING.dangerStamina && this.health <= TUNING.dangerStaminaHealth));
   }
   get raging() {
     return this.rageTime > 0;
@@ -1292,7 +1296,8 @@ export class Fighter {
     const dO = Math.hypot(to.x, to.z);
     const facingO = dO > 0.01 ? (to.x * fwd.x + to.z * fwd.z) / dO : 1;
     // Generous on purpose: a grab has to be a real answer to someone jabbing in your face.
-    const reach = this.def.radius + o.def.radius + 1.25;
+    // The grabber's own size adds half its extra radius over a light fighter's (0.45): Basalt +0.15 m, not +0.3.
+    const reach = 0.45 + (this.def.radius - 0.45) * 0.5 + o.def.radius + 1.25;
     const oGrabbable = o.alive && !['launched', 'down', 'getup', 'teleport', 'grabbed', 'finished', 'yanked'].includes(o.state) && o.invuln <= 0 && Math.abs(to.y) < 1.6;
     // Opponent roughly in front wins; a prop you face comes next; then the opponent at a wider angle (not behind).
     if (oGrabbable && dO < reach && facingO > 0.3) return { kind: 'fighter', f: o };
@@ -1332,7 +1337,8 @@ export class Fighter {
     if (this.heldProp) { this.startThrow(false); return; }
     const tgt = this.grabTarget();
     sfx.grab();
-    if (!tgt) { this.startMove({ id: 'whiffGrab', wind: P.grab, strike: P.grab, startup: 4, active: 2, recovery: 8 }); return; }
+    // Heavy grabbers (weight >= 1.3) commit harder: a whiffed grab leaves them open longer.
+    if (!tgt) { this.startMove({ id: 'whiffGrab', wind: P.grab, strike: P.grab, startup: 4, active: 2, recovery: this.def.weight >= 1.3 ? 16 : 8 }); return; }
     if (tgt.kind === 'fighter') { this.grabFighter(tgt.f, false); return; }
     if (tgt.kind === 'prop') { this.liftProp(tgt.p); return; }
     if (tgt.kind === 'line-fighter') { this.lineTarget = { kind: 'fighter', f: tgt.f, point: this.center }; this.setState('lineGrab'); this.lineTarget = { kind: 'fighter', f: tgt.f, point: this.center }; sfx.line(); return; }
@@ -1374,6 +1380,8 @@ export class Fighter {
     o.pos.copy(hold);
     o.vel.set(0, 0, 0);
     o.yaw = this.yaw + Math.PI;
+    // Grab escape: pressing grab right after being caught breaks a normal grab (not power grapples).
+    if (!this.superGrabbing && this.t <= TUNING.grabEscapeWindow && o.input.b.grab.pressed) { this.breakGrab(o); return; }
     const b = this.input.b;
     const wish = this.wishDir();
     if (wish.lengthSq() > 0.3) this.faceToward(wish, 6, dt);
@@ -1398,6 +1406,21 @@ export class Fighter {
 
   pummels = 0;
   pummelT = 0;
+  /** The victim broke free: both pushed apart, the grabber staggers briefly, the victim gets a few safe frames. */
+  private breakGrab(o: Fighter) {
+    const fwd = this.forward;
+    this.grabbed = null;
+    o.grabbedBy = null;
+    o.setState('ground'); o.onGround = true;
+    o.vel.copy(fwd).multiplyScalar(6); o.invuln = 10;
+    this.setState('hitstun'); this.stun = 14;
+    this.vel.copy(fwd).multiplyScalar(-4);
+    o.stats.escapes = (o.stats.escapes ?? 0) + 1;
+    o.say('BROKE FREE');
+    this.match.fx.sparksAt(o.center.lerp(this.center, 0.5), 10, 0xffffff, 5);
+    sfx.block();
+    this.match.log(`${o.def.id} breaks ${this.def.id}'s grab`);
+  }
   pgT = 0;
   private throwFighter(o: Fighter, superThrow: boolean) {
     if (superThrow) { this.startPowerGrapple(o); return; }
@@ -1407,7 +1430,7 @@ export class Fighter {
     const heavy = this.def.lift === 2;
     const spec: HitSpec = superThrow
       ? { fwd: 0, up: 0, radius: 0, stamina: 12, health: 16, kbF: heavy ? 17 : 14, kbU: 8, stun: 40, launch: true, heavy: true, breaksWalls: 60 }
-      : { fwd: 0, up: 0, radius: 0, stamina: 8, health: 7, kbF: heavy ? 13 : 10, kbU: 6, stun: 34, launch: true, heavy: true, breaksWalls: 40 };
+      : { fwd: 0, up: 0, radius: 0, stamina: 8, health: 7, kbF: heavy ? 11 : 10, kbU: 6, stun: 34, launch: true, heavy: true, breaksWalls: 40 };
     o.setState('air');
     o.receiveHit(this, spec, dir, { unblockable: true, source: 'throw' });
     this.stats.throws++;
@@ -1470,7 +1493,7 @@ export class Fighter {
           fx.burstDebris(o.pos.clone(), 20, 0x6a6a72, 8, 0.3);
           fx.shake = 1;
           sfx.shock();
-          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 14, health: 18, kbF: 5, kbU: 9, stun: 44, launch: true, heavy: true, breaksWalls: 40 });
+          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 12, health: 14, kbF: 5, kbU: 9, stun: 44, launch: true, heavy: true, breaksWalls: 40 });
         }
         break;
       }
@@ -1571,8 +1594,8 @@ export class Fighter {
           fx.ring(at, 4, 0xff7a3a, 0.5);
           fx.shake = 1;
           sfx.explosion();
-          o.burnT = 180;
-          release(fwd.clone().negate(), { fwd: 0, up: 0, radius: 0, stamina: 12, health: 14, kbF: 6, kbU: 10, stun: 46, launch: true, heavy: true, breaksWalls: 40 });
+          o.burnT = 120;
+          release(fwd.clone().negate(), { fwd: 0, up: 0, radius: 0, stamina: 12, health: 11, kbF: 6, kbU: 10, stun: 46, launch: true, heavy: true, breaksWalls: 40 });
         }
         break;
       }
@@ -1604,7 +1627,7 @@ export class Fighter {
     const canFinish = o.danger && this.hasEnergy(TUNING.finisherCost);
     if (!close) {
       if (tgt && tgt.kind === 'prop') { this.liftProp(tgt.p); return; }
-      this.startMove({ id: 'whiffGrab', wind: P.grab, strike: P.grab, startup: 6, active: 2, recovery: 14 });
+      this.startMove({ id: 'whiffGrab', wind: P.grab, strike: P.grab, startup: 6, active: 2, recovery: this.def.weight >= 1.3 ? 22 : 14 });
       return;
     }
     if (o.danger && !canFinish) {
@@ -2030,8 +2053,8 @@ export class Fighter {
     this.yaw = Math.atan2(-dir.x, -dir.z);
     sfx.impact(spec.heavy ? 0.9 : Math.min(0.7, spec.stamina / 12), att.def.id, (att.move?.limb ?? '').endsWith('f'));
     this.match.fx.hitstop = spec.heavy ? 0.085 : 0.045;
-    if (att.def.burns && spec.heavy && this.health > 0 && (opts.source === 'projectile' || (opts.source === 'melee' && (att.move?.energy ?? 0) > 0))) { this.burnT = 150; this.say('BURNING'); }
-    if (att.def.id === 'vanta' && opts.source === 'melee' && this.health > 0 && !!att.move && (att.move === att.def.moves.chain[att.def.moves.chain.length - 1] || (att.move.energy ?? 0) > 0)) { if (this.bleedT <= 0) this.say('BLEEDING'); this.bleedT = 140; }
+    if (att.def.burns && spec.heavy && this.health > 0 && (opts.source === 'projectile' || (opts.source === 'melee' && (att.move?.energy ?? 0) > 0 && att.move !== att.def.moves.mobilityAtk))) { this.burnT = 150; this.say('BURNING'); }
+    if (att.def.id === 'vanta' && opts.source === 'melee' && this.health > 0 && !!att.move && (att.move === att.def.moves.chain[att.def.moves.chain.length - 1] || ((att.move.energy ?? 0) > 0 && att.move !== att.def.moves.mobilityAtk))) { if (this.bleedT <= 0) this.say('BLEEDING'); this.bleedT = 140; }
     if (att.def.id === 'aerin' && (opts.source === 'melee' || opts.source === 'projectile')) {
       att.staticCount++;
       if (att.staticCount % 3 === 0) {

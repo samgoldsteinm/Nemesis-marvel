@@ -4,7 +4,7 @@
 import type { CharacterDef } from './characters';
 import { TUNING } from './fighter';
 
-const GRAB_PUMMEL = 'While holding someone: up to three knees (small damage each, keeps them held). Y or a short wait throws.';
+const GRAB_PUMMEL = 'While holding someone: up to three knees (small damage each, keeps them held). Y or a short wait throws. A quick Y from them breaks free.';
 
 export const MOVE_DESC: Record<string, Record<string, string>> = {
   basalt: {

@@ -20,6 +20,8 @@ const PROFILE: Record<Difficulty, { react: number; guard: number; finisher: numb
 
 /** How much each difficulty commits to its fighter's personality (the rest of the time it plays generically). */
 const STYLE_COMMIT: Record<Difficulty, number> = { easy: 0.55, normal: 0.8, hard: 1 };
+/** Chance the CPU breaks out of a normal grab. */
+const ESCAPE: Record<Difficulty, number> = { easy: 0.15, normal: 0.35, hard: 0.55 };
 
 /**
  * CPU personalities, one per fighter (see `personality()`):
@@ -66,6 +68,8 @@ export class CPU {
   private stuckTicks = 0;
   private detourUntil = 0;
   private detourDir = new THREE.Vector3();
+  private wasGrabbed = false;
+  private escapeAt = -1;
   constructor(public f: Fighter, public match: Match, public diff: Difficulty = 'normal') {}
 
   get p() {
@@ -80,6 +84,14 @@ export class CPU {
     const f = this.f;
     if (this.match.inputLocked && f.state !== 'finisher') return out;
 
+    // Grab escape: decide once per grab (seeded, so online-safe) whether and when to break free; harder CPUs more
+    // often and faster. Power grapples can't be escaped.
+    if (f.state === 'grabbed' && f.grabbedBy && f.grabbedBy.state === 'grabbing' && !f.grabbedBy.superGrabbing) {
+      if (!this.wasGrabbed) { this.wasGrabbed = true; this.escapeAt = srand() < ESCAPE[this.diff] ? this.tick + Math.max(2, Math.round(this.p.react * 0.5)) : -1; }
+      if (this.tick === this.escapeAt) out.down.grab = true;
+      return out;
+    }
+    this.wasGrabbed = false;
     // Reflexes that don't wait for the think cycle (still gated by reaction time via `react` chance).
     const reflex = this.reflex(out);
     if (reflex) return out;
@@ -418,7 +430,9 @@ export class CPU {
           if (dist < 4.5) {
             // The "run" half: only right after a dive (the dash is on cooldown), otherwise stay and kick.
             if (!mobReady && rnd < (this.match.arena.enclosed ? 0.35 : 0.6)) { this.set('kite', 30, { move: this.away(), hold: up }); return true; }
-            this.set('air-kick', 10, { press: ['attack'] }); return true;
+            // Close in the air the rising kick does almost nothing: shoot a point-blank bolt, or land and fight.
+            if (f.hasEnergy(12) && rnd < 0.6) { this.faceO(); this.set('air-bolt-close', 14, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+            this.groundUntil = this.tick + 90; this.set('land-to-fight', 20, { move: this.toward(), seq: [[2, ['mobility']]] }); return true;
           }
           if (dist < 11 && mobReady && f.hasEnergy(12) && oOpen && rnd < 0.7) { this.faceO(); this.set('dive-in', 24, { move: this.toward(), hold: ['mobility'], seq: [[1, ['attack']]] }); return true; }
           if (this.canShoot(o) && f.hasEnergy(24) && rnd < 0.6) { this.shot(); this.faceO(); this.set('air-bolt', 16, { hold: [...up, 'power'], seq: [[1, ['attack']]] }); return true; }
@@ -444,6 +458,8 @@ export class CPU {
         if (close && oOpen) {
           if (o.state === 'guard' && tp && rnd < 0.6) { this.set('blink-behind', 6, { press: ['mobility'] }); return true; }
           if (f.health < 40 && tp && rnd < 0.3) { this.set('blink-out', 6, { move: this.away(), press: ['mobility'] }); return true; }
+          // Pulse (16 energy): a launching blast around him; mixed in with the chain.
+          if (f.hasEnergy(22) && rnd < 0.3) { this.faceO(); this.set('pulse', 30, { press: ['power', 'attack'] }); return true; }
           if (rnd < 0.75) { this.set('chain', 34, { press: ['attack'], tapEvery: 9 }); return true; }
           return false;
         }

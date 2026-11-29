@@ -187,7 +187,7 @@ const basalt: CharacterDef = {
   lift: 2,
   speed: 5.6,
   jumpV: 10.5,
-  weight: 1.4,
+  weight: 1.3,
   heavy: 1,
   radius: 0.75,
   height: 2.3,
@@ -198,7 +198,7 @@ const basalt: CharacterDef = {
     airRise: airRise(8),
     airDive: airDive(11),
     mobilityAtk: {
-      id: 'shoulder', wind: P.evade, strike: P.jabS, startup: 8, active: 12, recovery: 16, lunge: 13,
+      id: 'shoulder', wind: P.evade, strike: P.jabS, startup: 8, active: 12, recovery: 16, lunge: 13, energy: 10,
       hit: { fwd: 1.0, up: 1.2, radius: 0.95, stamina: 10, health: 4, kbF: 13, kbU: 5, stun: 30, launch: true, heavy: true, breaksWalls: 60 },
     },
     power: {
@@ -295,7 +295,7 @@ const tether: CharacterDef = {
     airRise: airRise(6),
     airDive: airDive(7),
     mobilityAtk: {
-      id: 'swingKick', wind: P.swing.bind(null, 0), strike: P.kickS, startup: 4, active: 10, recovery: 12, lunge: 4, airOk: true,
+      id: 'swingKick', wind: P.swing.bind(null, 0), strike: P.kickS, startup: 4, active: 10, recovery: 12, lunge: 4, energy: 6, airOk: true,
       hit: { fwd: 0.9, up: 1.0, radius: 0.9, stamina: 9, health: 3, kbF: 12, kbU: 5, stun: 28, launch: true, heavy: true, breaksWalls: 25 },
     },
     power: {
@@ -375,7 +375,7 @@ const aerin: CharacterDef = {
   lift: 0,
   speed: 6.6,
   jumpV: 11.5,
-  weight: 0.9,
+  weight: 0.95,
   heavy: 0,
   radius: 0.45,
   height: 1.95,
@@ -483,18 +483,18 @@ const shunt: CharacterDef = {
   lift: 0,
   speed: 6.4,
   jumpV: 11,
-  weight: 0.95,
+  weight: 1.05,
   heavy: 0.2,
   radius: 0.5,
   height: 2.0,
-  durability: 0.95,
+  durability: 1.15,
   proportions: { thigh: 0.53, shin: 0.51, torso: 0.68, shoulderW: 0.64, hipW: 0.3, upperArm: 0.36, foreArm: 0.35, neck: 0.1 },
   moves: {
-    chain: [jab(5, 0.95), cross(5, 1.0), launcher(9, 1.05, 9, 8)],
+    chain: [jab(6, 0.95), cross(6, 1.0), launcher(10, 1.05, 9, 8)],
     airRise: airRise(6),
     airDive: airDive(8),
     mobilityAtk: {
-      id: 'blinkStrike', wind: P.teleport, strike: P.kickS, startup: 10, active: 6, recovery: 14, special: 'blinkStrike', energy: 10,
+      id: 'blinkStrike', wind: P.teleport, strike: P.kickS, startup: 10, active: 6, recovery: 14, special: 'blinkStrike', energy: 6,
       hit: { fwd: 1.0, up: 1.2, radius: 0.9, stamina: 9, health: 4, kbF: 11, kbU: 6, stun: 30, launch: true, heavy: true, breaksWalls: 25 },
     },
     power: {
@@ -596,19 +596,19 @@ const vanta: CharacterDef = {
   lift: 1,
   speed: 7.4,
   jumpV: 12.5,
-  weight: 0.85,
+  weight: 0.8,
   heavy: 0,
   radius: 0.45,
   height: 1.85,
   durability: 0.85,
   proportions: { thigh: 0.5, shin: 0.5, torso: 0.6, shoulderW: 0.5, hipW: 0.27, upperArm: 0.33, foreArm: 0.31, neck: 0.1 },
   moves: {
-    chain: [jab(4, 0.95), cross(4, 1.0), { ...jab(5, 1.05), id: 'claw3', limb: 'lh' }, launcher(9, 1.1, 9, 9, { id: 'clawUp', startup: 8 })],
+    chain: [jab(4, 0.95), cross(4, 1.0), { ...jab(4, 1.05), id: 'claw3', limb: 'lh' }, launcher(8, 1.1, 9, 9, { id: 'clawUp', startup: 8 })],
     airRise: airRise(6),
     airDive: airDive(8),
     mobilityAtk: {
-      id: 'pounce', name: 'Pounce', limb: 'both', wind: P.evade, strike: P.diveS, startup: 5, active: 10, recovery: 12, lunge: 14,
-      hit: { fwd: 0.9, up: 1.0, radius: 0.9, stamina: 9, health: 3, kbF: 11, kbU: 5, stun: 28, launch: true, heavy: true, breaksWalls: 25 },
+      id: 'pounce', name: 'Pounce', limb: 'both', wind: P.evade, strike: P.diveS, startup: 5, active: 10, recovery: 12, lunge: 14, energy: 14,
+      hit: { fwd: 0.9, up: 1.0, radius: 0.9, stamina: 7, health: 2, kbF: 11, kbU: 5, stun: 28, launch: true, heavy: true, breaksWalls: 25 },
     },
     power: {
       id: 'clawFrenzy', name: 'Claw Frenzy', limb: 'both', wind: P.crossW, strike: P.clapS, startup: 6, active: 10, recovery: 16, lunge: 7, energy: 20,
@@ -707,7 +707,7 @@ const ember: CharacterDef = {
   lift: 1,
   speed: 6.4,
   jumpV: 11,
-  weight: 1.2,
+  weight: 1.1,
   heavy: 0.6,
   radius: 0.6,
   height: 2.15,
@@ -720,7 +720,7 @@ const ember: CharacterDef = {
     airRise: airRise(7),
     airDive: airDive(10),
     mobilityAtk: {
-      id: 'blazeShoulder', name: 'Blaze Shoulder', limb: 'both', wind: P.evade, strike: P.jabS, startup: 7, active: 12, recovery: 15, lunge: 12,
+      id: 'blazeShoulder', name: 'Blaze Shoulder', limb: 'both', wind: P.evade, strike: P.jabS, startup: 7, active: 12, recovery: 15, lunge: 12, energy: 10,
       hit: { fwd: 1.0, up: 1.2, radius: 0.95, stamina: 10, health: 4, kbF: 12, kbU: 5, stun: 30, launch: true, heavy: true, breaksWalls: 50 },
     },
     power: {

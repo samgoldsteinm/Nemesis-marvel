@@ -112,21 +112,58 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: m.ended && m.ended.how === 'ko' && m.ended.winner === a, info: JSON.stringify(m.ended && { how: m.ended.how, w: m.ended.winner.def.id }) };
   });
 
-  await check('Stamina-driven Danger with health remaining', () => {
-    const m = T.setup('tether', 'basalt');
-    const [a, b] = m.fighters;
-    T.faceEachOther(m, 1.8);
-    b.stamina = 11;
-    T.hold(0, ['attack'], 1);
-    T.idle(20);
-    return { pass: b.danger && b.health > 90, info: `stamina ${b.stamina.toFixed(1)} health ${b.health.toFixed(1)} danger ${b.danger}` };
+  await check('Stamina-driven Danger only below 60 health (low stamina at high health is not Danger)', () => {
+    const run = (hp) => {
+      const m = T.setup('tether', 'basalt');
+      const [a, b] = m.fighters;
+      T.faceEachOther(m, 1.8);
+      b.health = hp; b.stamina = 11;
+      T.hold(0, ['attack'], 1);
+      T.idle(20);
+      return { danger: b.danger, st: +b.stamina.toFixed(1), hp: +b.health.toFixed(1) };
+    };
+    const high = run(100), low = run(55);
+    return { pass: !high.danger && high.st <= 10 && low.danger && low.hp > 25, info: JSON.stringify({ high, low }) };
+  });
+
+  await check('Grab escape: grab pressed right after being caught breaks a normal grab; too late or vs a power grapple it does not', () => {
+    const run = (pressAt, power) => {
+      const m = T.setup('basalt', 'tether');
+      const [a, b] = m.fighters;
+      T.faceEachOther(m, 1.4);
+      a.energy = 100;
+      T.hold(0, power ? ['power', 'grab'] : ['grab'], 1);
+      const caught = b.state === 'grabbed';
+      T.idle(pressAt);
+      T.hold(1, ['grab'], 1);
+      const free = b.state !== 'grabbed' && b.grabbedBy === null && a.state !== 'grabbing' && a.state !== 'pgrapple';
+      T.idle(60);
+      return { caught, free, escapes: b.stats.escapes ?? 0 };
+    };
+    const quick = run(4, false), late = run(30, false), vsPower = run(4, true);
+    return { pass: quick.caught && quick.free && quick.escapes === 1 && late.caught && !late.free && !late.escapes && vsPower.caught && !vsPower.escapes, info: JSON.stringify({ quick, late, vsPower }) };
+  });
+
+  await check('Grab reach grows with size at half rate (Basalt reaches a little further than a light fighter, not much)', () => {
+    const reach = (id) => {
+      let lo = 1, hi = 4;
+      for (let i = 0; i < 14; i++) {
+        const mid = (lo + hi) / 2;
+        const m = T.setup(id, 'tether');
+        T.faceEachOther(m, mid);
+        if (m.fighters[0].grabTarget()?.kind === 'fighter') lo = mid; else hi = mid;
+      }
+      return +lo.toFixed(2);
+    };
+    const v = reach('vanta'), e = reach('ember'), bs = reach('basalt');
+    return { pass: bs > e && e > v && bs - v > 0.12 && bs - v < 0.2, info: `vanta ${v} m, ember ${e} m, basalt ${bs} m (basalt +${(bs - v).toFixed(2)})` };
   });
 
   await check('Recovery out of Danger before a finisher (stamina regenerates)', () => {
     const m = T.setup('tether', 'basalt');
     const [a, b] = m.fighters;
     T.faceEachOther(m, 1.8);
-    b.stamina = 10; b.lastHit = 0;
+    b.health = 55; b.stamina = 10; b.lastHit = 0; // stamina Danger needs health <= 60
     const before = b.danger;
     T.idle(10);
     const mid = b.danger;
@@ -200,7 +237,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     T.hold(0, ['power'], 3); // neutral tap
     T.idle(1);
     const raging = a.raging;
-    b.stamina = 5;
+    b.health = 55; b.stamina = 5; // stamina Danger needs health <= 60
     T.hold(0, ['power', 'grab'], 1);
     T.idle(130);
     return { pass: raging && m.ended?.how === 'finisher', info: `raging=${raging} end=${m.ended?.how}` };
@@ -248,8 +285,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       const m = T.setup(id, 'tether');
       const [a] = m.fighters;
       m.arena.walls.find((w) => w.outward.z === 1 && Math.abs(w.center.x) < 0.1).damage(999, m.fx);
-      // 3 m past the south edge, falling, launch already over (state air): the recovery still works once.
-      a.pos.set(0, -0.5, 16); a.vel.set(0, -2, 2); a.onGround = false; a.setState('air'); a.energy = 60;
+      // 3.5 m past the south edge (Ember reach 3.75 m, Basalt 3.23 m), falling, launch already over (state air): the recovery still works once.
+      a.pos.set(0, -0.5, 16.5); a.vel.set(0, -2, 2); a.onGround = false; a.setState('air'); a.energy = 60;
       T.hold(0, ['mobility', 'power'], 2);
       T.idle(300);
       return a.state === 'out' ? 'out' : 'saved';
