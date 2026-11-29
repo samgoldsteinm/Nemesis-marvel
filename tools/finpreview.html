@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- Dev-only contact sheet for the paired clips (tools/finisher-anims.cjs). Open via the dev server:
+     /tools/finpreview.html?pair=F3&n=10&yaw=1.57  (attacker blue, victim red; samples across the clip) -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#222;color:#fff;font:12px sans-serif}canvas{display:block}</style></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { PAIRS, PAIR_FPS } from '/src/pairs.ts';
+
+const q = new URLSearchParams(location.search);
+const id = q.get('pair') ?? 'F1', N = +(q.get('n') ?? 10), yaw = +(q.get('yaw') ?? Math.PI / 2), cols = +(q.get('cols') ?? 5);
+const W = 1500, rows = Math.ceil(N / cols), cw = W / cols, ch = cw * 0.75;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, rows * ch); renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2d33);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(3, 6, 4); scene.add(sun);
+const grid = new THREE.GridHelper(10, 20, 0x888888, 0x444444); scene.add(grid);
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const [male, fin, a2, mo] = await Promise.all(['ual_male', 'ual_finishers', 'ual_anims2', 'ual_motifect'].map((n) => loader.loadAsync(`/models/${n}.glb`)));
+const all = [...male.animations, ...fin.animations, ...a2.animations, ...mo.animations];
+const clip = (n) => all.find((a) => a.name === n);
+// ?clip=NAME: one body playing any clip (reaction clips for the procedural finishers).
+const one = q.get('clip');
+const H = 1.83; // body height the paths are normalised to (scaled to the UAL mannequin below)
+function body(color) {
+  const m = SkeletonUtils.clone(male.scene);
+  m.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color = new THREE.Color(color); } });
+  scene.add(m);
+  const mixer = new THREE.AnimationMixer(m);
+  return { m, mixer };
+}
+const A = body(0x4a8cff), V = body(0xff5a5a);
+const P = one ? { len: clip(one).duration, atk: [0, 0], vic: [0, 99] } : PAIRS[id];
+const aAct = A.mixer.clipAction(clip(one ?? 'PA_' + id)); aAct.play();
+if (!one) V.mixer.clipAction(clip('PV_' + id)).play();
+const box = new THREE.Box3().setFromObject(male.scene); const ualH = box.max.y - box.min.y;
+const at = (path, t) => { const f = Math.min(path.length / 2 - 1, t * PAIR_FPS), i = Math.floor(f), k = f - i, j = Math.min(path.length / 2 - 1, i + 1); return [(path[i * 2] * (1 - k) + path[j * 2] * k) * ualH, (path[i * 2 + 1] * (1 - k) + path[j * 2 + 1] * k) * ualH]; };
+const cam = new THREE.PerspectiveCamera(40, cw / ch, 0.1, 50);
+const labels = [];
+for (let s = 0; s < N; s++) {
+  const t0 = +(q.get('from') ?? 0), t1 = +(q.get('to') ?? P.len * 0.995);
+  const t = t0 + (s / (N - 1)) * (t1 - t0);
+  A.mixer.setTime(t); V.mixer.setTime(t);
+  const [ax, az] = at(P.atk, t), [vx, vz] = at(P.vic, t);
+  A.m.position.set(ax, 0, az); A.m.rotation.y = 0;
+  V.m.position.set(vx, 0, vz); V.m.rotation.y = Math.PI;
+  const c = one ? new THREE.Vector3(0, 0.9, 0) : new THREE.Vector3((ax + vx) / 2, 0.9, (az + vz) / 2);
+  cam.position.set(c.x + Math.sin(yaw) * 4.2, 1.6, c.z + Math.cos(yaw) * 4.2); cam.lookAt(c);
+  const x = (s % cols) * cw, y = (rows - 1 - Math.floor(s / cols)) * ch;
+  renderer.setViewport(x, y, cw, ch); renderer.setScissor(x, y, cw, ch);
+  renderer.render(scene, cam);
+  labels.push([x, rows * ch - y - ch, Math.round(t * 60)]);
+}
+for (const [x, y, tk] of labels) { const d = document.createElement('div'); d.textContent = tk; d.style.cssText = `position:fixed;left:${x + 6}px;top:${y + 26}px;font-size:16px;color:#ff0`; document.body.appendChild(d); }
+const lab = document.createElement('div'); lab.textContent = `${one ?? id}  ${P.len.toFixed(2)}s  (UAL h ${ualH.toFixed(2)})`; lab.style.cssText = 'position:fixed;left:6px;top:4px;font-size:20px';
+document.body.appendChild(lab);
+window.__done = true;
+</script></body></html>

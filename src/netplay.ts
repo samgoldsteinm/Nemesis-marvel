@@ -78,7 +78,7 @@ type Enc = unknown;
 interface Ctx { m: Match; fighters: Fighter[]; props: Prop[] }
 function isV3(v: unknown): v is THREE.Vector3 { return !!v && (v as THREE.Vector3).isVector3 === true; }
 function plainObj(v: unknown) { return !!v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype; }
-const FIGHTER_SKIP = new Set(['match', 'def', 'rig', 'skinned', 'input', 'statusFx', 'finFx']);
+const FIGHTER_SKIP = new Set(['match', 'def', 'rig', 'skinned', 'input', 'statusFx', 'finFx', 'pairClock', 'koHold']);
 function enc(v: unknown, c: Ctx, depth = 0): Enc | undefined {
   if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') return v === undefined ? { u: 1 } : v;
   if (depth > 4) return undefined;

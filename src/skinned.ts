@@ -24,12 +24,14 @@ const clips = new Map<string, THREE.AnimationClip>();
 const propModels = new Map<string, THREE.Object3D>();
 
 export async function loadBodyModels(dir: string) {
-  const [male, female, extra, motifect] = await Promise.all([
+  const [male, female, extra, motifect, paired] = await Promise.all([
     loader.loadAsync(`${dir}/ual_male.glb`),
     loader.loadAsync(`${dir}/ual_female.glb`),
     loader.loadAsync(`${dir}/ual_anims2.glb`),
     // Martial-arts / combat clips (Motifect, retargeted onto the UAL skeleton; names prefixed M_). Optional.
     loader.loadAsync(`${dir}/ual_motifect.glb`).catch((e) => { console.warn('motifect clips failed', e); return null; }),
+    // Paired finisher/counter clips (attacker PA_*, victim PV_*; tools/finisher-anims.cjs). Optional.
+    loader.loadAsync(`${dir}/ual_finishers.glb`).catch((e) => { console.warn('paired clips failed', e); return null; }),
   ]);
   maleBase = male.scene;
   femaleBase = female.scene;
@@ -41,7 +43,7 @@ export async function loadBodyModels(dir: string) {
   }));
   // Basalt's rock golem body (optional; falls back to the painted mannequin).
   try { golemBase = (await loader.loadAsync(`${dir}/golem.glb`)).scene; } catch (e) { console.warn('golem body failed', e); }
-  for (const c of [...male.animations, ...extra.animations, ...(motifect?.animations ?? [])]) {
+  for (const c of [...male.animations, ...extra.animations, ...(motifect?.animations ?? []), ...(paired?.animations ?? [])]) {
     // Drop root translation so clips play in place; the game moves the fighter.
     c.tracks = c.tracks.filter((t) => !/^root\.position$/.test(t.name));
     clips.set(c.name, c);
@@ -388,6 +390,8 @@ export interface ClipPlay {
   key: string; // a change of key restarts / crossfades
   fade?: number; // crossfade seconds into this clip
   startAt?: number; // seconds into the clip to start from
+  /** Time-locked: hold the clip at exactly this time (paired clips follow the sim clock, not the frame dt). */
+  at?: number;
 }
 
 export class SkinnedBody {
@@ -917,7 +921,8 @@ export class SkinnedBody {
     if (!play || !clips.has(play.name)) { this.procTarget = 1; return; }
     this.procTarget = 0;
     if (this.current && this.current.key === play.key) {
-      this.current.action.setEffectiveTimeScale(play.speed);
+      if (play.at !== undefined) { this.current.action.time = Math.min(play.at, this.current.action.getClip().duration); this.current.action.paused = false; }
+      else this.current.action.setEffectiveTimeScale(play.speed);
       return;
     }
     const clip = clips.get(play.name)!;
@@ -928,9 +933,11 @@ export class SkinnedBody {
     action.setEffectiveTimeScale(play.speed);
     action.setEffectiveWeight(1);
     if (play.startAt) action.time = play.startAt;
+    if (play.at !== undefined) { action.setEffectiveTimeScale(0); action.time = Math.min(play.at, clip.duration); }
     action.play();
     const fade = play.fade ?? 0.15;
-    if (this.current && this.current.action !== action) this.current.action.crossFadeTo(action, fade, true);
+    // Warping would rescale a time-locked clip's zero timescale (NaN time): plain crossfade for those.
+    if (this.current && this.current.action !== action) this.current.action.crossFadeTo(action, fade, play.at === undefined);
     else if (this.procW > 0.5) action.fadeIn(fade * 0.8);
     this.current = { key: play.key, action };
   }

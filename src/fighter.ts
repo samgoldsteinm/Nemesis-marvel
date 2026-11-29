@@ -10,7 +10,7 @@ import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
 import { REELING } from './combo';
-import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, FINISHER_IMPACT, stopFinFx, heldTilt, type FinFx } from './finishers';
+import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, FINISHER_IMPACT, PAIR_OF, finisherLen, victimClip, stopFinFx, type FinFx } from './finishers';
 import { a11y } from './a11y';
 
 export type FState =
@@ -113,6 +113,10 @@ export class Fighter {
   finisherData: { start: THREE.Vector3; yaw0: number } | null = null;
   /** Cosmetic finisher effects (beams); never in snapshots (netplay FIGHTER_SKIP). */
   finFx: FinFx | null = null;
+  /** Finisher clips: their clock (seconds, follows the attacker's tick smoothly) and, after a finisher K.O., the clip the
+   *  fallen victim keeps playing to its end (from `at0` when the clock read `c0`). Presentation only (FIGHTER_SKIP). */
+  pairClock = 0;
+  koHold: { clip: string; at0: number; c0: number; speed: number } | null = null;
   lastLaunchSpeed = 0;
   hitSide = 1;
 
@@ -267,6 +271,7 @@ export class Fighter {
 
   setState(s: FState) {
     if (this.state === 'finisher' && s !== 'finisher') { stopFinFx(this); this.rig.root.visible = true; }
+    if (this.state === 'ko' && s !== 'ko') this.koHold = null;
     if (s === 'launched') this.recUsed = false;
     this.state = s;
     this.t = 0;
@@ -1801,6 +1806,8 @@ export class Fighter {
       case 'getup': return once('LayToIdle', 40, 'gu' + this.lastHitSerial, undefined, 0.12);
       case 'victory': return loop(st.victory, 1, 0.3);
       case 'finisher': {
+        const pr = PAIR_OF[this.def.id];
+        if (pr && hasClip('PA_' + pr)) return { name: 'PA_' + pr, loop: false, speed: 0, key: 'pair:' + pr, fade: 0.12, at: this.pairClock };
         // Per-phase clips of this fighter's finisher (finishers.ts); a phase without a clip uses the procedural pose.
         const segs = FINISHER_CLIPS[this.def.id] ?? [];
         let seg: (typeof segs)[number] | null = null;
@@ -1808,7 +1815,15 @@ export class Fighter {
         if (!seg) return null;
         return seg[4] ? (hasClip(seg[1]) ? loop(seg[1], 1, 0.12) : null) : once(seg[1], seg[2], 'fin' + seg[0], seg[3], 0.08);
       }
-      case 'finished': return this.grabbedBy && heldTilt(this.grabbedBy.def.id, this.grabbedBy.t) ? null : this.t < (FINISHER_IMPACT[this.grabbedBy?.def.id ?? ''] ?? 90) ? loop(FINISHED_CLIP, 0.7, 0.15) : null;
+      case 'finished': {
+        const pr = this.grabbedBy ? PAIR_OF[this.grabbedBy.def.id] : undefined;
+        if (pr && hasClip('PV_' + pr)) return { name: 'PV_' + pr, loop: false, speed: 0, key: 'pair:' + pr, fade: 0.12, at: this.pairClock };
+        // Procedural finishers: a reaction track in step with the attacker's beats.
+        const vc = this.grabbedBy ? victimClip(this.grabbedBy.def.id, this.pairClock * 60) : null;
+        if (vc && hasClip(vc.name)) return { name: vc.name, loop: false, speed: 0, key: 'vic:' + vc.seg, fade: 0.1, at: vc.loop ? vc.at % this.skinned!.clipDuration(vc.name) : vc.at };
+        return this.t < (FINISHER_IMPACT[this.grabbedBy?.def.id ?? ''] ?? 90) ? loop(FINISHED_CLIP, 0.7, 0.15) : null;
+      }
+      case 'ko': { const k = this.koHold; return k && hasClip(k.clip) ? { name: k.clip, loop: false, speed: 0, key: 'ko:' + k.clip, fade: 0.08, at: k.at0 + Math.max(0, this.pairClock - k.c0) * k.speed } : null; }
       case 'attack': {
         const m = this.move;
         if (!m) return null;
@@ -2251,7 +2266,10 @@ export class Fighter {
     o.vel.set(0, 0, 0);
     // Presentation beat (slow-mo, flash, rumble) on each finisher's big impact frame.
     if (t === (FINISHER_IMPACT[id] ?? 100)) this.match.emitFeel({ kind: 'finisher', victim: o, by: this, final: this.match.lives[o.idx] <= 1 });
-    if (t === 105) {
+    if (t === finisherLen(id)) {
+      // The victim's clip keeps running through the K.O. (cosmetic).
+      const vc = PAIR_OF[id] ? { name: 'PV_' + PAIR_OF[id], at: t / 60, speed: 1, loop: false } : victimClip(id, t);
+      o.koHold = vc && !vc.loop ? { clip: vc.name, at0: vc.at, c0: t / 60, speed: vc.speed } : null;
       stopFinFx(this);
       this.rig.root.visible = true;
       o.health = 0;
@@ -2325,6 +2343,14 @@ export class Fighter {
     r.apply(pose, rate, dt);
     // Big launches tumble end over end.
     if ((this.state === 'launched' || this.state === 'ko' && !this.onGround) && this.lastLaunchSpeed > 11) r.body.rotation.x = -0.7 - this.t * 0.22;
+    // Finisher clock: advances with the frame (smooth, slow-mo included) but never strays a tick from the sim; after a
+    // finisher K.O. it just runs on (the victim's last clip plays out).
+    const pairBy = this.state === 'finisher' ? this : this.state === 'finished' ? this.grabbedBy : null;
+    if (this.state === 'ko' && this.koHold) this.pairClock += dt;
+    else if (pairBy) {
+      const want = pairBy.t / 60;
+      this.pairClock = Math.abs(this.pairClock - want) > 0.25 ? want : THREE.MathUtils.clamp(this.pairClock + dt, want - 1 / 60, want + 1 / 60);
+    }
     if (this.skinned) {
       const play = this.clipFor() as (ClipPlay & { durTicks?: number }) | null;
       // One-shot clips are time-fitted to the gameplay duration of the state.
@@ -2343,9 +2369,6 @@ export class Fighter {
         this.leanZ += (targetZ - this.leanZ) * k;
         this.leanX += (targetX - this.leanX) * k;
         this.skinned.model.rotation.set(this.leanX, 0, this.leanZ);
-        // Held overhead in a finisher: lie sideways (limp across the arms, then on the floor where slammed).
-        const tilt = this.state === 'finished' && this.grabbedBy ? heldTilt(this.grabbedBy.def.id, this.grabbedBy.t) : 0;
-        if (tilt) this.skinned.model.rotation.set(0, 0, tilt);
         this.prevVel.copy(this.vel);
       }
     }

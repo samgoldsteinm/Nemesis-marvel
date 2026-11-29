@@ -182,7 +182,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     b.health = 20; b.stamina = 20; a.energy = 30;
     T.hold(0, ['power', 'grab'], 1);
     const started = a.state;
-    T.idle(130);
+    T.idle(200); // paired finishers run up to ~170 ticks
     return { pass: started === 'finisher' && m.ended?.how === 'finisher' && m.ended.winner === a && a.energy < 15, info: `start=${started} end=${m.ended?.how} energy=${a.energy.toFixed(1)}` };
   });
 
@@ -198,7 +198,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
         T.hold(0, ['power', 'grab'], 1);
         const started = a.state === 'finisher';
         const trace = [];
-        for (let i = 0; i < 115; i++) { T.idle(1); trace.push(a.pos.x.toFixed(3), a.pos.y.toFixed(3), b.pos.x.toFixed(3), b.pos.y.toFixed(3), b.pos.z.toFixed(3)); }
+        for (let i = 0; i < 185; i++) { T.idle(1); trace.push(a.pos.x.toFixed(3), a.pos.y.toFixed(3), b.pos.x.toFixed(3), b.pos.y.toFixed(3), b.pos.z.toFixed(3)); }
         return { started, how: m.ended?.how, vic: b.state, vis: a.rig.root.visible, fx: a.finFx === null, trace: trace.join(',') };
       };
       const r1 = run(), r2 = run();
@@ -1306,7 +1306,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     let m = T.setup('basalt', 'shunt'); m.restart(5150); G.forced[0] = raw([]); G.forced[1] = raw([]); G.step(95); script(m);
     m.feel = null;
     const base = m.tick, hsA = [];
-    for (let i = 0; i < 170; i++) { G.forced[0] = plan(m.tick + 1, base); G.step(1); hsA.push(np.checksum(m)); }
+    for (let i = 0; i < 190; i++) { G.forced[0] = plan(m.tick + 1, base); G.step(1); hsA.push(np.checksum(m)); }
     const endA = m.ended && m.ended.how;
     // B: same start, real-time frame loop with feel (slow-mo, flash, boom) attached.
     m = T.setup('basalt', 'shunt'); m.restart(5150); G.forced[0] = raw([]); G.forced[1] = raw([]); G.step(95); script(m);
@@ -1320,7 +1320,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     await new Promise((res) => {
       const tick = () => {
         frames++; minScale = Math.min(minScale, feel.timeScale); maxFlash = Math.max(maxFlash, feel.flash); if (feel.timeScale < 0.5) slowFrames++;
-        if (hsB.length >= 170 || performance.now() - t0 > 400000) res(); else requestAnimationFrame(tick);
+        if (hsB.length >= 190 || performance.now() - t0 > 400000) res(); else requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
@@ -1329,7 +1329,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const n = Math.min(hsA.length, hsB.length);
     const diff = hsA.slice(0, n).findIndex((h, i) => h !== hsB[i]);
     const endB = m.ended && m.ended.how;
-    return { pass: n === 170 && diff < 0 && endA === 'finisher' && endB === 'finisher' && feel.stats.slowmos >= 1 && minScale <= 0.3 && maxFlash > 0.9,
+    return { pass: n === 190 && diff < 0 && endA === 'finisher' && endB === 'finisher' && feel.stats.slowmos >= 1 && minScale <= 0.3 && maxFlash > 0.9,
       info: `ticks ${hsA.length}/${hsB.length} firstDiff=${diff} end ${endA}/${endB} slowmos=${feel.stats.slowmos} minScale=${minScale.toFixed(2)} slowFrames=${slowFrames}/${frames} flash=${maxFlash.toFixed(2)}` };
   });
 
