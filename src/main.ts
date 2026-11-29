@@ -19,6 +19,7 @@ import { FX } from './fx';
 import { VersusCamera, CamAnchor } from './camera';
 import { Match } from './match';
 import { HUD } from './hud';
+import { Feel, vibrationEnabled, setVibration } from './feel';
 import { CPU, Difficulty } from './ai';
 import { ROSTER, CharacterDef, charById } from './characters';
 import { EdgeTracker, installKeyboard, installTouch, readDevices, readGamepad, emptyRaw, RawState, DeviceBinding, connectedPads, isTouchActive, refreshTouchLabels, padLayout, setPadLayout, autoLayoutForPads, layoutText, actionLabel, getBinding, saveBinding, bindingFor, PadBinding, PadSrc, ACTIONS, keyDown, endInputRead, padActivity, noteInput, lastInputKind, setTouchContext } from './input';
@@ -443,6 +444,9 @@ let screen: Screen = 'title' as Screen;
 const forced: (RawState | null)[] = [null, null];
 let simSpeed = 1;
 let manualStep = false;
+/** Presentation-only combat feel: finisher/K.O. slow-mo (offline only), white flash, boom, rumble (feel.ts). */
+const feel = new Feel();
+feel.padFor = (i) => (setup.mode === 'online' ? (i === online.side ? bindings()[0].gamepad : null) : cpus[i] ? null : bindings()[i]?.gamepad ?? null);
 
 function bindings(): DeviceBinding[] {
   if (setup.mode !== 'versus') return [{ keyboard: [0, 1], gamepad: 0, touch: true }, { keyboard: [], gamepad: null, touch: false }];
@@ -511,6 +515,7 @@ function startMatch(withIntro = true, seed?: number) {
   vcam.maxY = setup.arena === 'overpass' ? arena.ceiling - 0.3 : Infinity;
   vcam.room = arena.enclosed ? { hw: BOUNDS.hw - 0.3, hd: BOUNDS.hd - 0.3 } : null;
   match = new Match(scene, arena, fx, vcam, d);
+  feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
   match.setLives(arcade.run ? ARCADE_LIVES : setup.lives);
   cpus = [null, setup.mode === 'cpu' ? new CPU(match.fighters[1], match, setup.diff) : null];
@@ -988,6 +993,7 @@ function renderTitle() {
           <button class="pill" data-nav data-act="mute"><i class="pi">${muted ? '🔇' : '🔊'}</i> Sound ${muted ? 'off' : 'on'}</button>
           <button class="pill" data-nav data-act="intros"><i class="pi">🎬</i> Intros ${introsOn ? 'on' : 'off'}</button>
           <button class="pill" data-nav data-act="voices"><i class="pi">🗣</i> Voices ${voicesOn ? 'on' : 'off'}</button>
+          <button class="pill" data-nav data-act="vibe"><i class="pi">📳</i> Vibration ${vibrationEnabled() ? 'on' : 'off'}</button>
           <button class="pill" data-nav data-act="zoomcycle"><i class="pi">🎥</i> Camera ${Math.round(camZoom * 100)}%</button>
           <button class="pill" data-nav data-act="curscycle"><i class="pi">🖱</i> Cursor ${Math.round(cursorSpeed * 100)}%</button>
           <button class="pill" data-nav data-act="layoutcycle"><i class="pi">🎮</i> ${padLayout === 'xbox' ? 'Xbox' : 'GameCube'}<span class="pl-long">&nbsp;buttons</span></button>
@@ -1416,6 +1422,7 @@ function act(a: string, arg?: string) {
     case 'curscycle': setCursorSpeed(cursorSpeed >= 1.55 ? 0.4 : cursorSpeed + 0.1); rerender(); break;
     case 'zoomcycle': setZoom(camZoom >= ZOOM_MAX - 0.01 ? ZOOM_MIN : camZoom + 0.1); rerender(); break;
     case 'intros': introsOn = !introsOn; try { localStorage.setItem('bl.intros', introsOn ? '1' : '0'); } catch { /* */ } rerender(); break;
+    case 'vibe': setVibration(!vibrationEnabled()); rerender(); break;
     case 'voices': voicesOn = !voicesOn; try { localStorage.setItem('bl.voices', voicesOn ? '1' : '0'); } catch { /* */ } rerender(); break;
   }
 }
@@ -1683,7 +1690,7 @@ function frame(now: number) {
   } else if (match && !paused && screen === 'none' && !manualStep) {
     if (fx.hitstop > 0) fx.hitstop -= rawDt; // brief impact emphasis: sim holds, rendering continues
     else {
-      acc += rawDt * simSpeed;
+      acc += rawDt * simSpeed * feel.timeScale; // finisher/K.O. slow-mo: fewer ticks per second, same ticks
       let n = 0;
       while (acc >= DT && n < 6) { simTick(); acc -= DT; n++; }
       if (n === 6) acc = 0;
@@ -1700,8 +1707,11 @@ function frame(now: number) {
   trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame();
   updateControlOverlay();
   updateNetStat();
+  feel.online = online.active;
+  const feelDt = rawDt * feel.timeScale;
+  feel.update(rawDt);
   if (match) {
-    for (const f of match.fighters) f.animate(rawDt, time);
+    for (const f of match.fighters) f.animate(feelDt, time);
     vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
     vcam.update(match.fighters, rawDt, fx.shake);
     arena.setCutaway(vcam.cut);
@@ -1750,7 +1760,7 @@ function frame(now: number) {
   blurPass.enabled = blurAmt > 0.05;
   blurPass.uniforms['damp'].value = blurAmt;
   grade.uniforms.time.value = time;
-  grade.uniforms.flash.value = Math.min(0.85, fx.screenFlash);
+  grade.uniforms.flash.value = Math.max(Math.min(0.85, fx.screenFlash), feel.flash);
   if (sceneWarm && !previewBusy && !noRender) { if (postOn) composer.render(); else renderer.render(scene, vcam.cam); }
   adaptQuality(now);
   if (perfEl.style.display !== 'none') {
@@ -1771,6 +1781,7 @@ const hooks = {
   setup,
   arena,
   fx,
+  feel,
   TUNING,
   forced,
   online,

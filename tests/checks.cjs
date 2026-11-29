@@ -1128,6 +1128,207 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: JSON.stringify({ none, a, other, b, sw, lockedPick, okPick }) };
   });
 
+  await check('Combo counter: hits chained inside hitstun count up (with a damage total), then reset; a fresh hit starts at 1', async () => {
+    const m = T.setup('vanta', 'basalt');
+    const [a, b] = m.fighters;
+    T.faceEachOther(m, 1.7);
+    const c = m.combo[0];
+    const seen = [];
+    for (let i = 0; i < 4; i++) { T.hold(0, ['attack'], 1); T.idle(7); seen.push(c.hits); }
+    const peak = c.hits, dmg = c.dmg, live = c.display;
+    // HUD shows "N HITS" on P1's side (needs a frame).
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const el = document.querySelector('.hud-combo.c0');
+    const txt = el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+    const shown = !!el && el.classList.contains('on') && el.dataset.hits === String(peak) && /HITS/.test(txt) && /DMG/.test(txt);
+    T.idle(200); // victim recovers -> chain ends -> lingers, then clears
+    const after = c.hits, gone = c.display === null;
+    T.faceEachOther(m, 1.7);
+    T.hold(0, ['attack'], 1); T.idle(12);
+    const fresh = c.hits;
+    T.idle(120);
+    return { pass: peak >= 3 && dmg > 5 && !!live && live.hits === peak && shown && after === 0 && gone && fresh === 1 && c.best >= peak,
+      info: `chain ${seen.join(',')} peak=${peak} dmg=${dmg.toFixed(1)} hud="${txt}" after=${after} cleared=${gone} fresh=${fresh}` };
+  });
+
+  await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {
+    const np = await import('/src/netplay.ts');
+    const G = T.G;
+    // Scripted: Basalt finishes Shunt (forced inputs only, no stick, so camera timing can't matter).
+    const script = (m) => { const [a, b] = m.fighters; T.faceEachOther(m, 1.9); b.health = 20; b.stamina = 20; a.energy = 30; };
+    const raw = (down) => { const r = G.emptyRaw(); for (const k of down) r.down[k] = true; return r; };
+    const plan = (t, base) => (t === base + 5 ? raw(['power', 'grab']) : raw([]));
+    // A: manual, feel detached.
+    let m = T.setup('basalt', 'shunt'); m.restart(5150); G.forced[0] = raw([]); G.forced[1] = raw([]); G.step(95); script(m);
+    m.feel = null;
+    const base = m.tick, hsA = [];
+    for (let i = 0; i < 170; i++) { G.forced[0] = plan(m.tick + 1, base); G.step(1); hsA.push(np.checksum(m)); }
+    const endA = m.ended && m.ended.how;
+    // B: same start, real-time frame loop with feel (slow-mo, flash, boom) attached.
+    m = T.setup('basalt', 'shunt'); m.restart(5150); G.forced[0] = raw([]); G.forced[1] = raw([]); G.step(95); script(m);
+    const feel = G.feel; feel.clear(); feel.attach(m); feel.stats.slowmos = 0;
+    const hsB = []; const orig = m.update.bind(m);
+    m.update = (dt) => { orig(dt); hsB.push(np.checksum(m)); G.forced[0] = plan(m.tick + 1, base); };
+    G.forced[0] = plan(m.tick + 1, base);
+    let minScale = 1, maxFlash = 0, frames = 0, slowFrames = 0;
+    G.setManual(false);
+    const t0 = performance.now();
+    await new Promise((res) => {
+      const tick = () => {
+        frames++; minScale = Math.min(minScale, feel.timeScale); maxFlash = Math.max(maxFlash, feel.flash); if (feel.timeScale < 0.5) slowFrames++;
+        if (hsB.length >= 170 || performance.now() - t0 > 400000) res(); else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    G.setManual(true);
+    m.update = orig;
+    const n = Math.min(hsA.length, hsB.length);
+    const diff = hsA.slice(0, n).findIndex((h, i) => h !== hsB[i]);
+    const endB = m.ended && m.ended.how;
+    return { pass: n === 170 && diff < 0 && endA === 'finisher' && endB === 'finisher' && feel.stats.slowmos >= 1 && minScale <= 0.3 && maxFlash > 0.9,
+      info: `ticks ${hsA.length}/${hsB.length} firstDiff=${diff} end ${endA}/${endB} slowmos=${feel.stats.slowmos} minScale=${minScale.toFixed(2)} slowFrames=${slowFrames}/${frames} flash=${maxFlash.toFixed(2)}` };
+  });
+
+  await check('Rumble: only the human pad involved buzzes (light hit < launch < K.O.), nothing for CPU sides or with Vibration off', async () => {
+    const G = T.G;
+    const fm = await import('/src/feel.ts');
+    const calls = [];
+    const mkPad = (index) => ({ id: 'Fake pad ' + index, index, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false })),
+      vibrationActuator: { type: 'dual-rumble', playEffect: (type, p) => { calls.push({ pad: index, type, ...p }); return Promise.resolve('complete'); } } });
+    const pads = [mkPad(0), mkPad(1)];
+    const realGet = Object.getOwnPropertyDescriptor(navigator, 'getGamepads');
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    const wasOn = fm.vibrationEnabled();
+    fm.setVibration(true); calls.length = 0;
+    const out = [];
+    let ok = true;
+    const raw = () => G.emptyRaw();
+    try {
+      // Versus (two humans: P1 = pad 0, P2 = pad 1). P1 jabs P2, then launches + K.O.s P2.
+      let m = T.setup('basalt', 'tether');
+      let [a, b] = m.fighters;
+      T.faceEachOther(m, 1.8);
+      calls.length = 0; T.hold(0, ['attack'], 1); T.idle(12);
+      const jab = calls.filter((c) => c.pad === 1), jab0 = calls.filter((c) => c.pad === 0).length;
+      const jabS = jab[0]?.strongMagnitude ?? -1;
+      T.idle(40); T.faceEachOther(m, 2.4);
+      calls.length = 0; b.health = 3; b.stamina = 3; T.hold(0, ['power', 'attack'], 1); T.idle(60);
+      const ko1 = calls.filter((c) => c.pad === 1), ko0 = calls.filter((c) => c.pad === 0);
+      const hit1 = ko1.find((c) => c.duration < 400), long1 = ko1.find((c) => c.duration >= 500);
+      out.push(`versus: jab -> pad1 ${jab.map((c) => c.strongMagnitude + '/' + c.duration + 'ms').join(',')} (pad0 ${jab0}); launch+KO -> pad1 ${ko1.map((c) => c.strongMagnitude + '/' + c.duration + 'ms').join(',')}, pad0 ${ko0.map((c) => c.strongMagnitude + '/' + c.duration + 'ms').join(',')} (${m.ended?.how})`);
+      if (!(jab.length >= 1 && jab0 === 0 && jabS > 0 && jabS < 0.3 && hit1 && hit1.strongMagnitude > jabS && long1 && long1.strongMagnitude >= 0.9 && m.ended?.how === 'ko')) ok = false;
+      // CPU match: P2 is a CPU, so hits on P2 rumble nobody; the CPU hitting P1 rumbles pad 0 only.
+      G.start('tether', 'basalt', 'cpu', 'normal', 'rooftop'); G.setManual(true);
+      m = G.match; [a, b] = m.fighters;
+      const cpu = G.getCPUs()[1]; let script = null; cpu.read = () => (script ? script() : raw());
+      G.forced[0] = raw(); G.forced[1] = null; G.step(95);
+      T.faceEachOther(m, 1.8);
+      calls.length = 0; T.hold(0, ['attack'], 1); T.idle(12);
+      const onCpu = calls.length;
+      T.idle(50); T.faceEachOther(m, 1.8);
+      let fired = false; script = () => { const r = raw(); if (!fired) { r.down.attack = true; fired = true; } return r; };
+      calls.length = 0; G.forced[0] = raw(); G.forced[1] = null; G.step(14); // forced[1] = null: the CPU's own read() drives P2
+      const p1 = calls.filter((c) => c.pad === 0).length, other = calls.filter((c) => c.pad !== 0).length;
+      out.push(`cpu: P1 hits CPU -> ${onCpu} calls; CPU hits P1 -> pad0 ${p1}, other pads ${other} (P1 ${a.state})`);
+      if (!(onCpu === 0 && p1 >= 1 && other === 0)) ok = false;
+      G.disableCPU();
+      // Vibration off: nothing at all, even on a K.O.
+      fm.setVibration(false);
+      m = T.setup('basalt', 'tether'); [a, b] = m.fighters; T.faceEachOther(m, 2.4); b.health = 3; b.stamina = 3;
+      calls.length = 0; T.hold(0, ['power', 'attack'], 1); T.idle(60);
+      out.push(`off: ${calls.length} calls (${m.ended?.how}), saved bl.vibe=${localStorage.getItem('bl.vibe')}`);
+      if (calls.length !== 0 || m.ended?.how !== 'ko' || localStorage.getItem('bl.vibe') !== '0') ok = false;
+    } finally {
+      fm.setVibration(wasOn);
+      if (realGet) Object.defineProperty(navigator, 'getGamepads', realGet); else delete navigator.getGamepads;
+    }
+    return { pass: ok, info: out.join(' ; ') };
+  });
+
+  await check('Training room: combo counter shows and matches the damage readout; a finisher on the dummy still gets the slow-mo beat', async () => {
+    const G = T.G;
+    G.start('vanta', 'basalt', 'training', 'normal', 'foundry'); G.setManual(true);
+    const m = G.match, [a, b] = m.fighters, tr = G.training;
+    tr.opts.dummy = 'stand'; tr.opts.infHealth = true;
+    G.forced[1] = null; G.forced[0] = G.emptyRaw(); G.step(60);
+    T.place(a, -0.85, 0, Math.PI / 2); T.place(b, 0.85, 0, -Math.PI / 2);
+    let peak = 0;
+    for (let i = 0; i < 40; i++) { const r = G.emptyRaw(); if (i % 7 === 3) r.down.attack = true; G.forced[0] = r; G.step(1); peak = Math.max(peak, m.combo[0].hits); }
+    G.forced[0] = G.emptyRaw();
+    const d = m.combo[0].display, ro = { ...tr.readout };
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const el = document.querySelector('.hud-combo.c0');
+    const shown = !!el && el.classList.contains('on') && Number(el.dataset.hits) === (d && d.hits);
+    const band = document.querySelector('#trainui .tr-dmg')?.textContent || '';
+    const bandRect = document.querySelector('#trainui .tr-band')?.getBoundingClientRect(), cRect = el?.getBoundingClientRect();
+    const clear = !bandRect || !cRect || cRect.top >= bandRect.bottom - 2 || !document.querySelector('#trainui.on');
+    // Finisher on the dummy (mortal for it): the beat fires, the room restarts the bout afterwards.
+    G.step(200);
+    T.place(a, -0.95, 0, Math.PI / 2); T.place(b, 0.95, 0, -Math.PI / 2);
+    tr.opts.infHealth = false; b.health = 20; b.stamina = 20; a.energy = 30;
+    const s0 = G.feel.stats.slowmos;
+    G.forced[0] = (() => { const r = G.emptyRaw(); r.down.power = true; r.down.grab = true; return r; })(); G.step(1); G.forced[0] = G.emptyRaw();
+    const fin = a.state;
+    G.step(140);
+    const beat = G.feel.stats.slowmos - s0;
+    tr.opts.infHealth = true;
+    return { pass: peak >= 3 && !!d && shown && ro.comboHits === d.hits && Math.abs(ro.comboDmg - d.dmg) < 0.01 && clear && fin === 'finisher' && beat === 1,
+      info: `combo ${d && d.hits} hits / ${d && d.dmg.toFixed(1)} dmg, readout ${ro.comboHits} / ${ro.comboDmg.toFixed(1)}, HUD shown ${shown}, below band ${clear} ("${band.trim()}"); finisher ${fin}, slow-mo beats ${beat}` };
+  });
+
+  await check('CPU personalities: each fighter shows its signature behaviour more than any other fighter (hard, CPU vs CPU)', () => {
+    const G = T.G;
+    const ids = ['basalt', 'aerin', 'shunt', 'tether', 'vanta', 'magna', 'ember', 'rift'];
+    const SIG = { basalt: 'grabs', aerin: 'air', shunt: 'tele', tether: 'swing', vanta: 'attacks', magna: 'propThrows', ember: 'burn', rift: 'portal' };
+    const res = {};
+    for (let k = 0; k < ids.length; k++) {
+      const me = ids[k];
+      const M = { grabs: 0, air: 0, tele: 0, swing: 0, attacks: 0, propThrows: 0, burn: 0, portal: 0, ticks: 0 };
+      for (const opp of [ids[(k + 1) % 8], ids[(k + 4) % 8]]) {
+        let n = 0;
+        while (n < 1800) {
+          G.start(me, opp, 'versus', 'hard', 'rooftop'); G.setManual(true); G.match.restart(1000 + k * 17 + n);
+          G.forced[0] = null; G.forced[1] = null; G.enableCPUs('hard');
+          const m = G.match, f = m.fighters[0];
+          let prev = f.state, prevMove = null; const thrown = new Set();
+          while (!m.ended && n < 1800) {
+            G.step(1); n++;
+            if (m.introT > 0) continue;
+            M.ticks++;
+            const s = f.state, mv = f.move && f.move.id;
+            if (s !== prev) {
+              if (s === 'grabbing' || s === 'pgrapple') M.grabs++;
+              if (s === 'teleport') M.tele++;
+              if (s === 'swing') M.swing++;
+            }
+            if (s === 'fly' || f.pos.y > 1.8) M.air++;
+            if (mv && mv !== prevMove) {
+              M.attacks++;
+              if (['swapGate', 'swapGateAir', 'portalPunch', 'riftStorm', 'riftStep'].includes(mv)) M.portal++;
+              if (['snare', 'snareAir', 'tripleSnare', 'swingKick', 'slingshot'].includes(mv)) M.swing++;
+            }
+            prevMove = mv; prev = s;
+            if (f.opp.burnT > 0) M.burn++;
+            for (const p of m.arena.props) if (p.state === 'thrown' && p.thrower === f && !thrown.has(p)) { thrown.add(p); M.propThrows++; }
+            for (const p of [...thrown]) if (p.state !== 'thrown') thrown.delete(p);
+          }
+          G.disableCPU();
+        }
+      }
+      res[me] = M;
+    }
+    const out = []; let ok = true;
+    for (const id of ids) {
+      const key = SIG[id];
+      const mine = res[id][key];
+      const best = Math.max(...ids.filter((j) => j !== id).map((j) => res[j][key]));
+      const rival = ids.filter((j) => j !== id).find((j) => res[j][key] === best);
+      if (!(mine > best && mine >= 3)) ok = false;
+      out.push(`${id} ${key} ${mine} (next ${rival} ${best})`);
+    }
+    return { pass: ok, info: out.join(' ; ') };
+  });
+
   console.log('');
   for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}\n      ${r.info}`);
   console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);

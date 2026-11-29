@@ -316,6 +316,16 @@ export const sfx = {
   danger() { const t = T(); for (let i = 0; i < 2; i++) { tone(t + i * 0.16, deg(1, 5), deg(1, 5), 0.09, 0.2, { type: 'square', filter: ['lowpass', 3000] }); tone(t + i * 0.16, deg(0, 5), deg(0, 5), 0.09, 0.14, { type: 'square', filter: ['lowpass', 3000] }); } },
   staminaBreak() { const t = T(); noise(t, 0.4, 'bandpass', 2500, 1, 0.4, { f1: 500, send: 0.5 }); tone(t, deg(4, 4), deg(0, 2), 0.5, 0.3, { type: 'sawtooth', drive: 0.6 }); for (let i = 0; i < 8; i++) noise(t + rnd(0, 0.25), 0.02, 'bandpass', rnd(4000, 8000), 3, 0.15); },
   ko() { const t = T(); tone(t, 60, 20, 1.6, 0.9); noise(t, 1.4, 'lowpass', 700, 0.5, 0.6, { drive: 1, send: 0.7, f1: 80 }); tone(t, deg(0, 4), deg(0, 1), 1.6, 0.25, { type: 'sawtooth', drive: 0.8, send: 0.5 }); },
+  /** Cinematic impact boom for finishers / the final K.O.: sub drop, chest thump, crack and a long reverb tail. */
+  boom(size = 1) {
+    if (!throttle('cineboom', 200)) return;
+    const t = T(), s = Math.min(1.2, size);
+    tone(t, 110, 26, 1.4 * s, 1.0, { type: 'sine' });
+    tone(t, 62, 31, 0.5, 0.6 * s, { type: 'triangle', drive: 0.8 });
+    noise(t, 0.05, 'highpass', 2500, 0.7, 0.6);
+    noise(t, 0.9 * s, 'lowpass', 900, 0.6, 0.8, { f1: 70, drive: 1.1, send: 0.9 });
+    metal(t + 0.01, deg(0, 3), 1.2, 0.3 * s, undefined, 0.8);
+  },
   ringout() { const t = T(); tone(t, 900, 70, 1.8, 0.35, { type: 'sine', send: 0.6 }); noise(t, 1.6, 'bandpass', 2000, 1, 0.25, { f1: 200, send: 0.4 }); },
   finisher() {
     const t = T();

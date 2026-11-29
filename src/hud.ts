@@ -93,11 +93,15 @@ export class HUD {
   private rageFx: HTMLElement;
   private dangerFx: HTMLElement;
   private lastBig = '';
+  private combos: HTMLElement[] = [];
+  private comboKey = ['', ''];
   constructor(root: HTMLElement) {
     this.el = root;
     root.innerHTML = `
       <div class="hud-p p0"></div>
       <div class="hud-p p1"></div>
+      <div class="hud-combo c0"></div>
+      <div class="hud-combo c1"></div>
       <div class="hud-center"><div class="hud-big"></div><div class="hud-sub"></div></div>`;
     // Full-screen Rage grade (red tint + burning edges) and the Danger edge pulse; both sit under the HUD panels.
     this.rageFx = document.createElement('div'); this.rageFx.id = 'ragefx';
@@ -118,6 +122,7 @@ export class HUD {
       this.panels.push(p);
     }
     this.center = root.querySelector('.hud-big') as HTMLElement;
+    this.combos = [root.querySelector('.hud-combo.c0') as HTMLElement, root.querySelector('.hud-combo.c1') as HTMLElement];
     this.refreshLabels();
     this.sub = root.querySelector('.hud-sub') as HTMLElement;
   }
@@ -148,6 +153,7 @@ export class HUD {
 
   update(m: Match, time: number) {
     m.fighters.forEach((f, i) => this.updatePanel(this.panels[i], f, time));
+    for (const i of [0, 1]) this.updateCombo(i, m);
     let big = '', sub = '';
     if (m.introT > 45) { big = m.livesMax > 1 ? `ROUND ${m.round}` : 'READY'; if (m.livesMax > 1) sub = `${m.lives[0]} ♥  vs  ${m.lives[1]} ♥`; }
     else if (m.introT > 0) big = 'BREAK!';
@@ -174,6 +180,24 @@ export class HUD {
     this.rageFx.classList.toggle('on', raging && !m.ended); // burning screen edges; the red grade itself is in the post shader
     const danger = m.fighters.some((f) => f.danger && f.alive) && !m.ended;
     this.dangerFx.classList.toggle('on', danger && !raging);
+  }
+
+  /** "N HITS" + damage under the attacker's panel while their chain runs, lingering briefly after it ends. */
+  private updateCombo(i: number, m: Match) {
+    const el = this.combos[i];
+    const c = m.combo?.[i];
+    const d = c?.display ?? null;
+    const key = d ? `${d.hits}/${Math.round(d.dmg)}/${d.live ? 1 : 0}` : '';
+    if (key === this.comboKey[i]) return;
+    const grew = !!d && d.live && (!this.comboKey[i] || Number(this.comboKey[i].split('/')[0]) !== d.hits);
+    this.comboKey[i] = key;
+    el.classList.toggle('on', !!d);
+    el.classList.toggle('done', !!d && !d.live);
+    el.dataset.hits = d ? String(d.hits) : '';
+    if (!d) return;
+    const w = (cls: string, t: string) => `<b class="cw ${cls}"><b class="cw-sh" aria-hidden="true">${t}</b><b class="cw-tx">${t}</b></b>`;
+    el.innerHTML = `<div class="crow">${w('cn', String(d.hits))}${w('cl', 'HITS')}</div><span class="cd">${Math.round(d.dmg)} DMG</span>`;
+    if (grew) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
   }
 
   private updatePanel(p: HTMLElement, f: Fighter, time: number) {
@@ -218,7 +242,7 @@ export class HUD {
     (p.querySelector('.danger') as HTMLElement).style.display = f.danger ? '' : 'none';
     (p.querySelector('.danger') as HTMLElement).style.opacity = Math.floor(time * 4) % 2 === 0 ? '1' : '0.45';
     const o = f.opp;
-    const canFin = o.danger && f.hasEnergy(TUNING.finisherCost) && f.alive;
+    const canFin = o.danger && f.hasEnergy(TUNING.finisherCost) && f.alive && !m.ended;
     (p.querySelector('.fin') as HTMLElement).style.display = canFin ? '' : 'none';
     (p.querySelector('.note') as HTMLElement).textContent = f.noticeT > 0 ? f.notice : '';
   }

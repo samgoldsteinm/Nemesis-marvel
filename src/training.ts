@@ -207,6 +207,9 @@ export class Training {
       this.readout.total += dmg;
       this.readout.best = Math.max(this.readout.best, this.readout.comboDmg);
     }
+    // Chains of 2+ hits: use the HUD combo counter's numbers (combo.ts) so the band and the "N HITS" never disagree.
+    const shared = m.combo?.[0]?.display;
+    if (shared) { this.readout.comboHits = shared.hits; this.readout.comboDmg = shared.dmg; this.readout.best = Math.max(this.readout.best, shared.dmg); }
     if (d.blockSerial !== this.prev.block) this.readout.blocked++;
     const taken = Math.max(0, this.prev.ps - p.stamina) + Math.max(0, this.prev.ph - p.health);
     if (taken >= 0.5) this.readout.taken += taken;

@@ -18,7 +18,32 @@ const PROFILE: Record<Difficulty, { react: number; guard: number; finisher: numb
   hard: { react: 8, guard: 0.75, finisher: 1, aggression: 0.85, err: 0.04 },
 };
 
-type Plan = { name: string; until: number; move?: THREE.Vector3 | (() => THREE.Vector3 | null); press?: ActionName[]; hold?: ActionName[]; tapEvery?: number };
+/** How much each difficulty commits to its fighter's personality (the rest of the time it plays generically). */
+const STYLE_COMMIT: Record<Difficulty, number> = { easy: 0.55, normal: 0.8, hard: 1 };
+
+/**
+ * CPU personalities, one per fighter (see `personality()`):
+ * - basalt  "Grappler": walks you down (no sprinting), clinches, knees, and throws you into the nearest wall/edge.
+ * - aerin   "Hit and run": takes to the air, dives in with Flight Dash, fires bolts while backing off.
+ * - shunt   "Blink mixups": teleports behind you, blink strikes, re-teleports out when pressured.
+ * - tether  "Swing and snare": swings in on lines, snares from range, yanks you in for the follow-up.
+ * - vanta   "Relentless": pounces in, keeps the claw chain going, almost never guards or backs off.
+ * - magna   "Junk thrower": keeps range and magnet-pulls props (cars included) to throw at you.
+ * - ember   "Burn pressure": fishes for heavy hits to set you burning, then presses while you burn.
+ * - rift    "Portal tricks": swap gates, portal punches, rift steps and rift storms.
+ */
+export const PERSONALITY: Record<string, string> = {
+  basalt: 'Grappler', aerin: 'Hit and run', shunt: 'Blink mixups', tether: 'Swing and snare',
+  vanta: 'Relentless', magna: 'Junk thrower', ember: 'Burn pressure', rift: 'Portal tricks',
+};
+
+type Plan = {
+  name: string; start: number; until: number; move?: THREE.Vector3 | (() => THREE.Vector3 | null); press?: ActionName[]; hold?: ActionName[]; tapEvery?: number;
+  /** Timed presses: [tick offset from plan start, buttons down on that tick only]. */
+  seq?: [number, ActionName[]][];
+  /** Don't re-think until the plan ends (sequences longer than the reaction delay). Reflexes still interrupt. */
+  commit?: boolean;
+};
 
 export class CPU {
   private plan: Plan | null = null;
@@ -29,6 +54,10 @@ export class CPU {
   private projCooldown = 0;
   private wantProp: Prop | null = null;
   lastPlan = '';
+  /** Personality on/off (tests compare against the generic CPU). */
+  styleOn = true;
+  /** Aerin: stay on foot until this tick after a flight (flights are short raids, not a way to hide). */
+  private groundUntil = 0;
   private dashPending = 0;
   private lastHits = 0;
   private sinceHit = 0;
@@ -55,7 +84,8 @@ export class CPU {
     const reflex = this.reflex(out);
     if (reflex) return out;
 
-    if (this.tick >= this.nextThink || !this.plan || this.tick > this.plan.until) {
+    const committed = !!this.plan?.commit && this.tick <= this.plan.until;
+    if ((this.tick >= this.nextThink && !committed) || !this.plan || this.tick > this.plan.until) {
       this.think();
       this.nextThink = this.tick + this.p.react + Math.floor(srand() * this.p.react * 0.6);
     }
@@ -80,19 +110,24 @@ export class CPU {
     }
     // Dash power: run in, then R+A once at speed.
     if (this.dashPending > 0 && --this.dashPending === 0 && f.onGround) { out.down.power = true; out.down.attack = true; }
+    let pendPress: ActionName[] = [];
     if (plan) {
       const mv = typeof plan.move === 'function' ? plan.move() : plan.move;
       if (mv) this.stick(out, mv);
       for (const a of plan.hold ?? []) out.down[a] = true;
+      for (const [at, acts] of plan.seq ?? []) if (this.tick - plan.start === at) for (const a of acts) out.down[a] = true;
       if (plan.tapEvery) {
         if (this.tick % plan.tapEvery === 0) for (const a of plan.press ?? []) out.down[a] = true;
       } else {
-        // Press = down this tick only if it wasn't down last tick.
-        for (const a of plan.press ?? []) if (!this.lastPress.has(a)) out.down[a] = true;
+        // Press = down this tick only if it wasn't down last tick. If a button of the chord is still down from the
+        // previous plan, release everything this tick and press the whole chord on the next one.
+        const pr = plan.press ?? [];
+        if (pr.some((a) => this.lastPress.has(a) && !(plan.hold ?? []).includes(a))) { for (const a of pr) out.down[a] = false; pendPress = pr; }
+        else for (const a of pr) out.down[a] = true;
       }
     }
     this.lastPress = new Set((Object.keys(out.down) as ActionName[]).filter((k) => out.down[k]));
-    if (plan && plan.press && !plan.tapEvery) plan.press = [];
+    if (plan && plan.press && !plan.tapEvery) plan.press = pendPress;
     return out;
   }
 
@@ -113,7 +148,7 @@ export class CPU {
   }
 
   private set(name: string, dur: number, p: Partial<Plan>) {
-    this.plan = { name, until: this.tick + dur, ...p };
+    this.plan = { name, start: this.tick, until: this.tick + dur, ...p };
     this.lastPlan = name;
   }
 
@@ -170,7 +205,8 @@ export class CPU {
     if (f.state === 'grabbing') {
       // Throw toward the nearest open edge if any, else away from center.
       const edge = this.match.arena.openEdgeNear(f.pos, 10);
-      const dir = edge ? edge.center.clone().sub(f.pos) : f.pos.clone().setY(0).lengthSq() > 4 ? f.pos.clone().setY(0) : f.forward;
+      const wall = !edge && this.style('basalt') ? this.nearestWall(9) : null;
+      const dir = edge ? edge.center.clone().sub(f.pos) : wall ? wall : f.pos.clone().setY(0).lengthSq() > 4 ? f.pos.clone().setY(0) : f.forward;
       this.stick(out, dir);
       if (f.pummels < 2 && f.t > 7 && srand() < 0.5) out.down.attack = !this.lastPress.has('attack');
       else if (f.t > 14 && f.pummels >= 2) out.down.grab = !this.lastPress.has('grab');
@@ -210,6 +246,9 @@ export class CPU {
     // 3. Holding a prop: throw it from range.
     if (f.heldProp) {
       if (dist > 3 && dist < 18 && rnd < 0.7) { f.yaw = Math.atan2(toO.x, toO.z); this.set('throw-prop', 4, { press: ['grab'] }); return; }
+      // Too close to throw: back off for room, or just hurl it point-blank (two fighters both carrying props
+      // used to walk into each other forever with 'carry-close').
+      if (dist <= 3) { if (rnd < 0.5) { this.set('carry-back', 15, { move: toward().multiplyScalar(-1) }); return; } f.yaw = Math.atan2(toO.x, toO.z); this.set('throw-close', 4, { press: ['grab'] }); return; }
       this.set('carry-close', 15, { move: toward }); return;
     }
     // 4. Low energy and space: recharge (fliers land first).
@@ -227,7 +266,10 @@ export class CPU {
       this.dashPending = 0;
       return;
     }
-    // 6. Character-specific mid-range behaviors.
+    // 6. Personality: each fighter's own CPU style gets first say (difficulty sets how often it commits).
+    // (After ~15 s without landing anything it plays generically for a while so bouts always resolve.)
+    if (this.styleOn && this.sinceHit < 900 && this.personality(dist, dy)) return;
+    // Generic character-specific mid-range behaviors.
     const id = f.def.id;
     if (dist > 5) {
       if (f.def.lift >= 1 && rnd < 0.65 && this.tick > this.noPropsUntil) {
@@ -287,6 +329,202 @@ export class CPU {
     }
     if (dy > 2 && f.onGround && rnd < 0.4) { this.set('jump-attack', 20, { move: toward, press: ['jump'] }); return; }
     this.set('close-in', 14, { move: toward });
+  }
+
+  /** True for this fighter id when the personality commits this think (seeded roll, scaled by difficulty). */
+  private style(id: string) {
+    return this.f.def.id === id && srand() < STYLE_COMMIT[this.diff];
+  }
+
+  private faceO() { const f = this.f, o = f.opp; f.yaw = Math.atan2(o.pos.x - f.pos.x, o.pos.z - f.pos.z); }
+  private away() { const f = this.f; return () => f.pos.clone().sub(f.opp.pos).setY(0).add(new THREE.Vector3(-f.pos.x, 0, -f.pos.z).multiplyScalar(0.25)); }
+  private toward() { const f = this.f; return () => f.opp.pos.clone().sub(f.pos); }
+  private sideStep() { const f = this.f, o = f.opp, s = srand() < 0.5 ? 1 : -1; return () => new THREE.Vector3((o.pos.z - f.pos.z) * s, 0, -(o.pos.x - f.pos.x) * s).add(o.pos.clone().sub(f.pos).multiplyScalar(0.4)); }
+
+  /** Direction from this fighter to the nearest wall within `maxD` m (fence segment, or the room's side in walled arenas). */
+  private nearestWall(maxD: number): THREE.Vector3 | null {
+    const f = this.f, A = this.match.arena;
+    let best: THREE.Vector3 | null = null, bd = maxD;
+    for (const w of A.walls) {
+      if (w.broken) continue;
+      const d = Math.hypot(w.center.x - f.pos.x, w.center.z - f.pos.z);
+      if (d < bd) { bd = d; best = new THREE.Vector3(w.center.x - f.pos.x, 0, w.center.z - f.pos.z); }
+    }
+    if (A.enclosed) {
+      const sides: [number, THREE.Vector3][] = [
+        [BOUNDS.hw - f.pos.x, new THREE.Vector3(1, 0, 0)], [BOUNDS.hw + f.pos.x, new THREE.Vector3(-1, 0, 0)],
+        [BOUNDS.hd - f.pos.z, new THREE.Vector3(0, 0, 1)], [BOUNDS.hd + f.pos.z, new THREE.Vector3(0, 0, -1)],
+      ];
+      for (const [d, n] of sides) if (d < bd) { bd = d; best = n.clone(); }
+    }
+    return best;
+  }
+
+  /** A prop Magna can magnet-pull: at rest, liftable, within line range, not right next to the opponent. */
+  private pullableProp(): Prop | null {
+    const f = this.f, rg = f.def.rangedGrab;
+    if (!rg) return null;
+    let best: Prop | null = null, bs = -Infinity;
+    for (const p of this.match.arena.props) {
+      if (p.state !== 'rest' || p.cls > rg.maxCls || p.cls > f.def.lift) continue;
+      const d = p.pos.distanceTo(f.pos);
+      if (d > rg.range - 1 || d < 1.2) continue;
+      if (Math.abs(p.pos.x) > BOUNDS.hw - 0.5 || Math.abs(p.pos.z) > BOUNDS.hd - 0.5) continue;
+      const s = p.cls * 4 + (p.explosive ? 4 : 0) - d * 0.5;
+      if (s > bs) { bs = s; best = p; }
+    }
+    return best;
+  }
+
+  /**
+   * Fighter-specific CPU style. Returns true when it set a plan. Every choice uses `srand()` (seeded match RNG),
+   * so CPU-vs-CPU and online CPU-free play stay deterministic.
+   */
+  private personality(dist: number, dy: number): boolean {
+    const f = this.f, o = f.opp;
+    const id = f.def.id;
+    // Long bouts loosen the style (40 s+: half, 60 s+: rarely) so evasive pairs (Aerin vs Shunt) still close it out.
+    const late = this.match.tick > 3600 ? 0.1 : this.match.tick > 2400 ? 0.5 : 1;
+    if (srand() >= STYLE_COMMIT[this.diff] * late) return false;
+    const rnd = srand();
+    const close = dist < f.def.radius + o.def.radius + 1.3 && Math.abs(dy) < 1.4;
+    const oOpen = !['down', 'getup', 'launched', 'teleport', 'out', 'ko'].includes(o.state);
+    const mobReady = f.mobAtkCd <= 0;
+    switch (id) {
+      case 'basalt': {
+        // Grappler: no sprinting, no props unless they're right there; walk them down and clinch.
+        if (close && oOpen) {
+          if (o.danger) return false; // let the finisher logic take it
+          if (rnd < 0.25 && f.hasEnergy(20) && o.state !== 'guard') { this.faceO(); this.set('piledriver', 6, { hold: ['power'], press: ['grab'] }); return true; }
+          if (rnd < 0.8) { this.faceO(); this.set('clinch', 6, { press: ['grab'] }); return true; }
+          return false;
+        }
+        if (dist > 5) {
+          if (dist < 8 && rnd < 0.12 && f.hasEnergy(25) && this.diff !== 'easy') { this.set('avalanche', 30, { move: this.toward() }); this.dashPending = 10; return true; }
+          this.set('walk-down', 22, { move: this.toward() });
+          return true;
+        }
+        this.set('close-in', 12, { move: this.toward() });
+        return true;
+      }
+      case 'aerin': {
+        // Hit and run from the air.
+        if (f.state === 'fly') {
+          // Hold altitude out of reach (~3 m up) unless diving in. (A fresh LB press would end the flight, so
+          // flight plans never press it except to land or for the dive, which leaves flight for an air LB+X.)
+          const g = this.match.arena.groundAt(f.pos.x, f.pos.z, f.pos.y + 0.1);
+          const up: ActionName[] = Number.isFinite(g) && f.pos.y - g < 3 ? ['jump'] : [];
+          if (f.energy < 14 || f.t > 200) { this.groundUntil = this.tick + 150; this.set('land', 24, { move: this.away(), seq: [[2, ['mobility']]] }); return true; }
+          if (dist < 4.5) {
+            // The "run" half: only right after a dive (the dash is on cooldown), otherwise stay and kick.
+            if (!mobReady && rnd < (this.match.arena.enclosed ? 0.35 : 0.6)) { this.set('kite', 30, { move: this.away(), hold: up }); return true; }
+            this.set('air-kick', 10, { press: ['attack'] }); return true;
+          }
+          if (dist < 11 && mobReady && f.hasEnergy(12) && oOpen && rnd < 0.7) { this.faceO(); this.set('dive-in', 24, { move: this.toward(), hold: ['mobility'], seq: [[1, ['attack']]] }); return true; }
+          if (this.canShoot(o) && f.hasEnergy(24) && rnd < 0.6) { this.shot(); this.faceO(); this.set('air-bolt', 16, { hold: [...up, 'power'], seq: [[1, ['attack']]] }); return true; }
+          this.set('hover', 24, { move: dist > 6 ? this.toward() : this.sideStep(), hold: up });
+          return true;
+        }
+        if (f.onGround && f.energy < 25) {
+          // Out of air time: back off on foot, recharge when there's room (charging is fast), then go up again.
+          if (dist > 7 && f.state === 'ground') { this.set('charge', 30, { hold: ['power'] }); return true; }
+          if (oOpen && dist > 3 && rnd < 0.3) { this.set('retreat', 20, { move: this.away() }); return true; }
+          return false;
+        }
+        if (f.onGround && this.tick > this.groundUntil && rnd < 0.85) { this.set('takeoff', 8, { press: ['mobility'], move: dist < 5 ? this.away() : undefined }); return true; }
+        if (close && oOpen && rnd < 0.5) { this.set('jab-out', 20, { press: ['attack'], tapEvery: 9 }); return true; }
+        return false;
+      }
+      case 'shunt': {
+        // Blink mixups: teleport behind, strike, blink out.
+        const tp = f.hasEnergy(TUNING.teleportCost + 6);
+        // Hit and blink: finish the chain (its launcher is what does lasting damage), then teleport out while
+        // they're still in the air or on the floor, before they can pin him down.
+        if (!oOpen && dist < 5 && tp && f.onGround && rnd < 0.45) { this.set('blink-out', 6, { move: this.away(), press: ['mobility'] }); return true; }
+        if (close && oOpen) {
+          if (o.state === 'guard' && tp && rnd < 0.6) { this.set('blink-behind', 6, { press: ['mobility'] }); return true; }
+          if (f.health < 40 && tp && rnd < 0.3) { this.set('blink-out', 6, { move: this.away(), press: ['mobility'] }); return true; }
+          if (rnd < 0.75) { this.set('chain', 34, { press: ['attack'], tapEvery: 9 }); return true; }
+          return false;
+        }
+        if (dist > 3.5 && tp && oOpen && rnd < 0.55) { this.set('blink-behind', 6, { press: ['mobility'] }); return true; }
+        if (dist > 3.5 && dist < 9 && mobReady && f.hasEnergy(10) && oOpen && rnd < 0.35) { this.faceO(); this.set('blink-strike', 20, { press: ['mobility', 'attack'] }); return true; }
+        if (dist > 7 && f.hasEnergy(30) && rnd < 0.25) { this.set('mines', 26, { hold: ['power', 'attack'] }); return true; }
+        return false;
+      }
+      case 'tether': {
+        // Swing in, snare from range, yank in.
+        if (o.state === 'stunned' && dist < 9 && rnd < 0.7) { this.faceO(); this.set('yank-snared', 8, { press: ['grab'] }); return true; }
+        if (dist > 4) {
+          if (this.canShoot(o) && f.hasEnergy(25) && rnd < 0.4) { this.shot(); this.faceO(); this.set('snare', 14, { hold: ['power'], press: ['attack'] }); return true; }
+          if (dist < 10.5 && oOpen && rnd < 0.45) { this.faceO(); this.set('line-yank', 8, { press: ['grab'] }); return true; }
+          this.set('swing-in', 36, { move: this.toward(), hold: ['mobility'] });
+          return true;
+        }
+        if (close && oOpen && mobReady && rnd < 0.25) { this.set('swing-kick', 14, { press: ['mobility', 'attack'] }); return true; }
+        return false;
+      }
+      case 'vanta': {
+        // Relentless pressure: pounce in, keep swinging, never back off.
+        if (close) {
+          // Juggle: chase a launched opponent into the air; crowd a downed one and hit them as they stand.
+          if (o.state === 'launched' && f.onGround && o.pos.y - f.pos.y < 3.5 && rnd < 0.6) { this.set('juggle', 16, { move: this.toward(), press: ['jump'], seq: [[5, ['attack']], [11, ['attack']]], commit: true }); return true; }
+          if (o.state === 'getup' && o.t > 28) { this.set('meaty', 14, { press: ['attack'], tapEvery: 5 }); return true; }
+          if (!oOpen) { this.set('hover-over', 8, { move: this.toward() }); return true; }
+          if (rnd < 0.2 && f.hasEnergy(20) && f.onGround) { this.set('claw-frenzy', 14, { hold: ['power'], press: ['attack'] }); return true; }
+          if (o.state === 'guard' && rnd < 0.45) { this.set('grab', 6, { press: ['grab'] }); return true; }
+          this.set('claws', 48, { press: ['attack'], tapEvery: 5 });
+          return true;
+        }
+        if (dist < 9 && mobReady && oOpen && rnd < 0.45) { this.faceO(); this.set('pounce', 18, { move: this.toward(), hold: ['mobility'], seq: [[2, ['attack']]] }); return true; }
+        this.set('rush', 24, { move: this.toward(), hold: ['mobility'], seq: dist < 7 ? [[16, ['attack']]] : undefined, commit: dist < 7 }); // sprint in, running slash on arrival
+        return true;
+      }
+      case 'magna': {
+        // Junk thrower: keep range, pull props in and hurl them.
+        if (f.heldProp) {
+          if (dist > 2.5 && rnd < 0.85) { this.faceO(); this.set('hurl', 4, { press: ['grab'] }); return true; }
+          this.set('back-off', 14, { move: this.away() });
+          return true;
+        }
+        if (this.tick > this.noPropsUntil) {
+          const p = this.pullableProp();
+          if (p && rnd < 0.8) {
+            f.yaw = Math.atan2(p.pos.x - f.pos.x, p.pos.z - f.pos.z);
+            this.set('magnet-pull', 10, { press: ['grab'] });
+            return true;
+          }
+        }
+        if (dist < 4.5 && oOpen && rnd < 0.5) { this.set('keep-range', 20, { move: this.away() }); return true; }
+        return false;
+      }
+      case 'ember': {
+        // Burn pressure: fish for a heavy to ignite them (or the Furnace Slam), then stay in their face and let the
+        // burn do the work — measured, heavy blows and guard baits rather than a fast mash.
+        const burning = o.burnT > 0;
+        if (close && oOpen) {
+          if (!burning && mobReady && rnd < 0.3) { this.faceO(); this.set('blaze-shoulder', 20, { press: ['mobility', 'attack'] }); return true; }
+          if (!burning && f.onGround && f.hasEnergy(45) && rnd < 0.5) { this.set('eruption', 26, { hold: ['power', 'attack'] }); return true; }
+          if (!burning && f.hasEnergy(20) && o.state !== 'guard' && rnd < 0.65) { this.faceO(); this.set('furnace-slam', 6, { hold: ['power'], press: ['grab'] }); return true; }
+          if (burning && rnd < 0.35) { this.set('bait', 18, { hold: ['guard'] }); return true; }
+          this.set('full-chain', 36, { press: ['attack'], tapEvery: 12 }); // slow, heavy rhythm; the chain ends in a heavy
+          return true;
+        }
+        if (burning) { this.set('stalk', 20, { move: this.toward() }); return true; }
+        if (dist > 3 && dist < 8 && rnd < 0.45) { this.set('searing-run', 26, { move: this.toward(), hold: ['mobility'], seq: [[14, ['attack']]], commit: true }); return true; } // sprinting X = Searing Hook (heavy)
+        if (dist > 6 && this.canShoot(o) && f.hasEnergy(25) && rnd < 0.5) { this.shot(); this.faceO(); this.set('fireball', 26, { hold: ['power'], press: ['attack'] }); return true; }
+        return false;
+      }
+      case 'rift': {
+        // Portal tricks: swap places, punch through gates, rift storms.
+        if (dist > 5 && dist < 14 && f.hasEnergy(30) && oOpen && rnd < 0.35) { this.faceO(); this.set('swap-gate', 20, { hold: ['power'], press: ['attack'] }); return true; }
+        if (dist > 3 && dist < 9 && mobReady && f.hasEnergy(10) && oOpen && rnd < 0.5) { this.faceO(); this.set('rift-step', 20, { press: ['mobility', 'attack'] }); return true; }
+        if (dist > 4 && dist < 9 && f.hasEnergy(30) && f.onGround && oOpen && rnd < 0.4) { this.set('portal-punch', 30, { move: this.toward() }); this.dashPending = 14; return true; } // running RT+X
+        if (close && oOpen && f.onGround && f.hasEnergy(40) && rnd < 0.4) { this.set('rift-storm', 26, { hold: ['power', 'attack'] }); return true; }
+        return false;
+      }
+    }
+    return false;
   }
 
   /** Avoid repeated projectile pressure on a downed opponent; cap streaks. */

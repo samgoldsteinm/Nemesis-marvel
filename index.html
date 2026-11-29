@@ -672,6 +672,29 @@
   .hud-big.end.ringout .cw-sh { text-shadow: 0 0 34px rgba(90,190,255,.8); }
   .hud-big.slam { animation: cwslam .42s cubic-bezier(.2,1.4,.4,1) both; }
   @keyframes cwslam { 0% { transform: skew(-8deg) scale(2.6); opacity: 0; } 55% { opacity: 1; } 100% { transform: skew(-8deg) scale(1); opacity: 1; } }
+  /* Combo counter: chrome number + HITS under the attacker's panel, damage total in a red tag. */
+  .hud-combo { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 82px); z-index: 2; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; font-family: var(--display, Impact), Impact, "Arial Black", sans-serif; line-height: .9; transform: skew(-8deg); opacity: 0; transition: opacity .25s; }
+  .hud-combo.c0 { left: max(18px, env(safe-area-inset-left)); }
+  .hud-combo.c1 { right: max(18px, env(safe-area-inset-right)); align-items: flex-end; }
+  .hud-combo.on { opacity: 1; transition: none; }
+  .hud-combo.done { opacity: .85; }
+  .hud-combo .crow { position: relative; display: flex; align-items: baseline; gap: 6px; }
+  .hud-combo .cw { position: relative; display: inline-block; }
+  .hud-combo .cw-tx { position: relative; z-index: 1; display: inline-block; background: linear-gradient(180deg, #ffffff 0%, #f0f4f6 40%, #8e9ba3 52%, #ffffff 64%, #b5c0c6 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px rgba(0,0,0,0.9); }
+  .hud-combo .cw-sh { position: absolute; left: 3px; top: 3px; z-index: 0; color: #000; white-space: nowrap; text-shadow: 0 0 14px rgba(255,40,70,.85); }
+  .hud-combo .cn { font-size: 54px; letter-spacing: .02em; }
+  .hud-combo .cl { font-size: 22px; letter-spacing: .08em; }
+  .hud-combo .cl .cw-tx { background: none; color: #ff3b4e; -webkit-text-fill-color: #ff3b4e; -webkit-text-stroke: 1px #000; }
+  .hud-combo .cl .cw-sh { text-shadow: none; }
+  .hud-combo .crow::after { content: ''; position: absolute; left: -8%; right: -12%; bottom: -3px; height: 3px; background: linear-gradient(90deg, transparent, var(--hot) 15%, #fff 50%, var(--hot) 85%, transparent); transform: rotate(-3deg); box-shadow: 0 0 10px var(--hot); z-index: 2; }
+  .hud-combo.c1 .crow::after { transform: rotate(3deg); }
+  .hud-combo .cd { margin-top: 6px; font: 700 12px var(--cond, system-ui); letter-spacing: .14em; color: #fff; background: linear-gradient(135deg, var(--hot), var(--hot2)); border: 1px solid #000; padding: 1px 6px; box-shadow: 2px 2px 0 #000; }
+  .hud-combo.pop .crow { animation: cpop .22s cubic-bezier(.2,1.6,.4,1) both; }
+  @keyframes cpop { 0% { transform: scale(1.55); } 100% { transform: scale(1); } }
+  #hud.cine .hud-combo, #hud.menu-up .hud-combo { display: none; }
+  /* Training room: the input display / damage band (and the tutorial box) sit under the HUD bars, so the counter drops below them. */
+  body:has(#trainui.on) .hud-combo { translate: 0 34px; }
+  body:has(#trainui.on.tut) .hud-combo { translate: 0 74px; }
   /* Rage: whole-screen red grade + burning edges; Danger: red edge pulse. Under the HUD panels. */
   #ragefx, #dangerfx { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s; z-index: 0; }
   #ragefx { background: radial-gradient(ellipse at 50% 45%, rgba(255,60,20,0) 55%, rgba(255,60,20,.10) 80%, rgba(255,90,30,.28) 100%); }
@@ -728,6 +751,8 @@
     .ctl, .keys { display: none; }
     .hud-center { top: 22%; }
     .hud-big { font-size: min(11vw, 24vh); }
+    .hud-combo { top: calc(max(6px, env(safe-area-inset-top)) + 64px); }
+    .hud-combo .cn { font-size: 38px; } .hud-combo .cl { font-size: 16px; } .hud-combo .cd { font-size: 10px; }
     .hud-sub { font-size: min(3vw, 6vh); }
     #toast { bottom: 24px; }
   }

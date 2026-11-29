@@ -8,6 +8,7 @@ import { CharacterDef, MoveDef, HitSpec } from './characters';
 import { sfx } from './audio';
 import type { ProjectileHandle } from './vfx';
 import { updateHazards } from './hazards';
+import { ComboTracker } from './combo';
 
 const PROJ: Record<ProjKind, { speed: number; color: number; scale: number; trail: number; light: number }> = {
   bolt: { speed: 30, color: 0xc9a8ff, scale: 1.1, trail: 0xa070ff, light: 0xb48cff },
@@ -19,6 +20,16 @@ const PROJ: Record<ProjKind, { speed: number; color: number; scale: number; trai
 const FIRE_COL = new THREE.Color(0xff7a2a);
 
 export type EndHow = 'ko' | 'ringout' | 'finisher';
+
+/**
+ * Presentation-only feedback events (rumble, slow-mo, flash). Emitted from the sim, never read back by it,
+ * so listeners must not touch sim state. `victim` is the fighter who took it, `by` the one who dealt it.
+ */
+export type FeelEvent =
+  | { kind: 'hit'; victim: Fighter; by: Fighter; heavy: boolean; launch: boolean }
+  | { kind: 'wall'; victim: Fighter }
+  | { kind: 'ko' | 'ringout'; victim: Fighter; by: Fighter; final: boolean }
+  | { kind: 'finisher'; victim: Fighter; by: Fighter; final: boolean };
 
 export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift';
 interface Projectile {
@@ -51,10 +62,16 @@ export class Match {
   lifeStats: { round: number; loser: number; how: string; stats: [Fighter['stats'], Fighter['stats']] }[] = [];
   /** Arena hazards (walled arenas) are on; the training room turns them off. Driven only by `tick` (see hazards.ts). */
   hazards = true;
+  /** Combo counters per attacker (presentation only: not checksummed, not in snapshots). */
+  combo: [ComboTracker, ComboTracker];
+  /** Listener for presentation events (set by main). */
+  feel: ((e: FeelEvent) => void) | null = null;
+  emitFeel(e: FeelEvent) { try { this.feel?.(e); } catch (err) { console.warn('[feel]', err); } }
 
   constructor(public scene: THREE.Scene, public arena: Arena, public fx: FX, public camera: VersusCamera, defs: [CharacterDef, CharacterDef]) {
     this.camBasis = { fwd: camera.fwd, right: camera.right };
     this.fighters = [new Fighter(defs[0], 0, this), new Fighter(defs[1], 1, this)];
+    this.combo = [new ComboTracker(this.fighters[0]), new ComboTracker(this.fighters[1])];
     const projGeo = new THREE.SphereGeometry(0.22, 10, 8);
     for (let i = 0; i < 12; i++) {
       const m = new THREE.Mesh(projGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending }));
@@ -94,6 +111,7 @@ export class Match {
     this.round = 1;
     this.events = [];
     this.lifeStats = [];
+    for (const c of this.combo) c.reset();
     for (const p of this.projectiles) { p.mesh.visible = false; p.vis?.stop(false); }
     for (const m of this.mines) this.scene.remove(m.mesh);
     this.mines = [];
@@ -127,6 +145,8 @@ export class Match {
     this.ended = { winner, loser, how, tick: this.tick };
     this.log(`END ${how} winner=${winner.def.id}`);
     if (how === 'ko') sfx.ko();
+    // (Finishers emit their own event at the impact frame, before the K.O. is declared.)
+    if (how !== 'finisher') this.emitFeel({ kind: how, victim: loser, by: winner, final: this.finalBout });
   }
 
   startCinematic(att: Fighter, vic: Fighter) {
@@ -469,6 +489,7 @@ export class Match {
     this.tick++;
     if (this.introT > 0) this.introT--;
     for (const f of this.fighters) f.update(dt);
+    for (const c of this.combo) c.tick();
     // Body separation.
     const [a, b] = this.fighters;
     const solidA = a.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out'].includes(a.state);
@@ -525,6 +546,7 @@ export class Match {
     this.lives[this.ended.loser.idx]--;
     this.round++;
     this.ended = null;
+    for (const c of this.combo) { c.hits = 0; c.dmg = 0; c.shownT = 0; }
     this.introT = 90;
     for (const p of this.projectiles) { p.mesh.visible = false; p.vis?.stop(false); }
     for (const m of this.mines) this.scene.remove(m.mesh);

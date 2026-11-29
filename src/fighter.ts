@@ -9,6 +9,7 @@ import { Prop, BOUNDS, KILL_Y, WallSeg } from './arena';
 import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
+import { REELING } from './combo';
 
 export type FState =
   | 'ground' | 'air' | 'attack' | 'guard' | 'sblock' | 'evade' | 'charge'
@@ -16,6 +17,9 @@ export type FState =
   | 'hitstun' | 'launched' | 'down' | 'getup' | 'stunned'
   | 'swing' | 'cling' | 'fly' | 'teleport' | 'recover'
   | 'finisher' | 'finished' | 'ko' | 'out' | 'victory' | 'idleLock' | 'powerCharge' | 'pgrapple';
+
+/** Finisher tick of each fighter's big impact (presentation cue only). */
+const FINISHER_IMPACT: Record<string, number> = { ember: 70, magna: 85, vanta: 100, rift: 102, basalt: 82, tether: 90, aerin: 88, shunt: 100 };
 
 /** Longest R press (ticks) that still counts as a tap for Rage. */
 const TAP_R = 24;
@@ -312,7 +316,12 @@ export class Fighter {
       case 'evade': this.stEvade(dt); break;
       case 'charge': this.stCharge(dt); break;
       case 'grabbing': this.stGrabbing(dt); break;
-      case 'grabbed': case 'finished': case 'yanked': break; // positioned by holder
+      case 'grabbed': case 'finished': break; // positioned by holder
+      case 'yanked':
+        // Positioned by the puller's line. If the puller stops pulling (hit, thrown, K.O.) let go, or the victim
+        // stayed 'yanked' forever (found by CPU bouts: Magna pulled Ember in, got interrupted -> 150 s stall).
+        if (!this.grabbedBy || this.grabbedBy.state !== 'lineGrab') { this.grabbedBy = null; this.onGround = false; this.setState('air'); }
+        break;
       case 'lift': this.stLift(dt); break;
       case 'throw': this.stThrow(dt); break;
       case 'lineGrab': this.stLineGrab(dt); break;
@@ -487,6 +496,7 @@ export class Fighter {
           continue;
         }
         this.applyDamage(4, 0);
+        this.match.emitFeel({ kind: 'wall', victim: this });
         this.vel.x += c.n.x * into * 1.3;
         this.vel.z += c.n.z * into * 1.3;
         this.match.fx.shake = Math.max(this.match.fx.shake, 0.35);
@@ -1932,6 +1942,7 @@ export class Fighter {
 
   receiveHit(att: Fighter, spec: HitSpec, dir: THREE.Vector3, opts: { unblockable?: boolean; source?: string; noLaunchOnBlock?: boolean } = {}): HitResult['result'] {
     if (!this.alive || this.invuln > 0 || this.state === 'teleport' || this.state === 'finisher' || this.state === 'grabbed' && opts.source !== 'throw' && this.grabbedBy !== att) return 'miss';
+    const reeling0 = REELING.has(this.state);
     // Grab beats a light punch: pressed within a few frames before a non-launching melee hit lands, from neutral
     // (or out of a whiffed grab), the punch is caught and the puncher is grabbed instead.
     if (opts.source === 'melee' && !spec.launch && !spec.heavy && this.tick - this.grabPressedAt <= TUNING.grabBeatsWindow && !this.heldProp && att.alive
@@ -1979,15 +1990,19 @@ export class Fighter {
     const credit = opts.source !== 'hazard'; // arena hazards aren't the opponent's hits/damage
     const hpBefore = this.health;
     if (this.def.id === 'basalt' && this.state === 'attack' && this.move?.energy && !spec.heavy && !spec.launch) {
+      const v0b = this.health + this.stamina;
       this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul, spec.health * vuln * rageMul);
       if (credit) att.stats.dmg += hpBefore - this.health;
       this.hitFlash = 6;
       this.match.fx.sparksAt(this.center.addScaledVector(dir, -0.4), 10, 0xff7a3a, 5);
       sfx.block();
+      this.match.combo[att.idx].hit(v0b - (this.health + this.stamina), reeling0);
+      this.match.emitFeel({ kind: 'hit', victim: this, by: att, heavy: false, launch: false });
       if (this.health <= 0) this.match.declare(att, this, 'ko');
       return 'hit';
     }
     const staminaBefore = this.stamina;
+    const v0 = this.health + this.stamina;
     this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul / Math.sqrt(this.def.durability), spec.health * vuln * rageMul);
     att.rage = Math.min(100, att.rage + (spec.stamina + spec.health * 2) * TUNING.rageGain);
     this.rage = Math.min(100, this.rage + spec.stamina * 0.3);
@@ -2044,6 +2059,8 @@ export class Fighter {
     }
     if (brokeStamina) { this.say('STAMINA BREAK'); sfx.staminaBreak(); vfx?.shatter(this.center, 0xcfeeff, this.def.height * 0.8); }
     if (this.health <= 0) vfx?.shatter(this.center, hitCol, this.def.height);
+    this.match.combo[att.idx].hit(v0 - (this.health + this.stamina), reeling0);
+    this.match.emitFeel({ kind: 'hit', victim: this, by: att, heavy: !!spec.heavy, launch });
     if (this.health <= 0) this.match.declare(att, this, 'ko');
     return 'hit';
   }
@@ -2265,6 +2282,8 @@ export class Fighter {
       if (t === 100) { this.pos.copy(s); fx.flash(o.center, 2.2, this.tpColor, 0.3); fx.ring(o.pos.clone(), 5, this.tpColor, 0.5); sfx.explosion(); }
     }
     o.vel.set(0, 0, 0);
+    // Presentation beat (slow-mo, flash, rumble) on each finisher's big impact frame.
+    if (t === (FINISHER_IMPACT[id] ?? 100)) this.match.emitFeel({ kind: 'finisher', victim: o, by: this, final: this.match.lives[o.idx] <= 1 });
     if (t === 105) {
       o.health = 0;
       o.stamina = 0;
