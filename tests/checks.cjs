@@ -84,6 +84,24 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     } finally { delete navigator.getGamepads; G.act('title'); }
   });
 
+  await check('Esc pauses on every press (it used to open and instantly close every other time); Esc again resumes', async () => {
+    const G = T.G;
+    G.start('ember', 'tether', 'versus', 'normal', 'rooftop');
+    G.setManual(false);
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const t0 = performance.now();
+    while (G.match.inputLocked && performance.now() - t0 < 60000) await sleep(50);
+    // Wait in rendered frames, not milliseconds: the software-GL test browser can run at ~1 fps.
+    const frames = (n) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+    const esc = async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' })); await frames(2); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape', key: 'Escape' })); await frames(3); await sleep(300); await frames(1); return G.screen; };
+    const seq = [];
+    for (let i = 0; i < 3; i++) { seq.push(await esc()); G.act('resume'); await frames(3); }
+    for (let i = 0; i < 2; i++) { seq.push(await esc()); seq.push(await esc()); }
+    G.setManual(true);
+    const want = ['pause', 'pause', 'pause', 'pause', 'none', 'pause', 'none'];
+    return { pass: seq.join() === want.join(), info: seq.join(' ') };
+  });
+
   await check('Normal K.O. by depleting health', () => {
     const m = T.setup('basalt', 'tether');
     const [a, b] = m.fighters;

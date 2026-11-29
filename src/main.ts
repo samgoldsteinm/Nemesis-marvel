@@ -496,6 +496,7 @@ function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) 
 let victory: VictoryCine | null = null, victoryDone = false, matchCine = false;
 function startMatch(withIntro = true, seed?: number) {
   endIntro();
+  gfxForMatch();
   const practice = setup.mode === 'training' || setup.mode === 'tutorial';
   if (practice) withIntro = false;
   trainer.end(); tutorial.end();
@@ -1018,6 +1019,7 @@ function renderTitle() {
           <button class="pill" data-nav data-act="vibe"><i class="pi">📳</i> Vibration ${vibrationEnabled() ? 'on' : 'off'}</button>
           <button class="pill" data-nav data-act="zoomcycle"><i class="pi">🎥</i> Camera ${Math.round(camZoom * 100)}%</button>
           <button class="pill" data-nav data-act="curscycle"><i class="pi">🖱</i> Cursor ${Math.round(cursorSpeed * 100)}%</button>
+          <button class="pill" data-nav data-act="gfxcycle"><i class="pi">🖥</i> Graphics ${gfxLabel()}</button>
           <button class="pill" data-nav data-act="layoutcycle"><i class="pi">🎮</i> ${padLayout === 'xbox' ? 'Xbox' : 'GameCube'}<span class="pl-long">&nbsp;buttons</span></button>
           <span class="pill static">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: WASD + J K L I U O'}</span>
         </div>
@@ -1217,6 +1219,7 @@ function render(s: Screen): string {
         <button class="btn2 wide" data-nav data-act="moves">? How to play</button>
         ${zoomCtl(true)}
         ${cursorCtl(true)}
+        ${gfxCtl()}
         <button class="btn2 wide" data-nav data-act="mute"><i class="pi">${muted ? '🔇' : '🔊'}</i> Sound ${muted ? 'off' : 'on'}</button>
         <button class="btn2 wide" data-nav data-act="title">${online.active ? 'Leave match' : 'Quit to menu'}</button>
       </div>
@@ -1260,6 +1263,7 @@ function render(s: Screen): string {
         <button class="pill" data-nav data-act="padsetup">🎮 Set up controller</button></div>
       <div class="padopts">${zoomCtl()}</div>
       <div class="padopts">${cursorCtl()}</div>
+      ${gfxCtl()}
       <p class="note"><b>On a phone:</b> drag anywhere on the left half to move. <b>GUARD + SPECIAL</b> together = super block. Extra buttons pop up when you can use them: <b>RAGE</b> (meter full), <b>FINISH</b> (opponent in Danger), <b>RECOVER</b> (knocked into the air) and <b>CHARGE</b> (hold to refill energy).</p>
       <p class="note">GameCube controllers switch to the GameCube layout automatically. If a button doesn't respond (some adapters report unusual button numbers), use <b>Set up controller</b> and press each button once.</p>
       <p class="note">Player 2 on keyboard: arrows to move, ${k('.')} attack, ${k('/')} jump, ${k(',')} grab, ${k(';')} guard, ${k('Right Shift')} mobility, ${k('Enter')} power.</p>`
@@ -1444,6 +1448,8 @@ function act(a: string, arg?: string) {
       break;
     }
     case 'curscycle': setCursorSpeed(cursorSpeed >= 1.55 ? 0.4 : cursorSpeed + 0.1); rerender(); break;
+    case 'gfx': setGfxMode(arg === 'quality' || arg === 'perf' ? arg : 'auto'); rerender(); break;
+    case 'gfxcycle': setGfxMode(gfxMode === 'auto' ? 'quality' : gfxMode === 'quality' ? 'perf' : 'auto'); toast(`Graphics: ${gfxLabel()}`); rerender(); break;
     case 'zoomcycle': setZoom(camZoom >= ZOOM_MAX - 0.01 ? ZOOM_MIN : camZoom + 0.1); rerender(); break;
     case 'intros': introsOn = !introsOn; try { localStorage.setItem('bl.intros', introsOn ? '1' : '0'); } catch { /* */ } rerender(); break;
     case 'vibe': setVibration(!vibrationEnabled()); rerender(); break;
@@ -1629,7 +1635,9 @@ function simTick() {
     if (match.inputLocked && f.state !== 'finisher') { const r = emptyRaw(); r.pause = raw.pause; raw = r; }
     trackers[i].update(raw);
     f.input = trackers[i].frame;
-    if (trackers[i].frame.pause && !cpus[i] && !match.ended) { paused = true; showScreen('pause'); return; }
+    // The press that opens pause must not also reach the pause menu as "Back" in the same frame (it closed again
+    // at once: every other Esc / Start seemed to do nothing). Consume it and give the menu a short cooldown.
+    if (trackers[i].frame.pause && !cpus[i] && !match.ended) { paused = true; showScreen('pause'); endInputRead(); navCooldown = 250; return; }
   }
   endInputRead();
   // Online the stick arrives already in a fixed world frame (identical on both machines).
@@ -1653,25 +1661,70 @@ function simTick() {
 
 // ============================================================ performance monitor
 const frameTimes: number[] = [];
-let lastQualityCheck = 0;
 function perfStats() {
   const s = [...frameTimes].sort((a, b) => a - b);
   const q = (p: number) => s[Math.min(s.length - 1, Math.floor(s.length * p))] ?? 0;
   return { p50: q(0.5), p95: q(0.95), p99: q(0.99), worst: s[s.length - 1] ?? 0, n: s.length };
 }
-function adaptQuality(now: number) {
-  if (now - lastQualityCheck < 2000 || frameTimes.length < 120) return;
-  lastQualityCheck = now;
-  const { p95 } = perfStats();
-  // Lower particle density and render scale first; simulation and collision are never touched.
-  if (p95 > 19) {
-    if (bloomOn) bloomOn = false;
-    else if (fx.blurAllowed) fx.blurAllowed = false;
-    else if (fx.quality > 0.5) fx.quality = 0.5;
-    else if (renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; }
-    // Resolution is the last thing to go, and never below native CSS pixels (below that everything turns soft).
-    else if (pixelRatio > minPixelRatio) { pixelRatio = Math.max(minPixelRatio, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); updateTexel(); }
-  }
+// Graphics quality levels (one knob, both directions): 0 full · 1 no bloom · 2 no motion blur · 3 half particles ·
+// 4 no shadows · 5+ render scale −0.25 per step down to native CSS pixels. 'auto' adapts during fights and remembers
+// the level per device (bl.gfxLevel); 'quality' pins 0, 'perf' pins 4. Simulation and collision are never touched.
+type GfxMode = 'auto' | 'quality' | 'perf';
+let gfxMode: GfxMode = 'auto';
+let gfxLevel = 0;
+const noBloomParam = new URLSearchParams(location.search).has('nobloom');
+const baseRatio = pixelRatio;
+const GFX_MAX = 4 + Math.max(0, Math.round((baseRatio - minPixelRatio) / 0.25));
+const SHADOW_LEVEL = 4;
+/** Live fight frames only, cleared on every level change: interval between frames (ms) and the frame's own work (ms). */
+const fightFrames: number[] = [], fightWork: number[] = [];
+let gfxChangedAt = 0;
+try { const m = localStorage.getItem('bl.gfx'); if (m === 'quality' || m === 'perf') gfxMode = m; } catch { /* storage optional */ }
+function savedAutoLevel() { try { const n = Number(localStorage.getItem('bl.gfxLevel')); return Number.isFinite(n) ? Math.max(0, Math.min(GFX_MAX, Math.round(n))) : 0; } catch { return 0; } }
+/** `keepShadowsOff`: stepping up mid-fight restores everything else now; shadows wait for the next match start. */
+function applyGfx(n: number, keepShadowsOff = false) {
+  const lv = Math.max(0, Math.min(GFX_MAX, Math.round(n)));
+  const shadowsWere = renderer.shadowMap.enabled;
+  gfxLevel = lv;
+  bloomOn = lv < 1 && !noBloomParam;
+  fx.blurAllowed = lv < 2;
+  fx.quality = lv < 3 ? 1 : 0.5;
+  renderer.shadowMap.enabled = lv < SHADOW_LEVEL && !(keepShadowsOff && !shadowsWere);
+  // Shadows back on: every lit material needs its shader rebuilt (only done between fights, see adaptQuality).
+  if (!shadowsWere && renderer.shadowMap.enabled) scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true; });
+  const r = Math.max(minPixelRatio, baseRatio - 0.25 * Math.max(0, lv - SHADOW_LEVEL));
+  if (Math.abs(r - pixelRatio) > 1e-3) { pixelRatio = r; renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); updateTexel(); }
+  fightFrames.length = 0; fightWork.length = 0;
+  gfxChangedAt = performance.now();
+  if (gfxMode === 'auto') try { localStorage.setItem('bl.gfxLevel', String(lv)); } catch { /* */ }
+}
+function setGfxMode(m: GfxMode) {
+  gfxMode = m;
+  try { localStorage.setItem('bl.gfx', m); } catch { /* */ }
+  applyGfx(m === 'quality' ? 0 : m === 'perf' ? SHADOW_LEVEL : savedAutoLevel());
+}
+/** At match start (a hitch here is hidden by the loading/intro): auto mode resumes from the remembered level. */
+function gfxForMatch() { if (gfxMode === 'auto') applyGfx(savedAutoLevel()); }
+function gfxLabel() { return gfxMode === 'auto' ? `Auto${gfxLevel ? ' · ' + (gfxLevel >= SHADOW_LEVEL ? 'light' : 'medium') : ''}` : gfxMode === 'quality' ? 'Quality' : 'Performance'; }
+function gfxCtl() {
+  return `<div class="padopts"><span class="opt-label">Graphics</span><div class="seg">${(['auto', 'quality', 'perf'] as const).map((m) => `<button class="segbtn ${gfxMode === m ? 'on' : ''}" data-nav data-act="gfx" data-arg="${m}">${m === 'auto' ? 'Auto' : m === 'quality' ? 'Quality' : 'Performance'}</button>`).join('')}</div></div>`;
+}
+applyGfx(gfxMode === 'quality' ? 0 : gfxMode === 'perf' ? SHADOW_LEVEL : savedAutoLevel());
+function adaptQuality(now: number, rawMs: number, workMs: number) {
+  if (gfxMode !== 'auto') return;
+  const fighting = !!match && screen === 'none' && !match.ended && match.introT <= 0 && document.visibilityState === 'visible' && !intro && !victory;
+  if (!fighting || rawMs > 250) return; // menus, cinematics, hidden tabs and one-off stalls don't count
+  fightFrames.push(rawMs); fightWork.push(workMs);
+  if (fightFrames.length > 360) { fightFrames.shift(); fightWork.shift(); }
+  if (now - gfxChangedAt < 2000 || fightFrames.length < 120) return;
+  const pct = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length * 0.95)]; };
+  const p95 = pct(fightFrames), work95 = pct(fightWork);
+  if (p95 > 19 && gfxLevel < GFX_MAX) applyGfx(gfxLevel + 1);
+  // Headroom for ~6 s: one step back up. Shadows are never re-enabled mid-fight (every lit shader would rebuild: a
+  // visible hitch); they come back at the next match start (gfxForMatch).
+  // Frames wait for the display's refresh (16.7 ms at 60 Hz however fast the device is), so "fast" = keeping up
+  // with the refresh AND each frame's own work (script + render submission) well under budget.
+  else if (p95 < 18 && work95 < 7 && fightFrames.length >= 360 && gfxLevel > 0) applyGfx(gfxLevel - 1, true);
 }
 
 // ============================================================ main loop
@@ -1680,7 +1733,8 @@ let last = performance.now();
 let time = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const rawDt = Math.min(0.1, (now - last) / 1000);
+  const rawMs = now - last;
+  const rawDt = Math.min(0.1, rawMs / 1000);
   if (online.active && now - last > 200) netlog(`long frame ${Math.round(now - last)} ms (screen ${screen}, phase ${online.phase})`);
   last = now;
   frameTimes.push(rawDt * 1000);
@@ -1708,7 +1762,7 @@ function frame(now: number) {
     // This side's pause menu (or How to play opened from it) pauses the match for both players.
     online.setPaused(online.phase === 'fight' && !!match && !match.ended && (screen === 'pause' || (screen === 'moves' && movesReturn === 'pause')));
     // Paused by the opponent: our own pause button still opens our menu.
-    if (online.paused && screen === 'none' && match) { const r = readDevices(bindings()[0]); if (r.pause && !onlinePausePrev) { paused = true; showScreen('pause'); } onlinePausePrev = r.pause; }
+    if (online.paused && screen === 'none' && match) { const r = readDevices(bindings()[0]); if (r.pause && !onlinePausePrev) { paused = true; showScreen('pause'); endInputRead(); navCooldown = 250; } onlinePausePrev = r.pause; }
     if (fx.hitstop > 0 && !online.paused) fx.hitstop = Math.max(0, fx.hitstop - rawDt);
     online.pump(rawDt * 1000);
   } else if (match && !paused && screen === 'none' && !manualStep) {
@@ -1786,7 +1840,7 @@ function frame(now: number) {
   grade.uniforms.time.value = time;
   grade.uniforms.flash.value = Math.max(Math.min(0.85, fx.screenFlash), feel.flash);
   if (sceneWarm && !previewBusy && !noRender) { if (postOn) composer.render(); else renderer.render(scene, vcam.cam); }
-  adaptQuality(now);
+  adaptQuality(now, rawMs, performance.now() - now);
   if (perfEl.style.display !== 'none') {
     const s = perfStats();
     perfEl.textContent = `frame ms p50 ${s.p50.toFixed(1)} p95 ${s.p95.toFixed(1)} p99 ${s.p99.toFixed(1)} worst ${s.worst.toFixed(1)}\nbloom ${bloomOn} post ${postOn} blur ${blurPass.enabled} fx ${fx.quality} dpr ${pixelRatio.toFixed(2)} shadows ${renderer.shadowMap.enabled} calls ${renderer.info.render.calls}`;
@@ -1812,6 +1866,7 @@ const hooks = {
   friends,
   cpus: () => cpus,
   qm: () => qm,
+  gfx: () => ({ mode: gfxMode, level: gfxLevel, max: GFX_MAX, bloom: bloomOn, blur: fx.blurAllowed, fxq: fx.quality, shadows: renderer.shadowMap.enabled, ratio: pixelRatio, frames: fightFrames.length, work95: fightWork.length ? +[...fightWork].sort((a, b) => a - b)[Math.floor(fightWork.length * 0.95)].toFixed(1) : 0 }),
   training: trainer,
   tutorial,
   arcade,
