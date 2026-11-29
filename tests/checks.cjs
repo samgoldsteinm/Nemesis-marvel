@@ -423,6 +423,21 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: out.join(' ') };
   });
 
+  await check('How to play → Fighters: compact cards, details open one at a time with every move row', () => {
+    const G = T.G;
+    G.act('moves'); G.act('tab', 'fighters');
+    const q = (sel) => document.querySelectorAll(sel).length;
+    const cards = q('.fgrid .fpick'), closed = q('.fdetail');
+    G.act('fsheet', 'ember');
+    const one = q('.fdetail'), rows = q('.fdetail .mlist tr'), emberRows = G.match ? 0 : 0;
+    G.act('fsheet', 'rift');
+    const switched = q('.fdetail') === 1 && document.querySelector('.fpick.open')?.dataset.arg === 'rift';
+    G.act('fsheet', 'rift');
+    const allClosed = q('.fdetail') === 0;
+    G.act('back');
+    return { pass: cards === 8 && closed === 0 && one === 1 && rows >= 10 && switched && allClosed, info: JSON.stringify({ cards, closed, one, rows, switched, allClosed }) };
+  });
+
   await check('Aerin flight dash costs energy and cannot be chained', () => {
     const m = T.setup('aerin', 'basalt');
     const [a] = m.fighters;

@@ -876,6 +876,8 @@ let selectSide: 0 | 1 = 0; // which player is choosing on the fighter screen
 /** Whether each side has locked in its fighter. Tapping a card only previews it until it's confirmed. */
 const locked: [boolean, boolean] = [false, false];
 let howTab: 'controls' | 'combat' | 'fighters' = 'controls';
+/** How to play → Fighters: the fighter whose details are open (one at a time; '' = all closed). */
+let openFighter = '';
 const RATINGS: Record<string, { power: number; speed: number; range: number; toughness: number; difficulty: string }> = {
   basalt: { power: 5, speed: 2, range: 2, toughness: 5, difficulty: 'Easy' },
   tether: { power: 2, speed: 5, range: 4, toughness: 2, difficulty: 'Hard' },
@@ -1251,11 +1253,7 @@ function render(s: Screen): string {
         <div class="tip"><h4>Recovery</h4><p>Knocked into the air? Press ${kp('LB')}+${kp('RT')} to recover. Each fighter recovers differently, and it costs energy.</p></div>
         <div class="tip"><h4>The arena</h4><p>Fences and barriers break. Every broken section is a new way to win by ring out, for either fighter.</p></div>
       </div>`
-      : `<div class="fcards">${ROSTER.map((c) => `
-        <div class="fcard" style="--c:${c.color}">
-          <div class="fhead">${por(c, 'mini')}<div><b>${c.name}</b><span>${c.title}</span></div></div>
-          <table class="mlist">${c.sheet.moves.map(([kk, v]) => { const d = MOVE_DESC[c.id]?.[kk], cost = moveCost(c, kk); return `<tr><td>${layoutText(kk)}</td><td><b class="mname">${layoutText(v)}</b>${cost ? ` <span class="mcost">${cost}</span>` : ''}${d ? `<small class="mdesc">${layoutText(d)}</small>` : ''}</td></tr>`; }).join('')}${TRAITS[c.id] ? `<tr><td>Trait</td><td><b>${TRAITS[c.id].name}:</b> ${TRAITS[c.id].desc}</td></tr>` : ''}<tr><td>Finisher</td><td>${c.sheet.finisher}</td></tr><tr><td>Weakness</td><td>${c.sheet.weakness}</td></tr></table>
-        </div>`).join('')}</div>`;
+      : fighterCards();
     return `
     <div class="screen how-screen">
       <div class="topbar"><button class="pill" data-nav data-act="back">← Back</button><h2>How to play</h2><span></span></div>
@@ -1390,6 +1388,12 @@ function act(a: string, arg?: string) {
       if (k === 'voices' && voicesOn !== on) { voicesOn = on; try { localStorage.setItem('bl.voices', on ? '1' : '0'); } catch { /* */ } }
       if (k === 'vibe' && vibrationEnabled() !== on) setVibration(on);
       rerender(); break;
+    }
+    case 'fsheet': {
+      openFighter = openFighter === arg ? '' : (arg ?? '');
+      rerender();
+      if (openFighter) requestAnimationFrame(() => document.querySelector('.fdetail')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+      break;
     }
     case 'moves': movesReturn = screen === 'pause' || screen === 'select' || screen === 'map' ? screen : 'title'; howTab = 'controls'; showScreen('moves'); break;
     case 'back': showScreen(movesReturn); if (online.active && (movesReturn === 'select' || movesReturn === 'map')) onlineRefresh(); break;
@@ -1679,6 +1683,32 @@ window.addEventListener('keydown', (e) => {
   sfx.select();
   rerender();
 }, true);
+/**
+ * How to play → Fighters: a compact card per fighter (face, name, title, recovery + lift tags). Tapping one opens its
+ * details (blurb, stat bars, move list with descriptions and energy costs, trait, finisher, weakness) in a full-width
+ * panel under that card's row; only one is open at a time, so the page stays short as the roster grows.
+ */
+function fighterCards() {
+  const REC: Record<string, string> = { ground: 'Ground recovery', swing: 'Swing line', flight: 'Flight', teleport: 'Teleport' };
+  const LIFT = ['Light lifter', 'Medium lifter', 'Lifts cars'];
+  const range = (f: (c: (typeof ROSTER)[number]) => number) => { const v = ROSTER.map(f); return [Math.min(...v), Math.max(...v)] as const; };
+  const [s0, s1] = range((c) => c.speed), [w0, w1] = range((c) => c.weight), [d0, d1] = range((c) => c.durability);
+  const bar = (label: string, v: number, lo: number, hi: number) => `<div class="fstat"><span>${label}</span><i><b style="width:${Math.round(20 + 80 * ((v - lo) / Math.max(1e-6, hi - lo)))}%"></b></i></div>`;
+  const detail = (c: (typeof ROSTER)[number]) => `
+        <div class="fdetail" style="--c:${c.color}">
+          <div class="fd-head">${por(c, 'mini')}<div><b>${c.name}</b><span>${c.title}</span><p>${c.blurb}</p></div>
+            <div class="fstats">${bar('Speed', c.speed, s0, s1)}${bar('Weight', c.weight, w0, w1)}${bar('Toughness', c.durability, d0, d1)}</div>
+            <button class="pill fd-close" data-nav data-act="fsheet" data-arg="${c.id}" aria-label="Close">✕</button></div>
+          <table class="mlist">${c.sheet.moves.map(([kk, v]) => { const d = MOVE_DESC[c.id]?.[kk], cost = moveCost(c, kk); return `<tr><td>${layoutText(kk)}</td><td><b class="mname">${layoutText(v)}</b>${cost ? ` <span class="mcost">${cost}</span>` : ''}${d ? `<small class="mdesc">${layoutText(d)}</small>` : ''}</td></tr>`; }).join('')}${TRAITS[c.id] ? `<tr><td>Trait</td><td><b>${TRAITS[c.id].name}:</b> ${TRAITS[c.id].desc}</td></tr>` : ''}<tr><td>Finisher</td><td>${c.sheet.finisher}</td></tr><tr><td>Weakness</td><td>${c.sheet.weakness}</td></tr></table>
+        </div>`;
+  return `<p class="note fc-hint">Tap a fighter for their moves, trait and weakness.</p><div class="fgrid">${ROSTER.map((c) => {
+    const open = openFighter === c.id;
+    const face = faceOf(c) ? `<img class="mini" src="${faceOf(c)}" alt="">` : por(c, 'mini');
+    return `
+        <button class="fpick${open ? ' open' : ''}" style="--c:${c.color}" data-nav data-act="fsheet" data-arg="${c.id}" aria-expanded="${open}">${face}<span class="fp-txt"><b>${c.name}</b><small>${c.title}</small><em>${REC[c.recovery] ?? c.recovery} · ${LIFT[c.lift] ?? ''}</em></span><i class="fp-arrow">${open ? '▾' : '▸'}</i></button>${open ? detail(c) : ''}`;
+  }).join('')}</div>`;
+}
+
 /** Settings: every option in one place (title bar ⚙ and the pause menu). Grouped; saved per device as before. */
 function renderSettings() {
   const onOff = (key: string, on: boolean) => `<div class="seg">${[true, false].map((v) => `<button class="segbtn ${on === v ? 'on' : ''}" data-nav data-act="opt" data-arg="${key}:${v ? 1 : 0}">${v ? 'On' : 'Off'}</button>`).join('')}</div>`;
