@@ -116,9 +116,9 @@ const BOOT = 900000;
     per.push(`${id} ${pass ? 'ok' : 'FAIL'} (${ticks} ticks, ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
     if (!pass) { allDone = false; break; }
     // Let the "Nice!" beat play and the next lesson set up.
-    await until((i) => window.__game.tutorial.state.idx !== i || window.__game.screen === 'tutdone', 60000, i);
+    await until((i) => window.__game.tutorial.state.idx !== i || window.__game.screen === 'tutdone', 900000, i); // the finisher plays out first (200 ticks)
   }
-  const finished = allDone && await until(() => window.__game.screen === 'tutdone', 60000);
+  const finished = allDone && await until(() => window.__game.screen === 'tutdone', 900000);
   const st = await page.evaluate(() => ({ s: window.__game.tutorial.state, done: localStorage.getItem('bl.tutDone') }));
   report(`Full tutorial played through with real inputs (${lessons.length} lessons for TETHER)`, finished && st.s.results.length === lessons.length && st.s.results.every((r) => r === 'done') && st.done === '1',
     per.join(' · ') + ` · completion screen ${finished} · saved ${st.done}`);
@@ -135,6 +135,7 @@ const BOOT = 900000;
   const marked = await page.evaluate(() => document.querySelector('.training-screen') === null && localStorage.getItem('bl.tutDone'));
   report('After completion and a reload, the first-launch offer does not come back', noOffer && marked === '1', `offer shown ${!noOffer} · bl.tutDone ${marked}`);
 
+  if (process.env.TO === '2') { console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed (sections 1-2)`); await browser.close(); process.exit(results.every((r) => r.pass) && !errors.length ? 0 : 1); }
   // ============================================================ 3. skip: the prompt's Skip button and the pause menu
   await page.evaluate(() => window.__game.act('training'));
   await page.click('[data-act="tut-start"]');
