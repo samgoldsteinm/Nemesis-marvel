@@ -93,7 +93,8 @@ export class Fighter {
   noPowerFlash = 0;
   notice = '';
   noticeT = 0;
-  stats = { hits: 0, throws: 0, catches: 0, recoveries: 0 };
+  /** Per life (reset each round); Match.lifeStats keeps the finished lives. dmg = lasting health taken off the opponent. */
+  stats = { hits: 0, throws: 0, catches: 0, recoveries: 0, dmg: 0 };
   lineTarget: { kind: 'fighter' | 'prop'; f?: Fighter; p?: Prop; point: THREE.Vector3 } | null = null;
   aura: THREE.Mesh;
   rageAura: THREE.Mesh;
@@ -241,12 +242,12 @@ export class Fighter {
     this.clearStatusFx();
     this.bleedT = 0;
     this.airJumped = false;
-    this.airSwings = 0; this.recUsed = false; this.ledgeT = 0;
+    this.airSwings = 0; this.recUsed = false; this.ledgeT = 0; this.snareImmune = 0;
     this.staticCount = 0;
     this.lineTarget = null;
     this.finisherData = null;
     this.lastAttacker = null;
-    this.stats = { hits: 0, throws: 0, catches: 0, recoveries: 0 };
+    this.stats = { hits: 0, throws: 0, catches: 0, recoveries: 0, dmg: 0 };
     this.rig.root.visible = true;
     this.setState('ground');
     this.onGround = true;
@@ -267,6 +268,7 @@ export class Fighter {
     this.t++;
     this.lastHit++;
     if (this.invuln > 0) this.invuln--;
+    if (this.snareImmune > 0) this.snareImmune--;
     if (this.noticeT > 0) this.noticeT--;
     if (this.noPowerFlash > 0) this.noPowerFlash--;
     if (this.hitFlash > 0) this.hitFlash--;
@@ -347,6 +349,8 @@ export class Fighter {
   ledgeT = 0;
   staticCount = 0;
   snared = false;
+  /** Ticks during which a new snare can't root this fighter again (a snare used to refresh itself: endless freeze). */
+  snareImmune = 0;
   private statusFx: Partial<Record<StatusKind, StatusHandle>> = {};
   /** Keeps the persistent status effects (stun stars, snare rings, burn, rage/charge aura) in sync with state. */
   private updateStatusFx() {
@@ -1972,8 +1976,11 @@ export class Fighter {
     const vuln = (this.state === 'charge' ? 1.25 : 1) * (this.def.id === 'basalt' ? 0.85 : 1) * (att.def.id === 'ember' && att.health < 50 ? 1.25 : 1);
     const rageMul = att.raging ? 1.2 : 1;
     // Basalt's Bedrock: light hits don't interrupt his power moves.
+    const credit = opts.source !== 'hazard'; // arena hazards aren't the opponent's hits/damage
+    const hpBefore = this.health;
     if (this.def.id === 'basalt' && this.state === 'attack' && this.move?.energy && !spec.heavy && !spec.launch) {
       this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul, spec.health * vuln * rageMul);
+      if (credit) att.stats.dmg += hpBefore - this.health;
       this.hitFlash = 6;
       this.match.fx.sparksAt(this.center.addScaledVector(dir, -0.4), 10, 0xff7a3a, 5);
       sfx.block();
@@ -1984,7 +1991,7 @@ export class Fighter {
     this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul / Math.sqrt(this.def.durability), spec.health * vuln * rageMul);
     att.rage = Math.min(100, att.rage + (spec.stamina + spec.health * 2) * TUNING.rageGain);
     this.rage = Math.min(100, this.rage + spec.stamina * 0.3);
-    att.stats.hits++;
+    if (credit) { att.stats.hits++; att.stats.dmg += hpBefore - this.health; }
     this.lastAttacker = att;
     this.move = null;
     this.hitFlash = 8;

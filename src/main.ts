@@ -1122,9 +1122,17 @@ function renderResult() {
   if (arcade.run && !online.active) return renderArcadeResult(how);
   const wIdx = e.winner.idx;
   const label = setup.mode === 'cpu' ? (wIdx === 0 ? 'You win!' : 'CPU wins') : setup.mode === 'online' ? (wIdx === online.side ? 'You win!' : `${online.theirName || 'Opponent'} wins`) : `Player ${wIdx + 1} wins!`;
-  const stat = (f: typeof e.winner) => `
+  // Every life of the match: finished ones from match.lifeStats, the last one from the fighters' current stats.
+  const lives = [...match.lifeStats, { round: match.round, loser: e.loser.idx, how: e.how, stats: [match.fighters[0].stats, match.fighters[1].stats] as const }];
+  const total = (i: number) => lives.reduce((t, L) => { const s = L.stats[i]; return { hits: t.hits + s.hits, throws: t.throws + s.throws, catches: t.catches + s.catches, recoveries: t.recoveries + s.recoveries, dmg: t.dmg + s.dmg }; }, { hits: 0, throws: 0, catches: 0, recoveries: 0, dmg: 0 });
+  const howOf = (h: string) => (h === 'ko' ? 'K.O.' : h === 'ringout' ? 'Ring out' : 'Finisher');
+  const stat = (f: typeof e.winner) => { const t = total(f.idx); return `
     <div class="rstat" style="--c:${f.def.color}">${faceOf(f.def) ? `<img class="mini" src="${faceOf(f.def)}" alt="">` : por(f.def, 'mini')}<div><b>${f.def.name}</b>
-      <span>${f.stats.hits} hits · ${f.stats.throws} throws · ${f.stats.catches} catches · ${f.stats.recoveries} recoveries</span></div></div>`;
+      <span>${Math.round(t.dmg)} damage · ${t.hits} hits · ${t.throws} throws · ${t.catches} catches · ${t.recoveries} recoveries</span></div></div>`; };
+  const lifeRows = lives.length < 2 ? '' : `
+    <div class="rlives">${lives.map((L) => `
+      <div class="rlife"><b>Round ${L.round}</b>${[0, 1].map((i) => `<span style="--c:${match!.fighters[i].def.color}">${match!.fighters[i].def.name} <em>${Math.round(L.stats[i].dmg)} dmg · ${L.stats[i].hits} hits</em></span>`).join('')}<i>✕ ${match!.fighters[L.loser].def.name} · ${howOf(L.how)}</i></div>`).join('')}
+    </div>`;
   return `
     <div class="screen result-screen" style="--c:${e.winner.def.color};--sky:${skyline(19)}">
       <div class="result-art"><div class="bg"></div>${comicOf(e.winner.def) ? `<img class="result-img" src="${comicOf(e.winner.def)}" alt="">` : por(e.winner.def, 'result-img')}</div>
@@ -1132,7 +1140,7 @@ function renderResult() {
         <p class="kicker">${how}</p>
         <h1 class="result-big">${label}</h1>
         <p class="sub">${e.winner.def.name} takes the bout.</p>
-        <div class="rstats">${stat(match.fighters[0])}${stat(match.fighters[1])}</div>
+        <div class="rstats">${stat(match.fighters[0])}${stat(match.fighters[1])}</div>${lifeRows}
         ${lastUnlocks.length ? `<div class="ar-new">${lastUnlocks.map((u) => `<span>🔓 NEW · ${u}</span>`).join('')}</div>` : ''}
         <div class="row-btns">${online.active ? `
           <button class="btn2 primary" data-nav data-act="rematch">${online.session?.rematchMine ? 'Waiting for opponent…' : online.session?.rematchTheirs ? '↻ Rematch (opponent is ready)' : '↻ Rematch'}</button>

@@ -290,6 +290,33 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: JSON.stringify(out) };
   });
 
+  await check('Snare cannot chain-freeze: a raging TETHER spamming snares never holds EMBER for more than ~1 s', () => {
+    const m = T.setup('ember', 'tether');
+    const [e, t] = m.fighters;
+    T.place(e, -3, 0, Math.PI / 2); T.place(t, 3, 0, -Math.PI / 2);
+    t.activateRage();
+    let longest = 0, cur = 0, snares = 0, free = 0;
+    for (let i = 0; i < 600; i++) {
+      T.hold(1, i % 6 < 2 ? ['power', 'attack'] : [], 1);
+      if (e.state === 'stunned' || e.state === 'hitstun') { cur++; longest = Math.max(longest, cur); } else { cur = 0; free++; }
+      if (e.state === 'stunned' && e.t === 0 && e.snared) snares++;
+    }
+    return { pass: longest <= 70 && free > 150, info: `longest lock ${longest} ticks, free ${free}/600 ticks` };
+  });
+
+  await check('Results keep every life: per-round stats survive the round reset, damage is counted, totals add up', () => {
+    const m = T.setup('ember', 'tether');
+    m.setLives(2);
+    T.G.enableCPUs('hard');
+    T.G.forced[0] = null; T.G.forced[1] = null;
+    for (let i = 0; i < 60 * 300 && !m.resultReady; i++) T.G.step(1);
+    T.G.disableCPU();
+    const L = m.lifeStats;
+    const sum = (i, k) => L.reduce((a, l) => a + l.stats[i][k], 0) + m.fighters[i].stats[k];
+    const pass = m.resultReady && L.length === m.round - 1 && L.length >= 1 && L.every((l) => l.stats[0].hits + l.stats[1].hits > 0 && l.stats[0].dmg + l.stats[1].dmg > 0) && sum(0, 'hits') > m.fighters[0].stats.hits;
+    return { pass, info: JSON.stringify({ rounds: m.round, lives: L.map((l) => [l.loser, l.how, l.stats.map((s) => `${s.hits}h/${s.dmg.toFixed(0)}d`)]), last: m.fighters.map((f) => `${f.stats.hits}h/${f.stats.dmg.toFixed(0)}d`), total: [sum(0, 'hits'), sum(1, 'hits')] }) };
+  });
+
   await check('Aerin flight dash costs energy and cannot be chained', () => {
     const m = T.setup('aerin', 'basalt');
     const [a] = m.fighters;

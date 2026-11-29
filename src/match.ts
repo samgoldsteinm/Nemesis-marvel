@@ -47,6 +47,8 @@ export class Match {
   round = 1;
   setLives(n: number) { this.livesMax = Math.max(1, Math.round(n)); this.lives = [this.livesMax, this.livesMax]; this.round = 1; }
   events: string[] = [];
+  /** Stats of each finished life (round) of this match, for the results screen. The current life is in fighter.stats. */
+  lifeStats: { round: number; loser: number; how: string; stats: [Fighter['stats'], Fighter['stats']] }[] = [];
   /** Arena hazards (walled arenas) are on; the training room turns them off. Driven only by `tick` (see hazards.ts). */
   hazards = true;
 
@@ -91,6 +93,7 @@ export class Match {
     this.lives = [this.livesMax, this.livesMax];
     this.round = 1;
     this.events = [];
+    this.lifeStats = [];
     for (const p of this.projectiles) { p.mesh.visible = false; p.vis?.stop(false); }
     for (const m of this.mines) this.scene.remove(m.mesh);
     this.mines = [];
@@ -321,7 +324,8 @@ export class Match {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 5, kbF: 4, kbU: f.onGround ? 0 : 5, stun: 18, launch: !f.onGround }, dir, { source: 'projectile' });
         } else {
           const r = f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 1, kbF: 1, kbU: 0, stun: 10 }, dir, { source: 'projectile' });
-          if (r === 'hit' && f.state === 'hitstun') { f.setState('stunned'); f.stun = 55; f.snared = true; f.say('SNARED'); }
+          // One snare at a time: while rooted and for 75 ticks after, further snares only flinch (no chain-freeze).
+          if (r === 'hit' && f.state === 'hitstun' && f.snareImmune <= 0) { f.setState('stunned'); f.stun = 55; f.snared = true; f.snareImmune = 55 + 75; f.say('SNARED'); }
         }
         kill();
         break;
@@ -517,6 +521,7 @@ export class Match {
   /** The loser loses a life; fighters, projectiles and mines reset, the arena keeps its damage. */
   nextRound() {
     if (!this.ended) return;
+    this.lifeStats.push({ round: this.round, loser: this.ended.loser.idx, how: this.ended.how, stats: [{ ...this.fighters[0].stats }, { ...this.fighters[1].stats }] });
     this.lives[this.ended.loser.idx]--;
     this.round++;
     this.ended = null;

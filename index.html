@@ -130,6 +130,23 @@
   .rstats { display: grid; gap: 8px; margin-bottom: 18px; }
   .rstat { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,0.05); border-left: 4px solid var(--c); }
   .rstat b { display: block; } .rstat span { color: var(--dim); font-size: 13px; }
+  /* Per-round breakdown on the results screen (matches with more than one life). */
+  .rlives { display: grid; gap: 4px; margin: -8px 0 16px; max-height: 30vh; overflow-y: auto; }
+  .rlife { display: grid; grid-template-columns: auto 1fr 1fr auto; gap: 10px; align-items: baseline; padding: 4px 10px; background: rgba(255,255,255,0.04); font-size: 12px; }
+  .rlife b { font-family: Oswald, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .rlife span { color: var(--c); font-weight: 600; white-space: nowrap; } .rlife em { font-style: normal; color: var(--dim); font-weight: 400; }
+  .rlife i { font-style: normal; color: var(--hot, #ff3b4e); white-space: nowrap; }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .rlives { gap: 2px; margin: -4px 0 8px; max-height: 15vh; }
+    .rlife { padding: 2px 8px; font-size: 11px; gap: 8px; }
+    /* Results must fit a landscape phone with its buttons visible (it overflowed by ~34 px even with one life). */
+    .result-screen .result-big { font-size: clamp(26px, 10vh, 46px); line-height: 1; margin: 0 0 6px; }
+    .result-body .sub { display: none; }
+    .result-screen .rstats { gap: 4px; margin-bottom: 8px; }
+    .result-screen .rstat { padding: 3px 8px; gap: 8px; }
+    .result-screen .rstat .mini { width: 30px; height: 30px; }
+    .result-screen .rstat span { font-size: 12px; }
+  }
   .mini { width: 44px; height: 54px; object-fit: cover; object-position: 50% 10%; border-radius: 8px; background: rgba(0,0,0,0.3); flex: none; }
   .row-btns { display: flex; flex-wrap: wrap; gap: 10px; }
   /* pause */
