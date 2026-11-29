@@ -40,6 +40,7 @@ import { skinDef, altCss, validAlt } from './alts';
 import { QuickMatch } from './quickmatch';
 import { a11y } from './a11y';
 import { MOVE_DESC, moveCost } from './movedesc';
+import { Pacer } from './pacing';
 import { FinisherCine } from './finishers';
 
 // ============================================================ renderer & scene
@@ -1822,8 +1823,20 @@ function adaptQuality(now: number, rawMs: number, workMs: number) {
 let acc = 0;
 let last = performance.now();
 let time = 0;
+// Power (phones ran hot): phones and tablets draw at most 60 fps (the sim is 60 Hz, so a 90/120 Hz screen only
+// multiplied the GPU work), and menus draw at 30 fps on every device. A skipped display refresh does nothing at all;
+// the next drawn frame's dt covers the gap, so game speed is unchanged.
+const PHONE_FPS_CAP = isTouch && matchMedia('(pointer: coarse)').matches ? 60 : 0;
+const MENU_FPS_CAP = 30;
+const pacer = new Pacer();
+let lastCallback = performance.now(), callbackMs = 16.7, drawnFrames = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
+  // Display pacing for adaptive quality: the gap between refreshes, skipped or not (is the device keeping up?).
+  callbackMs = now - lastCallback; lastCallback = now;
+  const cap = screen !== 'none' && !online.active && !manualStep ? Math.min(MENU_FPS_CAP, PHONE_FPS_CAP || MENU_FPS_CAP) : PHONE_FPS_CAP;
+  if (!pacer.shouldDraw(now, cap)) return;
+  drawnFrames++;
   const rawMs = now - last;
   const rawDt = Math.min(0.1, rawMs / 1000);
   if (online.active && now - last > 200) netlog(`long frame ${Math.round(now - last)} ms (screen ${screen}, phase ${online.phase})`);
@@ -1932,7 +1945,7 @@ function frame(now: number) {
   grade.uniforms.time.value = time;
   grade.uniforms.flash.value = Math.max(Math.min(0.85, fx.screenFlash), feel.flash);
   if (sceneWarm && !previewBusy && !noRender) { if (postOn) composer.render(); else renderer.render(scene, vcam.cam); }
-  adaptQuality(now, rawMs, performance.now() - now);
+  adaptQuality(now, PHONE_FPS_CAP ? callbackMs : rawMs, performance.now() - now);
   if (perfEl.style.display !== 'none') {
     const s = perfStats();
     perfEl.textContent = `frame ms p50 ${s.p50.toFixed(1)} p95 ${s.p95.toFixed(1)} p99 ${s.p99.toFixed(1)} worst ${s.worst.toFixed(1)}\nbloom ${bloomOn} post ${postOn} blur ${blurPass.enabled} fx ${fx.quality} dpr ${pixelRatio.toFixed(2)} shadows ${renderer.shadowMap.enabled} calls ${renderer.info.render.calls}`;
@@ -1974,6 +1987,8 @@ const hooks = {
   act,
   get screen() { return screen; },
   setManual(on: boolean) { manualStep = on; },
+  /** Frames actually drawn and the active fps caps (power saving). */
+  pacing: () => ({ drawn: drawnFrames, phoneCap: PHONE_FPS_CAP, menuCap: MENU_FPS_CAP }),
   step(n = 1) { for (let i = 0; i < n; i++) { simTick(); } if (match) for (const f of match.fighters) f.animate(DT, time); },
   setSpeed(s: number) { simSpeed = s; },
   disableCPU() { cpus = [null, null]; },
