@@ -241,6 +241,7 @@ export class Fighter {
     this.clearStatusFx();
     this.bleedT = 0;
     this.airJumped = false;
+    this.airSwings = 0; this.recUsed = false; this.ledgeT = 0;
     this.staticCount = 0;
     this.lineTarget = null;
     this.finisherData = null;
@@ -253,6 +254,7 @@ export class Fighter {
   }
 
   setState(s: FState) {
+    if (s === 'launched') this.recUsed = false;
     this.state = s;
     this.t = 0;
     if (s !== 'swing') this.anchor = null;
@@ -337,6 +339,12 @@ export class Fighter {
   burnT = 0;
   bleedT = 0;
   airJumped = false;
+  /** Swings started in mid-air since the last landing / wall cling (max 2: no endless climbing). */
+  airSwings = 0;
+  /** A recovery was used since the last landing (one per airtime; a new launch gives a new one). */
+  recUsed = false;
+  /** Ticks of a ledge-save arc left: air control doesn't brake it. */
+  ledgeT = 0;
   staticCount = 0;
   snared = false;
   private statusFx: Partial<Record<StatusKind, StatusHandle>> = {};
@@ -451,6 +459,13 @@ export class Fighter {
     if (this.state === 'swing' && !this.recoverSwing) this.vel.y -= TUNING.gravity * dt;
     const prev = this.pos.clone();
     this.pos.addScaledVector(this.vel, dt);
+    // Height limit per map (arena.ceiling): nobody flies, swings, jumps or gets launched out of sight. Scripted
+    // grapples/finishers that carry a body are exempt (they come straight back down).
+    const ceil = this.match.arena.ceiling;
+    if (this.pos.y > ceil && !['pgrapple', 'grabbed', 'finished', 'finisher', 'yanked', 'out'].includes(this.state)) {
+      this.pos.y = ceil;
+      if (this.vel.y > 0) this.vel.y = 0;
+    }
     // Collisions with scenery.
     const pre = this.pos.clone();
     const contacts = this.match.arena.pushOut(this.pos, this.def.radius, this.def.height);
@@ -503,6 +518,7 @@ export class Fighter {
   }
 
   private onLand(impact: number) {
+    this.airSwings = 0; this.recUsed = false; this.ledgeT = 0;
     if (impact > 6) sfx.land();
     if (impact > 4) this.match.fx.dust(this.pos, this.def.heavy ? 8 : 4, this.def.heavy ? 0.55 : 0.35, impact * 0.15);
     if (impact > 8 && this.def.heavy) this.match.fx.shake = Math.max(this.match.fx.shake, 0.25);
@@ -548,7 +564,8 @@ export class Fighter {
         return;
       }
     } else {
-      this.accelTo(wish.clone().multiplyScalar(speed * 0.85), 5, dt);
+      if (this.ledgeT > 0) this.ledgeT--; // ledge save: keep the arc, no air braking
+      else this.accelTo(wish.clone().multiplyScalar(speed * 0.85), 5, dt);
       this.faceToward(wish, 6, dt);
     }
   }
@@ -560,6 +577,14 @@ export class Fighter {
     const R = b.power.down;
     const mark = () => { if (R) this.rUsed = true; };
 
+    // L+R in the air off the deck (the launch ended before you reacted): the recovery still works, once per airtime.
+    if (!ground && !this.recUsed && this.offDeck() && this.health > 0 && ((b.mobility.pressed && R) || (b.power.pressed && b.mobility.down))) {
+      if (!this.hasEnergy(TUNING.recoveryCost)) { this.noPower(); return true; }
+      this.spend(TUNING.recoveryCost);
+      this.rUsed = true;
+      this.recover();
+      return true;
+    }
     // R+X: super grapple / super throw / finisher.
     if ((b.grab.pressed && R) || (b.power.pressed && b.grab.down)) { mark(); this.superGrab(); return true; }
     // R+A: powered attack.
@@ -738,6 +763,8 @@ export class Fighter {
   }
 
   startSwing(recovery: boolean): boolean {
+    // Mid-air swings are limited (LB + A chained used to climb forever): two until you land or cling to a wall.
+    if (!recovery && !this.onGround && this.airSwings >= 2) return false;
     const fwd = this.forward;
     const wish = this.wishDir();
     const dir = wish.lengthSq() > 0.1 ? wish.normalize() : fwd;
@@ -753,6 +780,9 @@ export class Fighter {
         if (to.clone().setY(0).normalize().dot(dir) > 0.5) { anchor = a; break; }
       }
       if (!anchor) anchor = this.pos.clone().addScaledVector(dir, 6).add(new THREE.Vector3(0, 9, 0));
+      // Never hang a line from above the map's height limit.
+      if (anchor.y > this.match.arena.ceiling + 1) { anchor = anchor.clone(); anchor.y = this.match.arena.ceiling + 1; }
+      if (!this.onGround) this.airSwings++;
     }
     if (!anchor) return false;
     this.anchor = anchor.clone();
@@ -816,6 +846,7 @@ export class Fighter {
     this.vel.set(0, 0, 0);
     this.yaw = Math.atan2(-n.x, -n.z);
     this.recoverSwing = false;
+    this.airSwings = 0;
     this.setState('cling');
     this.match.fx.sparksAt(this.center, 6, 0xffffff, 2);
   }
@@ -826,7 +857,7 @@ export class Fighter {
     const wish = this.wishDir();
     const climb = wish.lengthSq() > 0.1 ? -wish.dot(this.clingNormal) : 0;
     const side = wish.clone().addScaledVector(this.clingNormal, -wish.dot(this.clingNormal));
-    this.pos.y += climb * 3.0 * dt;
+    this.pos.y = Math.min(this.pos.y + climb * 3.0 * dt, this.match.arena.ceiling); // walls climb to the height limit, no higher
     this.pos.addScaledVector(side, 2.5 * dt);
     if (this.pos.y > this.clingTop - 0.4) {
       // Mantle onto the top.
@@ -2024,7 +2055,7 @@ export class Fighter {
     const b = this.input.b;
     // L+R: energy-consuming recovery, resolved by family.
     const chord = (b.mobility.pressed && b.power.down) || (b.power.pressed && b.mobility.down);
-    if (chord && this.t > 6 && this.health > 0) {
+    if (chord && this.t > 6 && this.health > 0 && !this.recUsed) {
       if (!this.hasEnergy(TUNING.recoveryCost)) { this.noPower(); return; }
       this.spend(TUNING.recoveryCost);
       this.rUsed = true;
@@ -2032,13 +2063,51 @@ export class Fighter {
     }
   }
 
+  /** Past the deck edge or below its level, on an arena with ring-outs. */
+  offDeck(): boolean {
+    const A = this.match.arena;
+    return !A.enclosed && (!A.inside(this.pos.x, this.pos.z) || this.pos.y < -0.3);
+  }
+
+  /**
+   * Ground-family recovery near an edge: a vault back up and over the lip that lands ~1.6 m inside. The reach (how far
+   * past the edge / below it you may be) shrinks with weight, so big fighters must react sooner. Returns false when
+   * out of reach (the normal brake-and-hop recovery runs instead).
+   */
+  private ledgeSave(): boolean {
+    if (this.match.arena.enclosed) return false;
+    const ex = THREE.MathUtils.clamp(this.pos.x, -BOUNDS.hw, BOUNDS.hw), ez = THREE.MathUtils.clamp(this.pos.z, -BOUNDS.hd, BOUNDS.hd);
+    const out = Math.hypot(this.pos.x - ex, this.pos.z - ez);
+    const below = Math.max(0, -this.pos.y);
+    const w = this.def.weight;
+    const reach = THREE.MathUtils.clamp(4.4 - (w - 0.85) * 2.6, 2.2, 4.4);
+    const depth = THREE.MathUtils.clamp(3.6 - (w - 0.85) * 2.4, 1.6, 3.6);
+    if (out < 0.05 || out > reach || below > depth) return false;
+    const inward = new THREE.Vector3(ex - this.pos.x, 0, ez - this.pos.z).normalize();
+    const target = new THREE.Vector3(ex, 0, ez).addScaledVector(inward, 1.6);
+    const g = TUNING.gravity;
+    const apex = Math.max(this.pos.y + 1.5, 2.1); // clear the lip (and a low fence) with room to spare
+    const vy = Math.sqrt(2 * g * (apex - this.pos.y));
+    const T = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * this.pos.y))) / g; // until it is back at deck level
+    const hs = Math.hypot(target.x - this.pos.x, target.z - this.pos.z) / Math.max(0.2, T);
+    this.vel.set(inward.x * hs, vy, inward.z * hs);
+    this.ledgeT = Math.ceil(T * 60) + 4;
+    this.say('LEDGE SAVE');
+    this.match.fx.ring(this.pos.clone(), 1.6, 0xffe0a0, 0.3);
+    this.match.fx.dust(this.pos, 10, 0.6, 2.4);
+    this.setState('air');
+    return true;
+  }
+
   recover() {
+    this.recUsed = true;
     this.stats.recoveries++;
     this.say('RECOVER');
     this.match.fx.flash(this.center, 1.0, 0xffffff, 0.15);
     this.invuln = 12;
     switch (this.def.recovery) {
       case 'ground': {
+        if (this.ledgeSave()) break;
         // A ground fighter can't fly back, but the recovery brakes hard and kicks off the air back toward the
         // middle of the arena with a real hop: enough to save a short launch, not a long one over the void.
         this.vel.x *= 0.25;

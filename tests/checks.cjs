@@ -205,19 +205,39 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: offRoof && landed && a.state !== 'out' && !m.ended, info: `offRoofAtRecovery=${offRoof} landed=${landed} state=${a.state} pos=${a.pos.toArray().map((v) => v.toFixed(1))}` };
   });
 
-  await check('Same trajectory is a RING OUT for BASALT (ground recovery cannot return)', () => {
-    const m = T.setup('basalt', 'tether');
-    const [a, b] = m.fighters;
-    const wall = m.arena.walls.find((w) => w.outward.z === 1 && Math.abs(w.center.x) < 0.1);
-    wall.damage(999, m.fx);
-    T.place(a, 0, 10.5, 0);
-    T.place(b, 0, 7.5, 0);
-    a.energy = 60;
-    a.receiveHit(b, { fwd: 0, up: 0, radius: 0, stamina: 5, health: 5, kbF: 15 * a.def.weight, kbU: 7, stun: 30, launch: true }, new window.THREE.Vector3(0, 0, 1), { unblockable: true });
-    T.idle(16);
-    T.hold(0, ['mobility', 'power'], 2);
-    T.idle(300);
-    return { pass: a.state === 'out' && m.ended?.how === 'ringout' && m.ended.winner === b && a.stats.recoveries === 1, info: `state=${a.state} end=${m.ended?.how} recoveries=${a.stats.recoveries}` };
+  await check('BASALT knocked off hard: a quick recovery vaults back over the ledge, a late one is a ring-out', () => {
+    const run = (wait) => {
+      const m = T.setup('basalt', 'tether');
+      const [a, b] = m.fighters;
+      m.arena.walls.find((w) => w.outward.z === 1 && Math.abs(w.center.x) < 0.1).damage(999, m.fx);
+      T.place(a, 0, 10.5, 0);
+      T.place(b, 0, 7.5, 0);
+      a.energy = 60;
+      a.receiveHit(b, { fwd: 0, up: 0, radius: 0, stamina: 5, health: 5, kbF: 15 * a.def.weight, kbU: 7, stun: 30, launch: true }, new window.THREE.Vector3(0, 0, 1), { unblockable: true });
+      T.idle(wait);
+      const past = +(a.pos.z - 13).toFixed(1);
+      T.hold(0, ['mobility', 'power'], 2);
+      T.idle(300);
+      return { state: a.state, past, ended: m.ended?.how ?? null, recoveries: a.stats.recoveries };
+    };
+    const quick = run(16), late = run(30);
+    const pass = quick.state !== 'out' && !quick.ended && quick.past > 0.5 && late.state === 'out' && late.ended === 'ringout' && late.recoveries === 1;
+    return { pass, info: JSON.stringify({ quick, late }) };
+  });
+
+  await check('Ledge reach shrinks with size: the same spot past the edge saves EMBER but not BASALT', () => {
+    const run = (id) => {
+      const m = T.setup(id, 'tether');
+      const [a] = m.fighters;
+      m.arena.walls.find((w) => w.outward.z === 1 && Math.abs(w.center.x) < 0.1).damage(999, m.fx);
+      // 3 m past the south edge, falling, launch already over (state air): the recovery still works once.
+      a.pos.set(0, -0.5, 16); a.vel.set(0, -2, 2); a.onGround = false; a.setState('air'); a.energy = 60;
+      T.hold(0, ['mobility', 'power'], 2);
+      T.idle(300);
+      return a.state === 'out' ? 'out' : 'saved';
+    };
+    const e = run('ember'), bs = run('basalt');
+    return { pass: e === 'saved' && bs === 'out', info: `ember ${e}, basalt ${bs}` };
   });
 
   await check('Ground recovery saves a short launch that is otherwise a ring-out (EMBER)', () => {
@@ -241,6 +261,33 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       if (plain === 'out' && rec === 'saved') return { pass: true, info: `kbF ${kb}: no recovery = out, recovery = saved` };
     }
     return { pass: false, info: tried.join(' ') };
+  });
+
+  await check('TETHER: LB swing + A cannot climb forever; nobody passes the map height limit', () => {
+    const out = {};
+    let pass = true;
+    for (const arena of ['rooftop', 'overpass', 'lab']) {
+      const m = T.setup('tether', 'basalt', arena);
+      const f = m.fighters[0];
+      let maxY = 0;
+      for (let i = 0; i < 900; i++) {
+        const ph = i % 24;
+        T.hold(0, ph < 14 ? ['mobility'] : ph < 16 ? ['mobility', 'jump'] : [], 1, [0, 1]);
+        maxY = Math.max(maxY, f.pos.y);
+      }
+      out[arena] = { maxY: +maxY.toFixed(1), ceiling: +m.arena.ceiling.toFixed(1) };
+      if (maxY > m.arena.ceiling + 0.01 || (arena === 'rooftop' && maxY > 9)) pass = false;
+    }
+    // Flight held straight up stops at the ceiling too.
+    const m = T.setup('aerin', 'basalt', 'rooftop');
+    const f = m.fighters[0];
+    f.energy = 100;
+    T.hold(0, ['mobility'], 1);
+    let maxY = 0;
+    for (let i = 0; i < 400; i++) { T.hold(0, ['jump'], 1); f.energy = 100; maxY = Math.max(maxY, f.pos.y); }
+    out.aerinFly = { maxY: +maxY.toFixed(1), state: f.state };
+    if (maxY > m.arena.ceiling + 0.01 || maxY < m.arena.ceiling - 1) pass = false;
+    return { pass, info: JSON.stringify(out) };
   });
 
   await check('Aerin flight dash costs energy and cannot be chained', () => {
