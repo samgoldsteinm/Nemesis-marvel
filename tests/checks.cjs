@@ -837,6 +837,155 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: outcomes.filter((o) => !o.includes('timeout')).length >= 3, info: outcomes.join(' ; ') };
   });
 
+  // ---------------------------------------------------------------- Arcade, unlocks, stats (arcade.ts, progress.ts, alts.ts)
+  await check('Arcade ladder: 7 rungs for every fighter, rising difficulty, all 7 arenas, never yourself, boss last', async () => {
+    const A = await import('/src/arcade.ts');
+    const bad = [];
+    const rank = { easy: 0, normal: 1, hard: 2 };
+    for (const tier of ['standard', 'hard']) for (const f of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
+      const l = A.ladderFor(f, tier);
+      const opps = l.slice(0, 6).map((r) => r.opp);
+      if (l.length !== 7) bad.push(`${f}:len`);
+      if (opps.includes(f) || new Set(opps).size !== 6 || opps.includes('basalt')) bad.push(`${f}:opps ${opps}`);
+      if (!l[6].boss || l.slice(0, 6).some((r) => r.boss)) bad.push(`${f}:boss`);
+      if (new Set(l.map((r) => r.arena)).size !== 7) bad.push(`${f}:arenas`);
+      for (let i = 1; i < 7; i++) if (rank[l[i].diff] < rank[l[i - 1].diff] || l[i].resist > l[i - 1].resist) bad.push(`${f}:${tier}:order@${i}`);
+    }
+    const s = A.ladderFor('tether', 'standard');
+    return { pass: !bad.length && s[0].diff === 'easy' && s[6].resist < 1, info: bad.join(' ') || s.map((r) => `${r.opp}/${r.diff}${r.resist < 1 ? '+' : ''}/${r.arena}`).join(' ') };
+  });
+
+  await check('Arcade: win advances the rung, a loss offers Continue on the same rung, the boss win clears + unlocks; stats counted once per bout', async () => {
+    const G = T.G;
+    const P = await import('/src/progress.ts');
+    G.resetProgress();
+    const introsWere = localStorage.getItem('bl.intros') !== '0';
+    if (introsWere) G.act('intros'); // no cinematic for this scripted run
+    G.act('start'); G.act('title');
+    G.act('arcade'); G.act('pick', 'tether'); G.act('confirm');
+    const log = [];
+    if (G.screen !== 'arcade' || !G.arcade.run) return { pass: false, info: 'no ladder: ' + G.screen };
+    const fight = (win) => {
+      G.act('arc-go'); G.act('arc-fight'); G.setManual(true); G.forced[0] = G.emptyRaw(); G.forced[1] = G.emptyRaw();
+      const m = G.match;
+      G.step(95);
+      for (let b = 0; b < 2; b++) { // two lives: two K.O.s end it
+        const [w, l] = win ? m.fighters : [m.fighters[1], m.fighters[0]];
+        l.applyDamage(500, 500); m.declare(w, l, b === 0 && win ? 'ringout' : 'ko');
+        G.step(b === 0 ? 260 : 170);
+      }
+      G.forced[0] = G.forced[1] = null;
+      return { rung: G.arcade.run.rung, last: G.arcade.run.last, screen: G.screen, boss: m.fighters[1].def.name, lives: m.livesMax, diff: G.cpus()[1]?.diff, arena: G.setup.arena };
+    };
+    const r1 = fight(true); log.push(r1);
+    const r2 = fight(false); log.push(r2);
+    G.act('arc-continue');
+    const afterCont = { rung: G.arcade.run.rung, screen: G.screen, cont: G.arcade.run.continues };
+    for (let i = 0; i < 5; i++) log.push(fight(true));
+    const bossInfo = { name: G.match.fighters[1].def.name };
+    const last = fight(true); log.push(last);
+    const st = G.progress.stats;
+    const un = P.unlockedAlts('tether');
+    const out = { afterCont, last, cleared: G.progress.cleared.standard, best: G.progress.best.standard, w: st.f.tether, ringouts: st.ringouts, kos: st.kos, boutsW: st.boutsW, boutsL: st.boutsL, flawless: st.flawless, cont: st.arcade.continues, clears: st.arcade.clears, un, fresh: G.arcade.run.fresh.length };
+    G.act('arc-quit');
+    const titleBack = G.screen === 'title' && !G.arcade.run;
+    if (introsWere) G.act('intros');
+    G.setManual(false);
+    const pass = r1.rung === 1 && r1.last === 'won' && r1.lives === 2 && r1.diff === 'easy' && r2.rung === 1 && r2.last === 'lost' && afterCont.rung === 1 && afterCont.screen === 'vscard'
+      && last.boss === 'BASALT PRIME' && last.screen === 'result' && out.cleared.includes('tether') && out.best === 7 && out.w.w === 7 && out.w.l === 1
+      && out.ringouts === 7 && out.kos === 7 && out.boutsW === 14 && out.boutsL === 2 && out.flawless === 7 && out.cont === 1 && out.clears === 1
+      && un.includes('arcade') && un.includes('gilded') && un.includes('spectre') && !un.includes('elite') && !un.includes('noir') && out.fresh > 0 && titleBack;
+    return { pass, info: JSON.stringify({ r1, r2, out, bossInfo, titleBack }) };
+  });
+
+  await check('Stats: finishers / ring-outs / K.O.s counted for the local player vs CPU; local 2-player matches do not count', () => {
+    const G = T.G;
+    G.resetProgress();
+    const end = (mode, how, winIdx) => {
+      G.start('magna', 'ember', mode); G.setManual(true); G.disableCPU(); G.forced[0] = G.emptyRaw(); G.forced[1] = G.emptyRaw(); G.step(95);
+      const m = G.match; const w = m.fighters[winIdx], l = m.fighters[1 - winIdx];
+      l.applyDamage(500, 500); m.declare(w, l, how); G.step(5);
+      G.forced[0] = G.forced[1] = null;
+    };
+    end('cpu', 'finisher', 0); end('cpu', 'finisher', 0); end('cpu', 'ringout', 1); end('versus', 'finisher', 0);
+    const s = G.progress.stats;
+    const pass = s.finishers === 2 && s.ringouts === 0 && s.f.magna.w === 2 && s.f.magna.l === 1 && s.boutsL === 1 && !s.f.ember;
+    G.setManual(false);
+    return { pass, info: JSON.stringify({ fin: s.finishers, ro: s.ringouts, magna: s.f.magna, ember: s.f.ember, boutsL: s.boutsL }) };
+  });
+
+  await check('Alt colours are visual only: looks change, gameplay fields and the simulation (checksums) do not', async () => {
+    const np = await import('/src/netplay.ts');
+    const G = T.G;
+    const run = (alts) => {
+      G.setup.alts = alts;
+      G.start('ember', 'tether', 'versus', 'normal', 'rooftop'); G.setManual(true);
+      G.match.restart(777);
+      G.forced[0] = null; G.forced[1] = null;
+      G.enableCPUs('hard');
+      const hs = [];
+      for (let t = 0; t < 600; t += 3) { G.step(3); if ((t + 3) % 60 === 0) hs.push(np.checksum(G.match)); }
+      G.disableCPU();
+      const [a, b] = G.match.fighters;
+      return { hs, crack: a.def.look.paint.cracks.color, top: b.def.look.paint.top, speed: a.def.speed, moves: a.def.moves, h: b.def.height };
+    };
+    const base = run(['', '']), alt = run(['arcade', 'noir']), alt2 = run(['molten', 'elite']);
+    G.setup.alts = ['', ''];
+    const same = base.hs.every((h, i) => h === alt.hs[i] && h === alt2.hs[i]);
+    const looks = base.crack !== alt.crack && base.top !== alt.top && alt.crack !== alt2.crack;
+    const fields = base.speed === alt.speed && base.moves === alt.moves && base.h === alt.h;
+    G.setManual(false);
+    return { pass: same && looks && fields, info: `checksums same=${same} looks differ=${looks} gameplay fields same=${fields} crack ${base.crack.toString(16)}/${alt.crack.toString(16)}/${alt2.crack.toString(16)}` };
+  });
+
+  await check('Boss: Basalt Prime is bigger, shrugs off damage and rages below half health', () => {
+    const G = T.G;
+    G.resetProgress();
+    G.act('arcade'); G.act('pick', 'vanta'); G.act('confirm');
+    G.arcade.run.rung = 6; G.arcade.run.started = true;
+    const was = localStorage.getItem('bl.intros') !== '0';
+    if (was) G.act('intros');
+    G.act('arc-go'); G.act('arc-fight');
+    if (was) G.act('intros');
+    G.setManual(true); G.forced[0] = G.emptyRaw(); G.forced[1] = G.emptyRaw();
+    const m = G.match; const boss = m.fighters[1];
+    G.step(95);
+    // Damage dealt inside a sim tick (like a hit) is reduced; edits between ticks are not (tests/tools stay exact).
+    const upd = m.update;
+    const hitInTick = (hp) => { m.update = function (dt) { upd.call(this, dt); boss.applyDamage(0, hp); m.update = upd; }; G.step(1); };
+    const h0 = boss.health;
+    hitInTick(40); // 40 health damage x healthScale, reduced by the boss resist
+    const taken = h0 - boss.health;
+    hitInTick(160); G.step(1);
+    const raging = boss.raging, hp = boss.health;
+    G.step(60 * 12); // longer than a normal Rage
+    const stillRaging = boss.raging;
+    G.forced[0] = G.forced[1] = null; G.setManual(false);
+    G.act('arc-quit');
+    const pass = boss.def.name === 'BASALT PRIME' && boss.def.height > 2.5 && taken > 0 && taken < 40 * G.TUNING.healthScale * 0.6 && raging && stillRaging && hp > 0;
+    return { pass, info: JSON.stringify({ name: boss.def.name, height: boss.def.height, taken: +taken.toFixed(2), raging, stillRaging, hp: +hp.toFixed(1) }) };
+  });
+
+  await check('Unlocks: Arcade/Hard clears unlock that fighter\'s colours, challenges unlock schemes for everyone; select only offers unlocked ones', async () => {
+    const P = await import('/src/progress.ts');
+    const G = T.G;
+    G.resetProgress();
+    const none = P.unlockedAlts('rift').join(',');
+    const pr = G.progress;
+    pr.cleared.hard.push('rift'); pr.stats.finishers = 4;
+    const a = P.unlockedAlts('rift').join(','), other = P.unlockedAlts('aerin').join(',');
+    pr.stats.finishers = 5;
+    const b = P.unlockedAlts('aerin').join(',');
+    G.act('mode', 'cpu'); G.act('pick', 'aerin');
+    const sw = [...document.querySelectorAll('.half.h0 .alt-sw')].map((e) => e.dataset.arg);
+    G.act('alt', '0:elite'); const lockedPick = G.setup.alts[0];
+    G.act('alt', '0:noir'); const okPick = G.setup.alts[0];
+    G.act('title'); G.resetProgress();
+    // (a Hard clear also completes Titan Slayer, so Molten unlocks for everyone)
+    const pass = none === '' && a === ',arcade,elite,molten' && other === ',molten' && b === ',noir,molten' && sw.join() === '0:,0:noir,0:molten' && lockedPick === '' && okPick === 'noir';
+    return { pass, info: JSON.stringify({ none, a, other, b, sw, lockedPick, okPick }) };
+  });
+
   console.log('');
   for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}\n      ${r.info}`);
   console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);

@@ -24,6 +24,7 @@ import { ACTIONS, emptyRaw, RawState } from './input';
 import { simRng } from './rng';
 import { netlog } from './net';
 import { cleanName } from './profile';
+import { validAlt } from './alts';
 import type { NetLink, NetMsg, Role } from './net';
 
 export const TICK_MS = 1000 / 60;
@@ -325,7 +326,8 @@ export function delayFor(rttMs: number) { return Math.max(2, Math.min(6, Math.ce
 const MAX_DELAY = 10;
 
 // ------------------------------------------------------------------ lobby session
-export interface SideState { pick: string; locked: boolean; name?: string }
+/** `alt`: colour scheme id (alts.ts), purely visual — each side builds the other's look from it. */
+export interface SideState { pick: string; locked: boolean; name?: string; alt?: string }
 export interface MatchCfg { seed: number; p1: string; p2: string; arena: string; lives: number; delay: number }
 /**
  * Lobby protocol (all reliable + ordered, see NetLink.send): 'pick' {pick, locked} from either side; 'cfg'
@@ -366,7 +368,7 @@ export class OnlineSession {
   get side(): 0 | 1 { return this.isHost ? 0 : 1; }
   private onMsg(m: NetMsg) {
     switch (m.k) {
-      case 'pick': this.them = { pick: String(m.pick), locked: !!m.locked, name: cleanName(m.name) }; this.onChange(); break;
+      case 'pick': this.them = { pick: String(m.pick), locked: !!m.locked, name: cleanName(m.name), alt: validAlt(m.alt) }; this.onChange(); break;
       case 'cfg': if (!this.isHost) { this.arena = String(m.arena); this.lives = Number(m.lives); this.onChange(); } break;
       case 'start': {
         if (this.isHost) break;
@@ -383,11 +385,11 @@ export class OnlineSession {
       case 'lobby': this.resetLobby(); this.onLobby(); this.onChange(); break;
     }
   }
-  sendPick() { this.link.send({ k: 'pick', pick: this.me.pick, locked: this.me.locked, name: this.me.name || '' }); }
+  sendPick() { this.link.send({ k: 'pick', pick: this.me.pick, locked: this.me.locked, name: this.me.name || '', alt: this.me.alt || '' }); }
   sendCfg() { if (this.isHost) this.link.send({ k: 'cfg', arena: this.arena, lives: this.lives }); }
   /** Our player name changed: tell the opponent. */
   setName(name: string) { this.me = { ...this.me, name }; if (this.link.open) this.sendPick(); this.onChange(); }
-  setPick(id: string, locked: boolean) { this.me = { ...this.me, pick: id, locked }; this.sendPick(); this.onChange(); }
+  setPick(id: string, locked: boolean, alt = this.me.pick === id ? this.me.alt : '') { this.me = { ...this.me, pick: id, locked, alt: validAlt(alt) }; this.sendPick(); this.onChange(); }
   setCfg(arena: string, lives: number) { this.arena = arena; this.lives = lives; this.sendCfg(); this.onChange(); }
   /** Host only: start the match on the chosen arena (after both sides locked in their fighters). */
   go() {

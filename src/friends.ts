@@ -19,7 +19,7 @@ const STALE = 50000;
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export type FriendStatus = 'menu' | 'room' | 'match' | 'off';
-export interface Friend { id: string; name: string; status: FriendStatus; seen: number }
+export interface Friend { id: string; name: string; status: FriendStatus; seen: number; rec?: string }
 export interface Invite { from: string; name: string; code: string }
 
 export function cleanCode(v: string) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); }
@@ -45,6 +45,8 @@ export class Friends {
   private bus: Bus | null = null;
   private status: FriendStatus = 'menu';
   private name = '';
+  /** Our short win/loss record (progress.ts recordLine), shown next to our name on friends' lists. */
+  record = '';
   private hbT = 0;
   private tickT = 0;
   /** Presence or the list changed (refresh the friends screen). */
@@ -82,7 +84,7 @@ export class Friends {
   }
   setName(n: string) { this.name = n; this.announce(); }
   setStatus(s: FriendStatus) { if (s === this.status) return; this.status = s; this.announce(); }
-  private announce(s: FriendStatus = this.status) { if (this.bus) this.bus.pub(this.topic(this.id), JSON.stringify({ f: this.id, n: this.name, s, t: Date.now() })); }
+  private announce(s: FriendStatus = this.status) { if (this.bus) this.bus.pub(this.topic(this.id), JSON.stringify({ f: this.id, n: this.name, s, r: this.record, t: Date.now() })); }
   private query() { for (const f of this.list) this.send(f.id, { q: 1 }); }
 
   private onMsg(topic: string, payload: string) {
@@ -102,6 +104,8 @@ export class Friends {
     // A friend's own topic: their presence.
     const fr = this.list.find((x) => topic === this.topic(x.id) && x.id === from);
     if (!fr || typeof m.s !== 'string') return;
+    const rec = String(m.r ?? '').replace(/[^0-9WL ·online-]/g, '').slice(0, 32);
+    if (rec !== (fr.rec ?? '')) { fr.rec = rec; this.onChange(); }
     this.mark(fr, (['menu', 'room', 'match', 'off'].includes(m.s) ? m.s : 'menu') as FriendStatus, m.n);
   }
   private mark(fr: Friend, s: FriendStatus, n: unknown) {

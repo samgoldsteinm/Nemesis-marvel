@@ -31,6 +31,11 @@ import { loadCityKit, hasCityKit } from './citykit';
 import { PROP_MODELS } from './arena';
 import { Training, renderTrainingMenu } from './training';
 import { Tutorial } from './tutorial';
+// Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
+import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
+import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked } from './progress';
+import { renderRewards, rewardsState, altPicker, RewardsTab } from './rewards';
+import { skinDef, altCss, validAlt } from './alts';
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
@@ -425,14 +430,14 @@ function goLandscape() {
 
 // ============================================================ app state
 type Mode = 'cpu' | 'versus' | 'online' | 'training' | 'tutorial';
-interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human: boolean; arena: LayoutId; lives: number }
-const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1 };
+interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human: boolean; arena: LayoutId; lives: number; alts: [string, string] }
+const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1, alts: ['', ''] };
 try { const l = Number(localStorage.getItem('bl.lives')); if ([1, 2, 3, 5].includes(l)) setup.lives = l; } catch { /* storage optional */ }
 let match: Match | null = null;
 let cpus: (CPU | null)[] = [null, null];
 const trackers = [new EdgeTracker(), new EdgeTracker()];
 let paused = false;
-type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'none';
+type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'arcade' | 'vscard' | 'rewards' | 'none';
 let screen: Screen = 'title' as Screen;
 /** Test/automation override: when set, replaces a player's raw input each tick. */
 const forced: (RawState | null)[] = [null, null];
@@ -491,7 +496,10 @@ function startMatch(withIntro = true, seed?: number) {
   trainer.end(); tutorial.end();
   sceneWarm = true;
   if (match) match.dispose();
-  const d: [CharacterDef, CharacterDef] = [charById(setup.p1), charById(setup.p2)];
+  if (setup.mode === 'online' && online.session) { const os = online.session; setup.alts[online.side] = validAlt(os.me.alt); setup.alts[1 - online.side] = validAlt(os.them.alt); } // colours from the lobby picks
+  if (setup.mode !== 'cpu') arcadeEnd();
+  // Alt colours are visual only (skinDef keeps every gameplay field); Arcade's last rung is the boss.
+  const d: [CharacterDef, CharacterDef] = [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
   if (arena.layout !== setup.arena) arena.setLayout(setup.arena);
   applyPalette(setup.arena);
   vcam.zLimit = setup.arena === 'overpass' ? 5.8 : Infinity;
@@ -504,12 +512,12 @@ function startMatch(withIntro = true, seed?: number) {
   vcam.room = arena.enclosed ? { hw: BOUNDS.hw - 0.3, hd: BOUNDS.hd - 0.3 } : null;
   match = new Match(scene, arena, fx, vcam, d);
   if (seed !== undefined) match.restart(seed);
-  match.setLives(setup.lives);
+  match.setLives(arcade.run ? ARCADE_LIVES : setup.lives);
   cpus = [null, setup.mode === 'cpu' ? new CPU(match.fighters[1], match, setup.diff) : null];
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
   if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); }
-  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : 'DUMMY'] : setup.mode === 'cpu' ? [me, `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
+  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
   hud.show(true);
   keysHint.innerHTML = 'Move <b>WASD</b> · Attack <b>J</b> · Jump <b>K</b> · Grab <b>L</b> · Guard <b>I</b> · Mobility <b>U</b> · Power <b>O</b> · Pause <b>Esc</b>' + (setup.mode === 'versus' ? '<br>P2: Arrows · Attack <b>.</b> · Jump <b>/</b> · Grab <b>,</b> · Guard <b>;</b> · Mobility <b>R-Shift</b> · Power <b>Enter</b> (or numpad 1 2 3 5 4 6)' : '');
   if (connectedPads().length) noteInput('pad');
@@ -580,7 +588,7 @@ function friendRows() {
     const on = f.status !== 'off';
     return `<div class="fr-row ${f.status}">
       <span class="dot ${on ? 'ok' : ''}"></span>
-      <div class="fr-who"><b>${f.name || 'Unnamed fighter'}</b><small>${fmtCode(f.id)} · ${STATUS_TXT[f.status]}</small></div>
+      <div class="fr-who"><b>${f.name || 'Unnamed fighter'}${f.rec ? ` <em class="fr-rec">${f.rec}</em>` : ''}</b><small>${fmtCode(f.id)} · ${STATUS_TXT[f.status]}</small></div>
       ${f.status === 'menu' || f.status === 'room' ? `<button class="btn2 primary fr-inv" data-nav data-act="fr-invite" data-arg="${f.id}">Invite</button>` : ''}
       <button class="pill fr-rm" data-nav data-act="fr-remove" data-arg="${f.id}" aria-label="Remove">✕</button>
     </div>`;
@@ -594,7 +602,7 @@ function renderFriends() {
       <div class="topbar"><button class="pill" data-nav data-act="fr-back">← Back</button><h2>Friends <small>${on} online</small></h2><span></span></div>
       <div class="net-body fr-body">
         <div class="fr-me">
-          <div><span class="opt-label">Your friend code</span><div class="fr-code">${fmtCode(friends.id)}</div><small>Playing as <b>${playerName || 'no name yet'}</b> · <button class="linkbtn" data-nav data-act="profile">${playerName ? 'change' : 'set your name'}</button></small></div>
+          <div><span class="opt-label">Your friend code</span><div class="fr-code">${fmtCode(friends.id)}</div><small>Playing as <b>${playerName || 'no name yet'}</b>${recordLine() ? ` <em class="fr-rec">${recordLine()}</em>` : ''} · <button class="linkbtn" data-nav data-act="profile">${playerName ? 'change' : 'set your name'}</button></small></div>
           <div class="fr-share"><button class="pill" data-nav data-act="fr-copy" data-arg="${link}">Copy invite link</button></div>
         </div>
         <div class="fr-add"><input id="frCode" class="net-code-in" maxlength="9" placeholder="FRIEND CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();window.__game.act('fr-add')}"><button class="btn2 primary" data-nav data-act="fr-add">Add</button></div>
@@ -659,6 +667,7 @@ function syncOnlineSelect() {
   setup.mode = 'online';
   const mine = s.me, theirs = s.them;
   if (online.side === 0) { setup.p1 = mine.pick; setup.p2 = theirs.pick; } else { setup.p1 = theirs.pick; setup.p2 = mine.pick; }
+  setup.alts[online.side] = validAlt(mine.alt); setup.alts[1 - online.side] = validAlt(theirs.alt);
   locked[online.side] = mine.locked; locked[1 - online.side] = theirs.locked;
   selectSide = online.side;
   setup.arena = layoutOr(s.arena); setup.lives = s.lives;
@@ -678,7 +687,8 @@ function onlineAct(a: string, arg?: string): boolean {
   const s = online.session;
   if (!online.active) return false;
   switch (a) {
-    case 'pick': if (!s) return true; if (s.me.locked) { s.setPick(arg!, false); return true; } s.setPick(arg!, s.me.pick === arg); return true;
+    case 'pick': if (!s) return true; if (s.me.locked) { s.setPick(arg!, false); return true; } s.setPick(arg!, s.me.pick === arg, s.me.pick === arg ? s.me.alt : lastAlt(arg!)); return true;
+    case 'alt': { if (!s) return true; const [sd, al] = (arg ?? '').split(':'); if (Number(sd) === online.side && isUnlocked(s.me.pick, al)) { rememberAlt(s.me.pick, al); s.setPick(s.me.pick, s.me.locked, al); } return true; }
     case 'confirm': if (s) s.setPick(s.me.pick, true); return true;
     case 'side': return true;
     case 'fight': if (s && online.isHost && screen === 'map') s.go(); return true;
@@ -942,11 +952,13 @@ function renderStart() {
     </div>`;
 }
 const TITLE_ITEMS: [string, string, string, string][] = [
+  ['arcade', '', 'Arcade', 'Climb a ladder of 7 fights · beat the boss'],
   ['mode', 'cpu', 'Fight the CPU', 'Single player against the computer'],
   ['mode', 'versus', '2 Players', 'Same screen · two pads, or pad + keyboard'],
   ['online', '', 'Play Online', '1v1 with a friend · room code'],
   ['friends', '', 'Friends', "See who's online · invite to fight"],
   ['training', '', 'Training', 'Tutorial · practice room with a dummy'],
+  ['rewards', '', 'Rewards & Stats', 'Challenges, colour unlocks, your record'],
   ['moves', '', 'How to Play', 'Controls, combat basics and move lists'],
 ];
 /** Panel order on the title band (alternating facing directions; the first two sit left of the menu). */
@@ -996,17 +1008,20 @@ const statsOpen: [boolean, boolean] = [false, false];
 function selHalf(side: 0 | 1) {
   const id = side === 0 ? setup.p1 : setup.p2;
   const def = charById(id);
-  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : setup.mode === 'cpu' ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
+  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
   const active = selectSide === side && !(locked[0] && locked[1]);
   const art = comicOf(def);
+  const alt = setup.alts[side], altOn = online.active ? side === online.side : !(arcade.picking && side === 1);
+  const artCss = altCss(def, alt);
   return `
     <div class="half h${side} ${active ? 'active' : ''} ${locked[side] ? 'locked' : ''} ${statsOpen[side] ? 'stats-open' : ''}" style="--c:${def.color};--sky:${skyline(side ? 11 : 3)}" data-act="side" data-arg="${side}">
       <div class="bg"></div>
-      <div class="art">${art ? `<img class="pose" src="${art}" alt="${def.name}">` : `<div class="pose ini">${def.name[0]}</div>`}</div>
+      <div class="art"${artCss ? ` style="filter:${artCss}"` : ''}>${art ? `<img class="pose" src="${art}" alt="${def.name}">` : `<div class="pose ini">${def.name[0]}</div>`}</div>
       <div class="tag"><span class="badge p${side}">${who}</span>${locked[side] ? '<span class="lockd">✓ LOCKED IN</span>' : active ? '<span class="choosing">CHOOSING…</span>' : ''}</div>
       <div class="info">
         <div class="nm">${def.name}</div>
         <div class="ttl">${def.title}</div>
+        ${altPicker(side, id, alt, altOn)}
         <button class="stats-tog" data-act="stats" data-arg="${side}" aria-expanded="${statsOpen[side]}">${statsOpen[side] ? '✕ Hide stats' : 'ⓘ Stats'}</button>
         <div class="stats">${bars(id)}</div>
         ${TRAITS[id] ? `<div class="trait"><b>✦ ${TRAITS[id].name}</b> ${TRAITS[id].desc}</div>` : ''}
@@ -1015,7 +1030,7 @@ function selHalf(side: 0 | 1) {
     </div>`;
 }
 function renderSelect() {
-  const who = setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'cpu' ? 'the CPU' : setup.mode === 'training' ? 'the dummy' : 'Player 2';
+  const who = arcade.picking ? 'Arcade' : setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'cpu' ? 'the CPU' : setup.mode === 'training' ? 'the dummy' : 'Player 2';
   const net = online.active;
   const netNote = net ? `<div class="net-sel"><span class="dot ok"></span>Online · room ${online.code} · ${online.ping || '…'} ms · vs <b>${online.theirName || 'opponent'}</b>${online.isHost ? ' · you pick the arena next' : ' · the host picks the arena next'}${locked[online.side] && !locked[1 - online.side] ? ' · waiting for your opponent to lock in…' : ''}<button class="pill net-ctl" data-nav data-act="moves">? Controls</button></div>` : '';
   return `
@@ -1038,7 +1053,7 @@ function renderSelect() {
         }).join('')}
       </div>
       <div class="options sel-opts">
-        <span class="sel-next">${locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
+        <span class="sel-next">${arcade.picking ? 'Arcade: 6 fights and a boss · next: the ladder' : locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
         ${net && locked[0] && locked[1] ? '<button class="fight" disabled>Arena…</button>' : locked[0] && locked[1]
           ? '<button class="fight" data-nav data-act="fight">ARENA ▶</button>'
           : `<button class="fight confirm" data-nav data-act="confirm">${net && locked[online.side] ? 'Waiting…' : `✓ Lock in<span class="cname"> ${charById(selectSide === 0 ? setup.p1 : setup.p2).name}</span>`}</button>`}
@@ -1104,6 +1119,7 @@ function renderResult() {
   if (!match?.ended) return '';
   const e = match.ended;
   const how = e.how === 'ko' ? 'K.O.' : e.how === 'ringout' ? 'Ring out' : 'Finisher';
+  if (arcade.run && !online.active) return renderArcadeResult(how);
   const wIdx = e.winner.idx;
   const label = setup.mode === 'cpu' ? (wIdx === 0 ? 'You win!' : 'CPU wins') : setup.mode === 'online' ? (wIdx === online.side ? 'You win!' : `${online.theirName || 'Opponent'} wins`) : `Player ${wIdx + 1} wins!`;
   const stat = (f: typeof e.winner) => `
@@ -1117,6 +1133,7 @@ function renderResult() {
         <h1 class="result-big">${label}</h1>
         <p class="sub">${e.winner.def.name} takes the bout.</p>
         <div class="rstats">${stat(match.fighters[0])}${stat(match.fighters[1])}</div>
+        ${lastUnlocks.length ? `<div class="ar-new">${lastUnlocks.map((u) => `<span>🔓 NEW · ${u}</span>`).join('')}</div>` : ''}
         <div class="row-btns">${online.active ? `
           <button class="btn2 primary" data-nav data-act="rematch">${online.session?.rematchMine ? 'Waiting for opponent…' : online.session?.rematchTheirs ? '↻ Rematch (opponent is ready)' : '↻ Rematch'}</button>
           <button class="btn2" data-nav data-act="netlobby">Change fighters</button>
@@ -1137,6 +1154,9 @@ function render(s: Screen): string {
   if (s === 'friends') return renderFriends();
   if (s === 'training') return renderTrainingMenu(tutorial.done, charById(setup.p1).name);
   if (s === 'tutdone') return tutorial.renderDone();
+  if (s === 'rewards') return renderRewards();
+  if (s === 'arcade' && arcade.run) return renderLadder();
+  if (s === 'vscard' && arcade.run) return renderVersusCard();
   if (s === 'profile') return `
     <div class="screen online-screen profile-screen">
       <div class="topbar"><button class="pill" data-nav data-act="profile-back">← Back</button><h2>Player name</h2><span></span></div>
@@ -1234,6 +1254,7 @@ function render(s: Screen): string {
 }
 
 let movesReturn: Screen = 'title';
+let rewardsReturn: Screen = 'title';
 let profileReturn: Screen = 'title';
 function rerender(keepFocus = true) {
   const i = focusIdx;
@@ -1259,19 +1280,60 @@ function act(a: string, arg?: string) {
     case 'online-copy': try { void navigator.clipboard.writeText(online.shareUrl); toast('Link copied'); } catch { toast(online.shareUrl); } break;
     case 'online-leave': break;
     case 'title-raw': act('title'); break;
-    case 'mode': if (match) act('title'); setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; showScreen('select'); break;
-    case 'side': selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
+    case 'mode': if (match) act('title'); arcadeEnd(); setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
+    case 'side': if (arcade.picking) break; selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
+    // ---- Arcade (arcade.ts) / Rewards (rewards.ts)
+    case 'arcade': arcadeEnd(); arcade.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; setup.p2 = ladderFor(setup.p1, arcade.tier)[0].opp; showScreen('select'); break;
+    case 'arc-back': arcade.run = null; arcade.picking = true; locked[0] = false; selectSide = 0; showScreen('select'); break;
+    case 'arc-tier': if (arcade.run && !arcade.run.started) { arcade.tier = arg === 'hard' ? 'hard' : 'standard'; arcade.run.setTier(arcade.tier); } rerender(); break;
+    case 'arc-go': showScreen('vscard'); break;
+    case 'arc-fight': {
+      const r = arcade.run;
+      if (!r) break;
+      arcadeStart();
+      setup.mode = 'cpu'; setup.p1 = r.player; setup.alts = [r.alt, '']; setup.p2 = r.cur.opp; setup.arena = r.cur.arena; setup.diff = r.cur.diff;
+      r.inMatch = true; r.fresh = []; r.last = null;
+      clearLastUnlocks();
+      goLandscape(); startMatch();
+      break;
+    }
+    case 'arc-next': showScreen('vscard'); break;
+    case 'arc-continue': arcadeContinue(); showScreen('vscard'); break;
+    case 'arc-again': { const r = arcade.run; if (!r) break; arcadeBegin(r.player, r.alt); if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); showScreen('arcade'); setFocus(focusables().findIndex((e) => e.dataset.act === 'arc-go')); break; }
+    case 'arc-quit': arcadeEnd(); act('title'); break;
+    case 'rewards': if (screen !== 'rewards') rewardsReturn = screen; showScreen('rewards'); break;
+    case 'rw-tab': rewardsState.tab = arg as RewardsTab; rerender(); break;
+    case 'rw-back': showScreen(rewardsReturn); break;
+    case 'alt': {
+      const [sd, al] = (arg ?? '').split(':');
+      const side = Number(sd) === 1 ? 1 : 0, id = side === 0 ? setup.p1 : setup.p2;
+      if (!isUnlocked(id, al)) break;
+      setup.alts[side] = al;
+      if (side === 0) rememberAlt(id, al);
+      if (side === 0 && arcade.run && !arcade.run.started) arcade.run.alt = al;
+      rerender();
+      break;
+    }
     case 'stats': { const sd = Number(arg) as 0 | 1; statsOpen[sd] = !statsOpen[sd]; rerender(); break; }
     case 'pick': {
       // Tap = preview (stats, trait, portrait). Tapping the previewed fighter again confirms it.
       const cur = selectSide === 0 ? setup.p1 : setup.p2;
       if (cur === arg) { act('confirm'); return; }
       if (selectSide === 0) setup.p1 = arg!; else setup.p2 = arg!;
+      setup.alts[selectSide] = selectSide === 0 ? lastAlt(arg!) : '';
+      if (arcade.picking) setup.p2 = ladderFor(setup.p1, arcade.tier)[0].opp;
       locked[selectSide] = false;
       rerender();
       break;
     }
     case 'confirm': {
+      if (arcade.picking) { // Arcade: only the player's fighter is picked, then the ladder
+        locked[0] = true;
+        arcadeBegin(setup.p1, setup.alts[0]);
+        showScreen('arcade');
+        setFocus(focusables().findIndex((e) => e.dataset.act === 'arc-go'));
+        break;
+      }
       locked[selectSide] = true;
       if (!locked[1]) selectSide = 1;
       else if (!locked[0]) selectSide = 0;
@@ -1296,7 +1358,7 @@ function act(a: string, arg?: string) {
     case 'diff': setup.diff = arg as Difficulty; rerender(); break;
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
-    case 'title': titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'training' || setup.mode === 'tutorial') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
+    case 'title': arcadeEnd(); titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'training' || setup.mode === 'tutorial') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
     case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'tutorial') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
@@ -1408,6 +1470,7 @@ function startPressed() {
   startMusic('menu');
   sfx.lockIn?.();
   showScreen('title');
+  friends.record = recordLine();
   if (!presenceOff) friends.start(playerName);
   if (pendingFriend) { const err = friends.add(pendingFriend); toast(err || 'Friend added'); pendingFriend = ''; }
   if (pendingRoom) { const r = pendingRoom; pendingRoom = ''; online.join(r); }
@@ -1438,6 +1501,9 @@ function menuBack() {
   else if (screen === 'moves') act('back');
   else if (screen === 'profile') act('profile-back');
   else if (screen === 'friends') act('fr-back');
+  else if (screen === 'rewards') act('rw-back');
+  else if (screen === 'arcade') act('arc-back');
+  else if (screen === 'vscard') act('arc-quit');
   else if (screen === 'pause') act('resume');
 }
 /** Arena screen: a pad's shoulder buttons (LB / RB) step through the arenas. */
@@ -1455,7 +1521,7 @@ function menuInput(dtMs: number) {
   if (screen === 'padsetup') { hidePadCursor(); pollPadSetup(); }
   // The pad cursor is only for screens with things laid out in 2D (fighter select, arena select, settings, online);
   // list menus (title, pause, results) use highlighted items stepped with the stick / D-pad.
-  const cursorScreen = screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'online' || screen === 'profile' || screen === 'friends';
+  const cursorScreen = screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade';
   let padUsed = false;
   if (cursorScreen) padUsed = updatePadCursor(menu, screen, dtMs, () => { if (navCooldown <= 0) { navCooldown = 180; sfx.menu(); menuBack(); } });
   else if (screen !== 'padsetup') {
@@ -1529,7 +1595,10 @@ function simTick() {
   match.camBasis.fwd = setup.mode === 'online' ? CANON.fwd : vcam.fwd;
   match.camBasis.right = setup.mode === 'online' ? CANON.right : vcam.right;
   trainer.beforeSim();
+  beforeTick(match);
   match.update(DT);
+  // Stats, challenges and Arcade (progress.ts / arcade.ts): read-only on the match except Arcade's CPU tweaks.
+  if (afterTick(match, { human: setup.mode === 'cpu' && !cpus[0] ? 0 : setup.mode === 'online' ? online.side : null, online: setup.mode === 'online' })) friends.record = recordLine();
   fx.update(DT);
   trainer.afterTick(); // training room: dummy refills, damage readout, lesson checks (no-op otherwise)
   if (!match) return;
@@ -1699,9 +1768,13 @@ const hooks = {
   cpus: () => cpus,
   training: trainer,
   tutorial,
-  start(p1: string, p2: string, mode: Mode = 'cpu', diff: Difficulty = 'normal', arenaId: LayoutId = 'rooftop') { setup.p1 = p1; setup.p2 = p2; setup.mode = mode; setup.diff = diff; setup.arena = layoutOr(arenaId); startMatch(false); vcam.collider = arena.camCollider(); }, // tests: camera collision complete from the first tick (the game builds it over frames)
+  arcade,
+  get progress() { return progress; },
+  resetProgress,
+  ladderFor,
+  start(p1: string, p2: string, mode: Mode = 'cpu', diff: Difficulty = 'normal', arenaId: LayoutId = 'rooftop') { arcadeEnd(); setup.p1 = p1; setup.p2 = p2; setup.mode = mode; setup.diff = diff; setup.arena = layoutOr(arenaId); startMatch(false); vcam.collider = arena.camCollider(); }, // tests: camera collision complete from the first tick (the game builds it over frames)
   setLives(n: number) { setup.lives = n; },
-  startWithIntro(p1: string, p2: string) { setup.p1 = p1; setup.p2 = p2; setup.mode = 'cpu'; startMatch(true); },
+  startWithIntro(p1: string, p2: string) { arcadeEnd(); setup.p1 = p1; setup.p2 = p2; setup.mode = 'cpu'; startMatch(true); },
   rematch,
   act,
   get screen() { return screen; },
