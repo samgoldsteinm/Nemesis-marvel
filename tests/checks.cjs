@@ -369,6 +369,23 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: missing.length === 0 && costs.length === 0, info: missing.concat(costs).join(', ') || `${ROSTER.length} fighters, all described` };
   });
 
+  await check('Combo counter: a full chain counts every hit at a normal button pace (it stopped at 1-2); spaced single jabs do not combo', () => {
+    const out = [];
+    let pass = true;
+    for (const id of ['ember', 'basalt', 'vanta']) for (const gap of [6, 15, 18, 25]) {
+      const m = T.setup(id, id === 'rift' ? 'shunt' : 'rift');
+      const [a, d] = m.fighters;
+      T.place(a, -0.8, 0, Math.PI / 2); T.place(d, 0.8, 0, -Math.PI / 2);
+      for (let t = 0; t < 160; t++) { T.G.forced[0] = T.G.emptyRaw(); if (t % gap < 2 && t < Math.max(gap * 5, 72)) T.G.forced[0].down.attack = true; T.G.step(1); }
+      T.idle(1);
+      const best = m.combo[0].best, chain = a.def.moves.chain.length;
+      out.push(`${id}/${gap}t:${best}`);
+      if (gap <= 18 && best < chain) pass = false;
+      if (gap === 25 && best > 1) pass = false;
+    }
+    return { pass, info: out.join(' ') };
+  });
+
   await check('Aerin flight dash costs energy and cannot be chained', () => {
     const m = T.setup('aerin', 'basalt');
     const [a] = m.fighters;

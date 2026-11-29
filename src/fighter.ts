@@ -1995,7 +1995,7 @@ export class Fighter {
       this.hitFlash = 6;
       this.match.fx.sparksAt(this.center.addScaledVector(dir, -0.4), 10, 0xff7a3a, 5);
       sfx.block();
-      this.match.combo[att.idx].hit(v0b - (this.health + this.stamina), reeling0);
+      this.match.combo[att.idx].hit(v0b - (this.health + this.stamina), reeling0, opts.source === 'melee' && att.move ? att.def.moves.chain.indexOf(att.move) : -1);
       this.match.emitFeel({ kind: 'hit', victim: this, by: att, heavy: false, launch: false });
       if (this.health <= 0) this.match.declare(att, this, 'ko');
       return 'hit';
@@ -2058,7 +2058,7 @@ export class Fighter {
     }
     if (brokeStamina) { this.say('STAMINA BREAK'); sfx.staminaBreak(); vfx?.shatter(this.center, 0xcfeeff, this.def.height * 0.8); }
     if (this.health <= 0) vfx?.shatter(this.center, hitCol, this.def.height);
-    this.match.combo[att.idx].hit(v0 - (this.health + this.stamina), reeling0);
+    this.match.combo[att.idx].hit(v0 - (this.health + this.stamina), reeling0, opts.source === 'melee' && att.move ? att.def.moves.chain.indexOf(att.move) : -1);
     this.match.emitFeel({ kind: 'hit', victim: this, by: att, heavy: !!spec.heavy, launch });
     if (this.health <= 0) this.match.declare(att, this, 'ko');
     return 'hit';

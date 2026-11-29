@@ -869,7 +869,7 @@
   .home-menu { position: absolute; z-index: 2; top: 0; bottom: 0; left: calc((100% - var(--gapW)) / 8 * 2 + var(--slant) * 0.9); width: calc(var(--gapW) - var(--slant)); display: flex; flex-direction: column; justify-content: flex-end; padding: var(--s4) var(--s3) var(--s5) var(--s4); gap: var(--s3); }
   .home-menu .chrome { font-size: clamp(36px, 4.4vw, 80px); align-self: flex-start; margin: 0 0 auto; }
   .hm-list { display: flex; flex-direction: column; gap: clamp(2px, .6vh, 8px); }
-  .hm-item { position: relative; text-align: left; background: none; border: 0; padding: 4px 0 4px 26px; color: #b9cfcc; font: 600 clamp(17px, 2.3vw, 32px)/1.05 var(--cond); letter-spacing: .07em; text-transform: uppercase; transition: color .15s, transform .15s; }
+  .hm-item { position: relative; text-align: left; background: none; border: 0; padding: 4px 0 4px 26px; color: #b9cfcc; font: 600 clamp(15px, min(2.3vw, 3.6vh), 32px)/1.05 var(--cond); letter-spacing: .07em; text-transform: uppercase; transition: color .15s, transform .15s; }
   .hm-item.focus { outline: none !important; color: #ffc93a; transform: translateX(6px); text-shadow: 0 0 18px rgba(255,180,40,0.55); animation: hmglow 1.6s ease-in-out infinite; }
   .hm-item::before { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 12px; background: var(--hot); transform: skewX(-18deg) scaleX(0); transform-origin: left; transition: transform .15s; box-shadow: 0 0 12px var(--hot); }
   .hm-item.focus::before { transform: skewX(-18deg) scaleX(1); }
@@ -888,7 +888,7 @@
     .home-menu { padding: var(--s2) var(--s2) var(--s3) var(--s3); gap: var(--s1); }
     .home-menu .chrome { font-size: min(40px, 10.5vh); }
     .home-menu .chrome::after { height: 3px; }
-    .hm-item { font-size: min(22px, 6vh); padding: 2px 0 2px 20px; } .hm-item::before { width: 9px; }
+    .hm-item { font-size: min(19px, 4.7vh); padding: 1px 0 1px 18px; } .hm-item::before { width: 8px; }
     .hm-item small { display: none; }
     .home-tag, .home-opts .pill.static, .pl-long { display: none; }
     .home-opts .pill { padding: 3px 8px; font-size: 10.5px; } .home-copy { font-size: 9px; }
