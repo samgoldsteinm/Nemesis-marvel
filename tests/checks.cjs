@@ -358,6 +358,17 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: JSON.stringify(out) + ` most similar pair corr ${maxCorr.toFixed(2)}` };
   });
 
+  await check('Move list: every fighter\'s move-list entry has a description; energy moves show their cost', async () => {
+    const D = await import('/src/movedesc.ts');
+    const { ROSTER } = await import('/src/characters.ts');
+    const missing = [], costs = [];
+    for (const c of ROSTER) for (const [k] of c.sheet.moves) {
+      if (!D.MOVE_DESC[c.id]?.[k]) missing.push(`${c.id} ${k}`);
+      if (k === 'RT+X' && !D.moveCost(c, k)) costs.push(`${c.id} RT+X has no cost`);
+    }
+    return { pass: missing.length === 0 && costs.length === 0, info: missing.concat(costs).join(', ') || `${ROSTER.length} fighters, all described` };
+  });
+
   await check('Aerin flight dash costs energy and cannot be chained', () => {
     const m = T.setup('aerin', 'basalt');
     const [a] = m.fighters;

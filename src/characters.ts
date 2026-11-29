@@ -751,7 +751,7 @@ const ember: CharacterDef = {
     grapple: 'Lifts light and medium props. RT+Y: Furnace Slam.',
     finisher: 'Inferno — lifts and spikes the opponent in a pillar of fire',
     weakness: 'Big and readable; his ground recovery brakes a launch but cannot save a long one.',
-    moves: [['X X X', 'Jab-cross, hook, uppercut'], ['X (running)', 'Searing Hook'], ['RT+X', 'Fireball — explodes and burns'], ['RT+X (running)', 'Flame Rush'], ['Hold RT+X', 'Eruption — burns'], ['RT+X (air)', 'Meteor Drop'], ['LB+X', 'Blaze Shoulder'], ['RT+Y', 'Furnace Slam — suplex into a pillar of fire'], ['Passive', 'Heavy hits set the target burning']],
+    moves: [['X X X', 'Jab-cross, hook, uppercut'], ['X (running)', 'Searing Hook'], ['RT+X', 'Fireball — explodes and burns'], ['RT+X (running)', 'Flame Rush'], ['Hold RT+X', 'Eruption — burns'], ['RT+X (air)', 'Meteor Drop'], ['LB+X', 'Blaze Shoulder'], ['RT+Y', 'Furnace Slam — suplex into a pillar of fire'], ['Passive', 'His special moves set the target burning']],
   },
   build: genericBuild(0x2a2420, 0x6a2a10, 0xff6a1a, true),
 };

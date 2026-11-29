@@ -1,0 +1,114 @@
+// Short descriptions for the move list (How to play → Fighters), keyed by fighter id and the move-list input text in
+// characters.ts `sheet.moves`. Energy costs are not written here: the move list reads them from the move data
+// (`moveCost`), so they stay correct after balance changes.
+import type { CharacterDef } from './characters';
+import { TUNING } from './fighter';
+
+const GRAB_PUMMEL = 'While holding someone: up to three knees (small damage each, keeps them held). Y or a short wait throws.';
+
+export const MOVE_DESC: Record<string, Record<string, string>> = {
+  basalt: {
+    'X X X': 'Slow but heavy three-hit chain; the last hit launches.',
+    'X (running)': 'A clothesline on the run that knocks them down.',
+    'RT+X': 'A clap that sends a shockwave cone ahead and launches.',
+    'RT+X (running)': 'Charging tackle that ploughs through fences. Light hits can\'t stop it.',
+    'Hold RT+X': 'His biggest hit: a quake around him that launches everyone nearby and breaks fences. Light hits can\'t stop it.',
+    'RT+X (air)': 'Drops straight down and shakes the ground where he lands.',
+    'LB+X': 'Short shoulder charge that launches.',
+    'RT+Y': 'Lifts them overhead and drives them into the floor.',
+    'Grab, X': GRAB_PUMMEL,
+  },
+  tether: {
+    'X X X': 'Quick kicks; the spinning finisher launches upward.',
+    'X (running)': 'A low slide that trips them up.',
+    'RT+X': 'A web bolt: roots them in place for a moment (once, then they\'re briefly immune).',
+    'RT+X (running)': 'Fires a line, yanks herself in and kicks hard.',
+    'Hold RT+X': 'Three snare bolts in a fan: hard to dodge at mid range.',
+    'LB+X': 'A kick from the end of a swing line; works off walls too.',
+    'Y (range)': 'Shoots a line to pull a far-away opponent or small object to her.',
+    'RT+Y': 'Spins them on the line and flings them where you aim: a ring-out near an edge.',
+    'Grab, X': GRAB_PUMMEL,
+  },
+  aerin: {
+    'X X X': 'Fast strikes; every third hit she lands adds a static shock (longer stun, extra stamina drain).',
+    'X (running)': 'A spinning kick on the run.',
+    'RT+X': 'A quick, cheap lightning bolt: chip damage from range.',
+    'RT+X (running)': 'Flies through them in a burst of lightning; launches.',
+    'Hold RT+X': 'A heavy bolt that hits hard and launches.',
+    'LB': 'Take off and fly. A rises, B sinks, LB again lands. Drains energy while flying.',
+    'LB+X': 'A diving rush while flying; has a short cooldown.',
+    'RT+Y': 'Carries them up into the sky and spikes them down.',
+    'Grab, X': GRAB_PUMMEL,
+  },
+  shunt: {
+    'X X X': 'Blade cuts; the sweeping last slash launches.',
+    'X (running)': 'An elbow that blinks him through a step.',
+    'RT+X': 'A blast all around him that launches anyone close.',
+    'RT+X (running)': 'Blinks behind them and strikes.',
+    'Hold RT+X': 'Drops three proximity mines that blow up when someone walks over them.',
+    'LB + dir / LB': 'Teleport: a hop in the direction you hold, or behind the opponent.',
+    'LB+X': 'Teleports next to them and strikes.',
+    'RT+Y': 'Teleports them away. Near an edge, straight off it.',
+    'Grab, X': GRAB_PUMMEL,
+  },
+  vanta: {
+    'X X X X': 'The fastest chain: four quick hits; the heel-kick finisher launches and makes them bleed (stamina drains).',
+    'X (running)': 'A slash on the run.',
+    'RT+X': 'A flurry of claw swipes; makes them bleed.',
+    'RT+X (running)': 'Dashes through them as a shadow; launches and makes them bleed.',
+    'Hold RT+X': 'Phases through them three times, cutting each time; makes them bleed.',
+    'LB+X': 'A leaping pounce that launches; has a short cooldown.',
+    'RT+Y': 'Pins them, rakes them and kicks them away; long bleed.',
+    'Grab, X': GRAB_PUMMEL,
+  },
+  magna: {
+    'X X X': 'Solid magnetic strikes; the uppercut launches.',
+    'X (running)': 'A heavy elbow on the run.',
+    'RT+X': 'Fires metal shards: chip damage from range.',
+    'RT+X (running)': 'Charges in, wrapped in a magnetic field; launches.',
+    'Hold RT+X': 'Drags them in with a magnetic pull, then blasts them away.',
+    'Y (range)': 'Pulls a far-away opponent, or any object up to a car, straight to her.',
+    'LB': 'Take off and fly. Drains energy while flying.',
+    'RT+Y': 'Crushes them in a magnetic field and hurls them.',
+    'Grab, X': GRAB_PUMMEL,
+  },
+  ember: {
+    'X X X': 'Strong boxing chain; the uppercut launches.',
+    'X (running)': 'A burning hook on the run.',
+    'RT+X': 'A fireball that explodes on contact and sets them burning.',
+    'RT+X (running)': 'Rushes in wreathed in flame; launches and burns.',
+    'Hold RT+X': 'The ground erupts around him: launches and burns everyone nearby.',
+    'RT+X (air)': 'Crashes down like a meteor: shakes the ground where he lands and burns.',
+    'LB+X': 'A flaming shoulder charge.',
+    'RT+Y': 'Suplexes them into a pillar of fire; long burn.',
+    'Passive': 'Burning drains stamina and a little health over time. Below half health Ember hits 25 % harder.',
+  },
+  rift: {
+    'X X X': 'Kicks; the axe kick launches.',
+    'X (running)': 'An elbow through a small portal.',
+    'RT+X': 'Swaps places with the opponent. Use it to put them where you were standing, near an edge.',
+    'RT+X (running)': 'Punches through a portal behind them, from range, and pulls them toward her.',
+    'Hold RT+X': 'Three portals open around them and fire.',
+    'LB + dir / LB': 'Portal hop in the direction you hold, or step behind the opponent.',
+    'LB+X': 'Steps through a portal and kicks.',
+    'RT+Y': 'Drops them through a portal from high above.',
+    'Grab, X': GRAB_PUMMEL,
+  },
+};
+
+/** Energy cost shown next to a move-list entry (from the move data), or '' when it's free. */
+export function moveCost(def: CharacterDef, input: string): string {
+  const m = def.moves;
+  const e = (n?: number) => (n ? `${n} energy` : '');
+  switch (input) {
+    case 'RT+X': return e(m.power.energy);
+    case 'RT+X (running)': return e(m.dashPower.energy);
+    case 'Hold RT+X': return e(m.chargePower.energy);
+    case 'RT+X (air)': return e(m.powerAir.energy);
+    case 'LB+X': return e(m.mobilityAtk.energy);
+    case 'RT+Y': return e(TUNING.superThrowCost);
+    case 'LB + dir / LB': return e(TUNING.teleportCost);
+    case 'LB': return `${def.flightDrain ?? TUNING.flightDrain} energy/s`;
+    default: return '';
+  }
+}
