@@ -377,6 +377,8 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 - Pad activity is only noted by the frame loop after the ticks ran, so the first pad press was labelled with the previous device: `recordInput` checks `padActivity()` itself.
 - The tutorial prompt / training band sit below the HUD bars, where the camera used to frame the fighters: the overlay sets `vcam.safeTop` from its own bottom edge every frame (0.66 = normal), so fighters are framed below it. Reset it to 0.66 when leaving.
 - In the room a finisher/ring-out would reach `resultReady` and show results; `afterTick` restarts the bout 100 ticks after the end instead. Training tests must leave `forced[1]` null, or the dummy never acts.
+- The Enter that leaves Press Start was still latched (`tapped`) on the next frame, so the title menu clicked its focused item at once: the first-launch offer was accepted without ever being seen (the e2e test caught it). `startPressed` now sets `navCooldown`, and offer answers within 0.5 s of it appearing are ignored (pads go through `padListNav`, which has no cooldown).
+- Real-time bots that poll `forced` from a timer see whole frames, not ticks (a slow software-GL frame runs up to 6 ticks), so taps became holds and chains failed. `tests/tutorial-e2e.cjs` puts a getter on `forced[0]` that computes each tick's input from the live state.
 
 ## 6. Open items / ideas
 - Commit the faces work once its job finishes; re-run the full test suite.

@@ -81,6 +81,7 @@ const BOOT = 900000;
   const offered = await until(() => !!document.querySelector('.tut-offer [data-act="tut-offer-yes"]'), 20000);
   const focusOk = await page.evaluate(() => document.querySelector('.focus')?.dataset.act === 'tut-offer-yes');
   report('First launch shows "New here? Try the tutorial" (focused for keys/pad)', offered && focusOk, `offer ${offered} · focused ${focusOk} · stored ${await page.evaluate(() => localStorage.getItem('bl.tutOffered'))}`);
+  await page.waitForTimeout(700); // answers within 0.5 s of the offer appearing are ignored (that's the Press Start press)
   await page.keyboard.press('Enter'); // choose "Try the tutorial" with the keyboard
   const inTut = await until(() => window.__game.tutorial.active && window.__game.screen === 'none', 60000);
   report('Accepting the offer starts the tutorial', inTut, `screen ${await screen()} · lesson ${await page.evaluate(() => window.__game.tutorial.state.id)}`);

@@ -313,7 +313,7 @@ export class Tutorial {
   // ---------------------------------------------------------- first launch offer and the completion screen
   /** On the first visit to the title menu (never finished, never offered): a one-time "try the tutorial" card. */
   offerHtml(): string {
-    if (!this.offerOpen && !flag(OFFER_KEY) && !flag(DONE_KEY)) { this.offerOpen = true; setFlag(OFFER_KEY); }
+    if (!this.offerOpen && !flag(OFFER_KEY) && !flag(DONE_KEY)) { this.offerOpen = true; this.offerAt = performance.now(); setFlag(OFFER_KEY); }
     if (!this.offerOpen) return '';
     return `<div class="tut-offer"><div class="card">
       <h2>New here?</h2><p>Try the tutorial: short lessons that teach every move, one at a time.</p>
@@ -321,6 +321,9 @@ export class Tutorial {
       <button class="btn2 wide" data-nav data-act="tut-offer-no">Not now</button>
     </div></div>`;
   }
+  /** The key/button press that left Press Start must not also answer the offer: ignore answers for 0.5 s. */
+  get offerReady() { return performance.now() - this.offerAt > 500; }
+  private offerAt = 0;
   closeOffer() { this.offerOpen = false; }
   get offerShowing() { return this.offerOpen; }
 

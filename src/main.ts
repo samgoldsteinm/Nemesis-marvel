@@ -1247,8 +1247,8 @@ function act(a: string, arg?: string) {
   switch (a) {
     case 'training': showScreen('training'); break;
     case 'tr-room': setup.mode = 'training'; act('select'); break;
-    case 'tut-offer-yes': tutorial.closeOffer(); act('tut-start'); break;
-    case 'tut-offer-no': tutorial.closeOffer(); rerender(); break;
+    case 'tut-offer-yes': if (tutorial.offerReady) { tutorial.closeOffer(); act('tut-start'); } break;
+    case 'tut-offer-no': if (tutorial.offerReady) { tutorial.closeOffer(); rerender(); } break;
     case 'tut-start': tutorial.closeOffer(); setup.mode = 'tutorial'; setup.p2 = 'basalt'; setup.arena = 'foundry'; setup.lives = 1; goLandscape(); startMatch(false); break;
     case 'tut-skip': tutorial.skip(); act('resume'); break;
     case 'tut-retry': tutorial.restartLesson(); act('resume'); break;
@@ -1403,6 +1403,7 @@ function refreshLayoutLabels() {
 /** Leaves the Press Start screen: unlocks audio, starts the menu music, opens the title menu. */
 function startPressed() {
   if (screen !== 'start') return;
+  navCooldown = 300; // the press that left Press Start must not also pick the first title item
   initAudio();
   startMusic('menu');
   sfx.lockIn?.();
