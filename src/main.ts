@@ -33,6 +33,7 @@ import { PROP_MODELS } from './arena';
 import { Training, renderTrainingMenu } from './training';
 import { Tutorial } from './tutorial';
 import { Trials, renderTrialsScreen } from './trials';
+import { waveFor, survival, survivalBegin, survivalEnd, survivalOppDef, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalCpuLabel } from './survival';
 // Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
 import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
 import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked } from './progress';
@@ -451,7 +452,7 @@ interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human:
 const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1, alts: ['', ''], mods: {} };
 try { const m = JSON.parse(localStorage.getItem('bl.mods') || '{}'); for (const [k] of MOD_LIST) if (m[k]) setup.mods[k] = true; } catch { /* storage optional */ }
 /** Party modifiers apply to local versus / CPU matches only (not arcade, online, training or the tutorial). */
-const modsAllowed = () => (setup.mode === 'cpu' || setup.mode === 'versus') && !arcade.run && !arcade.picking;
+const modsAllowed = () => (setup.mode === 'cpu' || setup.mode === 'versus') && !arcade.run && !arcade.picking && !survival.run && !survival.picking;
 try { const l = Number(localStorage.getItem('bl.lives')); if ([1, 2, 3, 5].includes(l)) setup.lives = l; } catch { /* storage optional */ }
 let match: Match | null = null;
 let cpus: (CPU | null)[] = [null, null];
@@ -540,9 +541,9 @@ function startMatch(withIntro = true, seed?: number) {
   sceneWarm = true;
   if (match) match.dispose();
   if (setup.mode === 'online' && online.session) { const os = online.session; setup.alts[online.side] = validAlt(os.me.alt); setup.alts[1 - online.side] = validAlt(os.them.alt); } // colours from the lobby picks
-  if (setup.mode !== 'cpu') arcadeEnd();
+  if (setup.mode !== 'cpu') { arcadeEnd(); survivalEnd(); }
   // Alt colours are visual only (skinDef keeps every gameplay field); Arcade's last rung is the boss.
-  const d: [CharacterDef, CharacterDef] = [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
+  const d: [CharacterDef, CharacterDef] = [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? survivalOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
   if (arena.layout !== setup.arena) arena.setLayout(setup.arena);
   arenaView(setup.arena);
   // Camera collision against this arena's buildings and solids (built once per layout, cached by the arena;
@@ -555,14 +556,14 @@ function startMatch(withIntro = true, seed?: number) {
   prewarmZone();
   feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
-  match.setLives(arcade.run ? ARCADE_LIVES : setup.lives);
+  match.setLives(arcade.run ? ARCADE_LIVES : survival.run ? 1 : setup.lives);
   match.mods = modsAllowed() ? { ...setup.mods } : {};
   showModTag();
   cpus = [null, setup.mode === 'cpu' ? new CPU(match.fighters[1], match, setup.diff) : null];
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
   if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); if (setup.mode === 'trials') trials.begin(match, trialIdx); }
-  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : setup.mode === 'trials' ? 'TRIALS' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
+  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : setup.mode === 'trials' ? 'TRIALS' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : survival.run ? survivalCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
   hud.show(true);
   keysHint.innerHTML = keysLine(0) + (setup.mode === 'versus' ? '<br>P2: ' + keysLine(1) : '');
   if (connectedPads().length) noteInput('pad');
@@ -1021,6 +1022,7 @@ function renderStart() {
 }
 const TITLE_ITEMS: [string, string, string, string][] = [
   ['arcade', '', 'Arcade', 'Climb a ladder of 7 fights · beat the boss'],
+  ['survival', '', 'Survival', 'Endless waves · how far can you go?'],
   ['mode', 'cpu', 'Fight the CPU', 'Single player against the computer'],
   ['mode', 'versus', '2 Players', 'Same screen · two pads, or pad + keyboard'],
   ['online', '', 'Play Online', '1v1 with a friend · room code'],
@@ -1071,10 +1073,10 @@ const statsOpen: [boolean, boolean] = [false, false];
 function selHalf(side: 0 | 1) {
   const id = side === 0 ? setup.p1 : setup.p2;
   const def = charById(id);
-  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
+  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : survival.picking ? 'WAVE 1' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
   const active = selectSide === side && !(locked[0] && locked[1]);
   const art = comicOf(def);
-  const alt = setup.alts[side], altOn = online.active ? side === online.side : !(arcade.picking && side === 1);
+  const alt = setup.alts[side], altOn = online.active ? side === online.side : !((arcade.picking || survival.picking) && side === 1);
   const artCss = altCss(def, alt);
   return `
     <div class="half h${side} ${active ? 'active' : ''} ${locked[side] ? 'locked' : ''} ${statsOpen[side] ? 'stats-open' : ''}" style="--c:${def.color};--sky:${skyline(side ? 11 : 3)}" data-act="side" data-arg="${side}">
@@ -1093,7 +1095,7 @@ function selHalf(side: 0 | 1) {
     </div>`;
 }
 function renderSelect() {
-  const who = arcade.picking ? 'Arcade' : setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'cpu' ? 'the CPU' : setup.mode === 'training' ? 'the dummy' : 'Player 2';
+  const who = survival.picking ? 'Survival' : arcade.picking ? 'Arcade' : setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'cpu' ? 'the CPU' : setup.mode === 'training' ? 'the dummy' : 'Player 2';
   const net = online.active;
   const netNote = net ? `<div class="net-sel"><span class="dot ok"></span>Online · room ${online.code} · ${online.ping || '…'} ms · vs <b>${online.theirName || 'opponent'}</b>${online.isHost ? ' · you pick the arena next' : ' · the host picks the arena next'}${locked[online.side] && !locked[1 - online.side] ? ' · waiting for your opponent to lock in…' : ''}<button class="pill net-ctl" data-nav data-act="moves">? Controls</button></div>` : '';
   return `
@@ -1116,7 +1118,7 @@ function renderSelect() {
         }).join('')}
       </div>
       <div class="options sel-opts">
-        <span class="sel-next">${arcade.picking ? 'Arcade: 6 fights and a boss · next: the ladder' : locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
+        <span class="sel-next">${survival.picking ? 'Survival: waves of CPU fighters until you fall · a boss every 5th' : arcade.picking ? 'Arcade: 6 fights and a boss · next: the ladder' : locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
         ${net && locked[0] && locked[1] ? '<button class="fight" disabled>Arena…</button>' : locked[0] && locked[1]
           ? '<button class="fight" data-nav data-act="fight">ARENA ▶</button>'
           : `<button class="fight confirm" data-nav data-act="confirm">${net && locked[online.side] ? 'Waiting…' : `✓ Lock in<span class="cname"> ${charById(selectSide === 0 ? setup.p1 : setup.p2).name}</span>`}</button>`}
@@ -1184,6 +1186,7 @@ function renderResult() {
   const e = match.ended;
   const how = e.how === 'ko' ? 'K.O.' : e.how === 'ringout' ? 'Ring out' : 'Finisher';
   if (arcade.run && !online.active) return renderArcadeResult(how);
+  if (survival.run && !online.active) return renderSurvivalResult(how);
   const wIdx = e.winner.idx;
   const label = setup.mode === 'cpu' ? (wIdx === 0 ? 'You win!' : 'CPU wins') : setup.mode === 'online' ? (wIdx === online.side ? 'You win!' : `${online.theirName || 'Opponent'} wins`) : `Player ${wIdx + 1} wins!`;
   // Every life of the match: finished ones from match.lifeStats, the last one from the fighters' current stats.
@@ -1359,10 +1362,24 @@ function act(a: string, arg?: string) {
     case 'online-copy': try { void navigator.clipboard.writeText(online.shareUrl); toast('Link copied'); } catch { toast(online.shareUrl); } break;
     case 'online-leave': break;
     case 'title-raw': act('title'); break;
-    case 'mode': if (match) act('title'); arcadeEnd(); setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
-    case 'side': if (arcade.picking) break; selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
+    case 'mode': if (match) act('title'); arcadeEnd(); survivalEnd(); setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
+    case 'side': if (arcade.picking || survival.picking) break; selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
     // ---- Arcade (arcade.ts) / Rewards (rewards.ts)
-    case 'arcade': arcadeEnd(); arcade.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; setup.p2 = ladderFor(setup.p1, arcade.tier)[0].opp; showScreen('select'); break;
+    // ---- Survival (survival.ts): pick a fighter, then waves until you fall
+    case 'survival': arcadeEnd(); survivalEnd(); survival.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; setup.p2 = waveFor(1, setup.p1).opp; showScreen('select'); break;
+    case 'surv-fight': {
+      const r = survival.run;
+      if (!r) break;
+      setup.mode = 'cpu'; setup.p1 = r.player; setup.alts = [r.alt, '']; setup.p2 = r.cur.opp; setup.arena = r.cur.arena; setup.diff = r.cur.diff;
+      clearLastUnlocks();
+      goLandscape(); startMatch();
+      if (match) survivalStart(match);
+      break;
+    }
+    case 'surv-next': act('surv-fight'); break;
+    case 'surv-again': { const r = survival.run; if (!r) break; survivalBegin(r.player, r.alt); act('surv-fight'); break; }
+    case 'surv-quit': survivalEnd(); act('title'); break;
+    case 'arcade': survivalEnd(); arcadeEnd(); arcade.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; setup.p2 = ladderFor(setup.p1, arcade.tier)[0].opp; showScreen('select'); break;
     case 'arc-back': arcade.run = null; arcade.picking = true; locked[0] = false; selectSide = 0; showScreen('select'); break;
     case 'arc-tier': if (arcade.run && !arcade.run.started) { arcade.tier = arg === 'hard' ? 'hard' : 'standard'; arcade.run.setTier(arcade.tier); } rerender(); break;
     case 'arc-go': showScreen('vscard'); break;
@@ -1401,11 +1418,13 @@ function act(a: string, arg?: string) {
       if (selectSide === 0) setup.p1 = arg!; else setup.p2 = arg!;
       setup.alts[selectSide] = selectSide === 0 ? lastAlt(arg!) : '';
       if (arcade.picking) setup.p2 = ladderFor(setup.p1, arcade.tier)[0].opp;
+      if (survival.picking) setup.p2 = waveFor(1, setup.p1).opp;
       locked[selectSide] = false;
       rerender();
       break;
     }
     case 'confirm': {
+      if (survival.picking) { locked[0] = true; survivalBegin(setup.p1, setup.alts[0]); act('surv-fight'); break; }
       if (arcade.picking) { // Arcade: only the player's fighter is picked, then the ladder
         locked[0] = true;
         arcadeBegin(setup.p1, setup.alts[0]);
@@ -1438,7 +1457,7 @@ function act(a: string, arg?: string) {
     case 'mod': { const k = arg as keyof Mods; if (setup.mods[k]) delete setup.mods[k]; else setup.mods[k] = true; try { localStorage.setItem('bl.mods', JSON.stringify(setup.mods)); } catch { /* */ } rerender(); break; }
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
-    case 'title': arcadeEnd(); titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
+    case 'title': arcadeEnd(); survivalEnd(); titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
     case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
@@ -1704,9 +1723,12 @@ function simTick() {
   match.camBasis.right = setup.mode === 'online' ? CANON.right : vcam.right;
   trainer.beforeSim();
   beforeTick(match);
+  survivalBeforeTick(match);
   match.update(DT);
   // Stats, challenges and Arcade (progress.ts / arcade.ts): read-only on the match except Arcade's CPU tweaks.
-  if (afterTick(match, { human: setup.mode === 'cpu' && !cpus[0] ? 0 : setup.mode === 'online' ? online.side : null, online: setup.mode === 'online' })) friends.record = recordLine();
+  const endRes = afterTick(match, { human: setup.mode === 'cpu' && !cpus[0] ? 0 : setup.mode === 'online' ? online.side : null, online: setup.mode === 'online' });
+  if (endRes) friends.record = recordLine();
+  survivalAfterTick(match, endRes);
   fx.update(DT);
   trainer.afterTick(); // training room: dummy refills, damage readout, lesson checks (no-op otherwise)
   if (!match) return;

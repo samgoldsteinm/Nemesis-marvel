@@ -1474,6 +1474,35 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: out.join(' ; ') };
   });
 
+  await check('Survival: pick a fighter, waves of rotating CPU fighters, health carries over (+20), a boss every 5th wave, the run ends on a loss and the best wave is saved', async () => {
+    const SV = await import('/src/survival.ts');
+    const G = T.G;
+    localStorage.removeItem('bl.survival');
+    G.act('survival'); G.act('pick', 'ember'); G.act('confirm');
+    const r = SV.survival.run;
+    const m1 = G.match, [p1, d1] = m1.fighters;
+    const w1 = { wave: r.wave, opp: d1.def.id, want: SV.waveFor(1, 'ember').opp, health: p1.health };
+    G.setManual(true); m1.introT = 0;
+    p1.health = 50; m1.declare(p1, d1, 'ko'); G.step(2);
+    const after1 = { last: r.last, wave: r.wave, carry: r.carry, best: SV.survivalBest('ember'), screen: G.screen };
+    G.setManual(false);
+    G.act('surv-next');
+    const m2 = G.match, [p2, d2] = m2.fighters;
+    const w2 = { health: p2.health, opp: d2.def.id, want: SV.waveFor(2, 'ember').opp, label: SV.survivalCpuLabel() };
+    r.wave = 5; G.act('surv-fight');
+    const boss = { name: G.match.fighters[1].def.name, resist: SV.waveFor(5, 'ember').resist, label: SV.survivalCpuLabel() };
+    G.setManual(true); G.match.introT = 0;
+    const [p5, d5] = G.match.fighters; G.match.declare(d5, p5, 'ko'); G.step(2);
+    const end = { over: r.over, last: r.last };
+    G.setManual(false);
+    const html = document.querySelector('#screens, body').innerText || '';
+    G.act('surv-quit');
+    localStorage.removeItem('bl.survival');
+    const pass = w1.wave === 1 && w1.opp === w1.want && w1.health === 100 && after1.last === 'won' && after1.wave === 2 && after1.carry === 70 && after1.best === 1
+      && w2.health === 70 && w2.opp === w2.want && /WAVE 2/.test(w2.label) && boss.name === 'BASALT PRIME' && boss.resist < 1 && /BOSS/.test(boss.label) && end.over && end.last === 'lost';
+    return { pass, info: `wave1 ${JSON.stringify(w1)} → ${JSON.stringify(after1)} · wave2 ${JSON.stringify(w2)} · wave5 ${JSON.stringify(boss)} · loss ${JSON.stringify(end)}` };
+  });
+
   await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {
     const np = await import('/src/netplay.ts');
     const G = T.G;

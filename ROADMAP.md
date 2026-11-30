@@ -27,7 +27,7 @@ online pieces settled.
 - **Tests:** each trial's goal fires on a scripted run (forced inputs), and progress saves and restores.
 - **Size:** medium (about 1–2 sessions). **Risk:** low; it's training-mode only.
 
-## 6. Survival mode
+## 6. Survival mode — DONE (see HANDOVER)
 
 **Goal:** endless waves of CPU opponents, with a high score.
 
