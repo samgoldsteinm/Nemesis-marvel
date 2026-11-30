@@ -1623,7 +1623,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const s = C.memoryStore();
     const [a1, b1] = C.elo(1000, 1000, 1);
     const eloOk = a1 === 1016 && b1 === 984 && C.elo(1400, 1000, 1)[0] < 1404;
-    const base = { match: 'ABCDE-123', id: 'AAAAAAAA', opp: 'BBBBBBBB', winner: 'AAAAAAAA', sum: '1f2e', token: 'a'.repeat(32) };
+    const base = { match: 'ABCDE-123', id: 'AAAAAAAA', opp: 'BBBBBBBB', winner: 'AAAAAAAA', sum: '1f2e', token: 'a'.repeat(32), name: 'Ana <b>' };
     const p1 = await C.report(s, base);
     const forged = await C.report(s, { ...base, id: 'AAAAAAAA', token: 'b'.repeat(32) });
     const p2 = await C.report(s, { ...base, id: 'BBBBBBBB', opp: 'AAAAAAAA', token: 'c'.repeat(32) });
@@ -1637,7 +1637,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const p = C.rollSeason({ rating: 1400, games: 30, wins: 20, season: 1, peak: 1450, last: null }, 2);
     const seasonOk = p.rating === 1200 && p.games === 0 && p.last.tier === 'Platinum' && C.tierOf(1099) === 'Silver' && C.tierOf(1100) === 'Gold' && C.band(0) === 100 && C.band(60) === 800;
     const top = await C.top(s);
-    const lbOk = top.top[0].id === 'AAAAAAAA';
+    const lbOk = top.top[0].id === 'AAAAAAAA' && top.top[0].name === 'Ana b' && top.top[0].games === 1;
     const dev = await (await fetch('/api/ranked?id=CCCCCCCC')).json();
     const devOk = dev.rating === 1000 && dev.placement === 5;
     const pass = eloOk && done && voidOk && seasonOk && lbOk && devOk;
@@ -1678,6 +1678,36 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const codeOk = P.isPartyCode(P.newPartyCode()) && !P.isPartyCode('ABCDE');
     const pass = ffaOk && ffa2Ok && tagOk && coopOk && codeOk;
     return { pass, info: `ffa+CPU ${ffaOk} (${ffa.fighters} / ${ffa.owners}) · ffa no CPU ${ffa2Ok} · tag 2 players ${tagOk} (${tag.owners}) · tag co-op vs CPUs ${coopOk} · codes ${codeOk}` };
+  });
+
+  await check('Replays: the last fight plays back exactly (same winner, same tick, same final state), including a 2v2 Tag bout; Exit returns to the results', async () => {
+    const np = await import('/src/netplay.ts');
+    const G = T.G;
+    const fight = (setupFn) => {
+      setupFn(); const m = G.match; G.setManual(true); m.introT = 0; G.allCpus('hard');
+      for (let i = 0; i < 4; i++) G.forced[i] = null;
+      let endSum = 0, endTick = -1;
+      for (let t = 0; t < 30000 && !(m.ended && m.resultReady); t++) { G.step(1); if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
+      return { winner: m.ended?.winner.def.id ?? '-', endTick, endSum };
+    };
+    const watch = () => {
+      G.act('replay'); const m = G.match; const p = G.replaying();
+      if (!p) return null;
+      let endSum = 0, endTick = -1;
+      for (let t = 0; t < 30000 && G.replaying() && !p.done; t++) { G.step(1); if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
+      return { winner: m.ended?.winner.def.id ?? '-', endTick, endSum };
+    };
+    const a = fight(() => G.start('vanta', 'ember', 'versus', 'hard', 'market'));
+    const ra = watch();
+    G.act('replay-exit');
+    const back = G.screen === 'result' && !G.replaying();
+    const b = fight(() => { G.act('tag'); G.act('pick', 'tether'); G.act('confirm'); G.act('pick', 'shunt'); G.act('confirm'); G.act('tagvs', 'cpu'); G.act('arena', 'archive'); G.act('fight'); });
+    const rb = watch();
+    G.act('replay-exit');
+    G.setManual(false); G.act('title');
+    const same = (x, y) => !!y && x.winner === y.winner && x.endTick === y.endTick && x.endSum === y.endSum && x.endTick > 0;
+    const pass = same(a, ra) && same(b, rb) && back;
+    return { pass, info: `1v1 ${JSON.stringify(a)} → replay ${JSON.stringify(ra)} · tag ${JSON.stringify(b)} → replay ${JSON.stringify(rb)} · exit to results ${back}` };
   });
 
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {

@@ -34,8 +34,11 @@ import { Training, renderTrainingMenu } from './training';
 import { Tutorial } from './tutorial';
 import { Trials, renderTrialsScreen } from './trials';
 import { FfaHud, ffaLineup, renderFfaResult } from './ffa';
+import { Recorder, Player, type Replay } from './replay';
+import { simRng } from './rng';
+import { bossDef } from './arcade';
 import { Party, isPartyCode, type PartyCfg, type PartyMode } from './party';
-import { ranked, fetchMe, reportResult, rankBadge, rankResultLine, RANK_LIVES, TIERS } from './ranked';
+import { ranked, fetchMe, reportResult, rankBadge, rankResultLine, RANK_LIVES, TIERS, board, fetchBoard, tierOf } from './ranked';
 import { checksum } from './netplay';
 import { StoryTalk, fightLines, endingOf } from './story';
 import { speakLine, stopSpoken } from './intro';
@@ -67,9 +70,12 @@ const CAM_ANCHORS: Record<string, CamAnchor> = {
   foundry: { yaw: 0, pitch: 40, minDist: 7 },
   lab: { yaw: 0, pitch: 40, minDist: 6 },
 };
-const renderer = new THREE.WebGLRenderer({ antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
+/** A phone or tablet (touch + coarse pointer): don't ask for the high-performance GPU mode, and cap the render
+ *  resolution a little lower (1.75× instead of 2×): runs cooler, the difference isn't visible on a phone screen. */
+const phoneGpu = (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
+const renderer = new THREE.WebGLRenderer({ antialias: window.devicePixelRatio < 2, powerPreference: phoneGpu ? 'default' : 'high-performance' });
 renderer.localClippingEnabled = true; // wall cut-away for the anchored camera (Arena.setCutaway)
-let pixelRatio = Math.min(window.devicePixelRatio, 2);
+let pixelRatio = Math.min(window.devicePixelRatio, phoneGpu ? 1.75 : 2);
 const minPixelRatio = Math.min(window.devicePixelRatio, 1);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -500,7 +506,7 @@ function makeCpus(m: Match): (CPU | null)[] {
   return [null, setup.mode === 'cpu' ? new CPU(m.fighters[1], m, setup.diff) : null];
 }
 let paused = false;
-type Screen = 'party' | 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
+type Screen = 'board' | 'party' | 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
 // Boot on Press Start (loading): anything that redraws the current screen before the models and portraits are in
 // (a resize or phone rotation, a pad connecting) used to draw the title menu with blank pictures first.
 let screen: Screen = 'start' as Screen;
@@ -510,6 +516,10 @@ let assetsReady = false;
 const forced: (RawState | null)[] = [null, null];
 /** Online party match (party.ts) being played: who drives each fighter, names, rules. */
 let partyCfg: PartyCfg | null = null;
+/** Replays (replay.ts): the recorder keeps the last fight; `replay` is set while one plays back. */
+const recorder = new Recorder();
+let replay: Player | null = null;
+let replayRep: Replay | null = null;
 let partySeat = -1;
 let simSpeed = 1;
 let manualStep = false;
@@ -594,7 +604,8 @@ function startMatch(withIntro = true, seed?: number) {
   if (setup.mode === 'online' && online.session) { const os = online.session; setup.alts[online.side] = validAlt(os.me.alt); setup.alts[1 - online.side] = validAlt(os.them.alt); } // colours from the lobby picks
   if (setup.mode !== 'cpu') { arcadeEnd(); survivalEnd(); }
   // Alt colours are visual only (skinDef keeps every gameplay field); Arcade's last rung is the boss.
-  const d: CharacterDef[] = partyCfg ? partyCfg.fighters.map((id, i) => skinDef(charById(id), partyCfg!.alts[i] ?? ''))
+  const d: CharacterDef[] = replayRep ? replayRep.setup.fighters.map((id, i) => (replayRep!.setup.special[i] === 'boss' ? bossDef() : skinDef(charById(id), replayRep!.setup.alts[i] ?? '')))
+    : partyCfg ? partyCfg.fighters.map((id, i) => skinDef(charById(id), partyCfg!.alts[i] ?? ''))
     : setup.mode === 'ffa'
     ? ffaLineup(setup.p1).map((id, i) => skinDef(charById(id), i === 0 ? setup.alts[0] : ''))
     : setup.mode === 'tag' ? [skinDef(charById(setup.p1), setup.alts[0]), skinDef(charById(setup.p2), setup.alts[1]), ...tagPartners().map((id) => charById(id))]
@@ -617,8 +628,9 @@ function startMatch(withIntro = true, seed?: number) {
   if (seed !== undefined) match.restart(seed);
   match.setLives(arcade.run ? ARCADE_LIVES : survival.run || match.tag ? 1 : setup.lives);
   match.mods = modsAllowed() && !partyCfg ? { ...setup.mods } : {};
+  if (replayRep) { const rs = replayRep.setup; match.setLives(rs.lives); match.mods = { ...rs.mods }; match.breakthroughs = rs.breakthroughs; match.hazards = rs.hazards; match.restart(rs.seed); }
   showModTag();
-  cpus = makeCpus(match);
+  cpus = replayRep ? [] : makeCpus(match);
   if (match.multi) match.breakthroughs = false;
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
@@ -677,7 +689,7 @@ const online = new Online({
     if (online.ranked && match?.ended && match.finalBout && s?.them.fid && rankedSent !== match.seed) {
       rankedSent = match.seed;
       const mine = match.ended.winner.idx === online.side;
-      void reportResult({ match: `${online.code}-${match.seed}`, id: friends.id, opp: s.them.fid, winner: mine ? friends.id : s.them.fid, sum: (checksum(match) >>> 0).toString(16) });
+      void reportResult({ match: `${online.code}-${match.seed}`, id: friends.id, opp: s.them.fid, winner: mine ? friends.id : s.them.fid, sum: (checksum(match) >>> 0).toString(16), name: playerName });
     }
   },
   sample: () => {
@@ -702,7 +714,7 @@ const qm = new QuickMatch({
   connected: () => { const c = online.connected; if (c && qm.ranked) { online.ranked = true; if (online.isHost) online.session?.setCfg(online.session.arena, RANK_LIVES); } return c; },
   onChange: () => { if (screen === 'online') rerender(); },
 });
-ranked.onChange = () => { if (screen === 'online' || screen === 'result' || screen === 'profile') rerender(); };
+ranked.onChange = () => { if (screen === 'online' || screen === 'result' || screen === 'profile' || screen === 'board') rerender(); };
 // ------------------------------------------------------------ party rooms (party.ts): online free-for-all / 2v2 Tag
 let partyPausePrev = false;
 const party = new Party({
@@ -735,6 +747,7 @@ const party = new Party({
   },
   sample: () => {
     if (!match) return emptyRaw();
+    if (party.members[party.seat]?.spec || party.seat < 0) return emptyRaw();
     const raw = readDevices({ keyboard: [0, 1], gamepad: 0, touch: true });
     // Pause opens this player's menu only; the match keeps running for everyone (this player stands still).
     const pz = raw.pause && !partyPausePrev; partyPausePrev = raw.pause;
@@ -748,6 +761,75 @@ const party = new Party({
 });
 // Closing the page leaves the party room at once (tells the others), instead of timing out.
 window.addEventListener('pagehide', () => { if (party.active) party.close(); });
+// ------------------------------------------------------------ replays (replay.ts)
+function practiceMode() { return setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials'; }
+function replayTitle() {
+  if (!match) return 'Replay';
+  const names = match.fighters.map((f) => f.def.name);
+  return names.length > 2 ? `${match.tag ? '2v2 Tag' : 'Free-for-all'} · ${names.join(', ')}` : `${names[0]} vs ${names[1]}`;
+}
+/** Replays are offline only (watching one rebuilds the match, which an online room can't allow). */
+const canReplay = () => !!((recorder.cur && recorder.cur.ticks > 30) || recorder.last) && !online.active && !party.active && !replay;
+let replayBack: () => void = () => {};
+function startReplay() {
+  recorder.finish();
+  const rep = recorder.last;
+  if (!rep || !canReplay()) return;
+  // Leaving the replay fast-forwards to the end, so the results screen comes back exactly as it was.
+  replayBack = () => { showScreen('result'); };
+  replayRep = rep;
+  replay = new Player(rep);
+  setup.arena = rep.setup.arena;
+  startMatch(false, rep.setup.seed);
+  if (match && rep.setup.tag && !match.tag) match.setTag(true);
+  if (match) match.restart(rep.setup.seed);
+  hud.setNames(match!, ['REPLAY', rep.setup.title]);
+  replayBar.classList.add('on');
+  keysHint.style.visibility = 'hidden';
+}
+function endReplay() {
+  if (!replay) return;
+  // Fast-forward whatever is left (no drawing), so the match ends where the real one did.
+  replay.paused = false;
+  let n = 0;
+  while (replay && !replay.done && match && n++ < 60 * 60 * 8) simTick();
+  replay = null; replayRep = null;
+  replayBar.classList.remove('on');
+  keysHint.style.visibility = '';
+  if (match?.ended) replayBack(); else act('title');
+}
+/** Adds a Watch replay button to a result screen's button row. */
+function withReplay(html: string) { return canReplay() ? html.replace('<div class="row-btns">', '<div class="row-btns"><button class="btn2" data-nav data-act="replay">▶ Watch replay</button>') : html; }
+function replayEnd() {
+  return `
+    <div class="screen result-screen ar-result">
+      <div class="result-body ffa-result">
+        <p class="kicker">Replay</p>
+        <h1 class="result-big">${match?.ended ? `${match.ended.winner.def.name} wins` : 'Replay over'}</h1>
+        <p class="sub">${replay?.rep.setup.title ?? ''}</p>
+        <div class="row-btns"><button class="btn2 primary" data-nav data-act="replay-again">↻ Watch again</button><button class="btn2" data-nav data-act="replay-exit">Back to the results</button></div>
+      </div>
+    </div>`;
+}
+const replayBar = document.createElement('div');
+replayBar.id = 'replaybar';
+replayBar.innerHTML = '<span class="rb-tag">● REPLAY</span><button class="pill" data-rb="pause">❚❚</button><button class="pill" data-rb="slow">½×</button><button class="pill" data-rb="norm">1×</button><button class="pill" data-rb="fast">2×</button><button class="pill" data-rb="exit">✕ Exit</button><i class="rb-prog"><s></s></i>';
+document.body.appendChild(replayBar);
+replayBar.addEventListener('click', (e) => {
+  const k = (e.target as HTMLElement).closest<HTMLElement>('[data-rb]')?.dataset.rb;
+  if (!replay || !k) return;
+  e.stopPropagation();
+  if (k === 'pause') replay.paused = !replay.paused;
+  else if (k === 'slow') replay.speed = 0.5; else if (k === 'norm') replay.speed = 1; else if (k === 'fast') replay.speed = 2;
+  else if (k === 'exit') endReplay();
+  updateReplayBar();
+});
+function updateReplayBar() {
+  if (!replay) return;
+  (replayBar.querySelector('[data-rb="pause"]') as HTMLElement).textContent = replay.paused ? '▶' : '❚❚';
+  replayBar.querySelectorAll<HTMLElement>('[data-rb="slow"],[data-rb="norm"],[data-rb="fast"]').forEach((b) => b.classList.toggle('on', ({ slow: 0.5, norm: 1, fast: 2 } as Record<string, number>)[b.dataset.rb!] === replay!.speed));
+  (replayBar.querySelector('.rb-prog s') as HTMLElement).style.width = `${(replay.progress * 100).toFixed(1)}%`;
+}
 /** Free-for-all HUD / results labels in a party: YOU, the other players' names, CPU. */
 function partySeatLabels() {
   const c = partyCfg;
@@ -776,7 +858,7 @@ function renderParty() {
   const seatName = (s: number) => (tag ? `${s % 2 === 0 ? 'Side A' : 'Side B'} · P${s + 1}` : `P${s + 1}`);
   const seats = [0, 1, 2, 3].map((s) => {
     const m = p.members[s];
-    const c = m ? charById(m.pick) : null;
+    const c = m && !m.spec ? charById(m.pick) : null;
     const mate = p.members[(s + 2) % 4];
     const empty = tag ? (mate ? `${mate.name || `P${((s + 2) % 4) + 1}`}'s partner` : 'CPU') : p.cpuFill ? 'CPU' : 'Open';
     return `<div class="pt-seat ${m ? '' : 'open'} ${s === p.seat ? 'me' : ''} ${tag ? (s % 2 === 0 ? 'ta' : 'tb') : ''}" style="--c:${c?.color ?? '#555'}">
@@ -784,7 +866,7 @@ function renderParty() {
       ${c && faceOf(c) ? `<img class="pt-face" src="${faceOf(c)}" alt="">` : `<b class="pt-face ini">${c ? c.name[0] : '?'}</b>`}
       <span class="pt-who">${m ? (s === p.seat ? (m.name ? `${m.name} (you)` : 'You') : m.name || `Player ${s + 1}`) : empty}</span>
       <span class="pt-pick">${c ? c.name : ''}</span>
-      <em class="${m?.locked ? 'ok' : ''}">${m ? (m.locked ? 'READY ✓' : 'picking…') : ''}</em></div>`;
+      <em class="${m?.locked ? 'ok' : ''}">${m ? (m.spec ? '👁 WATCHING' : m.locked ? 'READY ✓' : 'picking…') : ''}</em></div>`;
   }).join('');
   const seg = (act: string, cur: string, opts: [string, string][]) => `<div class="seg">${opts.map(([v, l]) => `<button class="segbtn ${cur === v ? 'on' : ''}" data-nav data-act="${act}" data-arg="${v}" ${host ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
   const arenaName = LAYOUTS.find((l) => l.id === p.arena)?.name ?? p.arena;
@@ -792,7 +874,7 @@ function renderParty() {
     <div class="screen online-screen party-screen">
       <div class="topbar"><button class="pill" data-nav data-act="party-leave">← ${host ? 'Close room' : 'Leave'}</button><h2>Party room <small>${p.code}</small></h2><span class="note">${p.ping ? p.ping + ' ms' : ''}</span></div>
       <div class="net-body">
-        ${host ? `<div class="net-link"><input readonly value="${p.shareUrl}"><button class="pill" data-nav data-act="party-copy">Copy link</button></div>` : ''}
+        ${host ? `<div class="net-link"><input readonly value="${p.shareUrl}"><button class="pill" data-nav data-act="party-copy">Copy link</button><button class="pill" data-nav data-act="party-copy-watch">Copy watch link</button></div>` : ''}
         <div class="pt-seats">${seats}</div>
         <div class="options pt-rules">
           <div class="opt"><span class="opt-label">Mode</span>${seg('party-mode', p.mode, [['ffa', 'Free-for-all'], ['tag', '2v2 Tag']])}</div>
@@ -803,7 +885,8 @@ function renderParty() {
         </div>
         <div class="strip pt-strip">${ROSTER.map((c) => `<button class="th ${me?.pick === c.id ? 'pick1' : ''}" data-nav data-act="party-pick" data-arg="${c.id}" style="--c:${c.color}" title="${c.name}"><span class="thi">${faceOf(c) ? `<img src="${faceOf(c)}" alt="${c.name}">` : `<b>${c.name[0]}</b>`}</span><span class="thn">${c.name}</span></button>`).join('')}</div>
         <div class="row-btns pt-go">
-          <button class="btn2 ${me?.locked ? '' : 'primary'}" data-nav data-act="party-ready">${me?.locked ? 'Change fighter' : `✓ Ready · ${me ? charById(me.pick).name : ''}`}</button>
+          ${me?.spec ? '' : `<button class="btn2 ${me?.locked ? '' : 'primary'}" data-nav data-act="party-ready">${me?.locked ? 'Change fighter' : `✓ Ready · ${me ? charById(me.pick).name : ''}`}</button>`}
+          <button class="btn2" data-nav data-act="party-watch">${me?.spec ? '🎮 Play instead' : '👁 Just watch'}</button>
           ${host ? `<button class="fight" data-nav data-act="party-start" ${p.canStart ? '' : 'disabled'}>START ▶</button>` : ''}
         </div>
         <p class="note">${host ? (p.humans < 2 ? 'Waiting for players: share the code or the link.' : p.canStart ? 'Everyone is ready.' : 'Waiting for everyone to be ready.') : 'The host sets the rules and starts the match.'}${tag ? ' Tag: hold Guard and press Jump to tag your partner in.' : ''}</p>
@@ -894,7 +977,8 @@ function onlineLeaveAsk() {
 }
 /** A ?room=CODE link joins that room after Press Start. */
 let pendingRoom = '';
-try { const q = new URLSearchParams(location.search); pendingRoom = (q.get('room') || q.get('party') || '').toUpperCase(); } catch { /* */ }
+let pendingWatch = false;
+try { const q = new URLSearchParams(location.search); pendingWatch = !!q.get('watch'); pendingRoom = (q.get('room') || q.get('party') || q.get('watch') || '').toUpperCase(); } catch { /* */ }
 function syncOnlineSelect() {
   const s = online.session;
   if (!s) return;
@@ -963,7 +1047,7 @@ function renderOnline() {
         <div class="net-me"><span>Playing as</span><b>${playerName || 'no name yet'}</b><button class="pill" data-nav data-act="profile">${playerName ? 'Change name' : 'Set your name'}</button><button class="pill" data-nav data-act="friends">👥 Friends</button></div>
         <div class="net-cards">
           <div class="net-card"><h3>Quick match</h3><p>Play the next person who's also searching. No code needed.</p><button class="btn2 primary" data-nav data-act="qm-start">Find opponent</button></div>
-          <div class="net-card rk-card"><h3>Ranked</h3>${ranked.status === 'off' ? '<p>Ranked play is unavailable right now (the ranked service can\'t be reached).</p><button class="btn2" disabled>Unavailable</button>' : `<p>Rated 1v1 against players near your level · ${RANK_LIVES} lives · season ${ranked.me?.season ?? '…'}.</p><p>${ranked.me ? rankBadge(ranked.me) : 'Loading your rating…'}</p><button class="btn2 primary" data-nav data-act="rk-start" ${ranked.me ? '' : 'disabled'}>Find ranked match</button>`}</div>
+          <div class="net-card rk-card"><h3>Ranked</h3>${ranked.status === 'off' ? '<p>Ranked play is unavailable right now (the ranked service can\'t be reached).</p><button class="btn2" disabled>Unavailable</button>' : `<p>Rated 1v1 against players near your level · ${RANK_LIVES} lives · season ${ranked.me?.season ?? '…'}.</p><p>${ranked.me ? rankBadge(ranked.me) : 'Loading your rating…'}</p><button class="btn2 primary" data-nav data-act="rk-start" ${ranked.me ? '' : 'disabled'}>Find ranked match</button><button class="btn2" data-nav data-act="rk-board">🏆 Leaderboard</button>`}</div>
           <div class="net-card pt-card"><h3>Party room</h3><p>Up to 4 players: free-for-all or 2v2 Tag. Friends join with the 6-letter code.</p><button class="btn2 primary" data-nav data-act="party-host">Host a party</button></div>
           <div class="net-card"><h3>Host a match</h3><p>Get a room code and send it (or the link) to a friend.</p><button class="btn2 primary" data-nav data-act="online-host">Host</button></div>
           <div class="net-card"><h3>Join a match</h3><p>Enter the code your friend gave you (5 letters for 1v1, 6 for a party).</p>
@@ -1387,11 +1471,12 @@ function renderResult() {
   if (!match?.ended) return '';
   const e = match.ended;
   const how = e.how === 'ko' ? 'K.O.' : e.how === 'ringout' ? 'Ring out' : 'Finisher';
-  if (match.tag) return renderTagResult(match, [true, setup.tagVs === 'versus']);
+  if (match.tag) return withReplay(renderTagResult(match, [true, setup.tagVs === 'versus']));
+  if (replay) return replayEnd();
   if (party.active) return partyResult();
-  if (match.multi) return renderFfaResult(match, ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i])));
-  if (arcade.run && !online.active) return renderArcadeResult(how);
-  if (survival.run && !online.active) return renderSurvivalResult(how);
+  if (match.multi) return withReplay(renderFfaResult(match, ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i]))));
+  if (arcade.run && !online.active) return withReplay(renderArcadeResult(how));
+  if (survival.run && !online.active) return withReplay(renderSurvivalResult(how));
   const wIdx = e.winner.idx;
   const label = setup.mode === 'cpu' ? (wIdx === 0 ? 'You win!' : 'CPU wins') : setup.mode === 'online' ? (wIdx === online.side ? 'You win!' : `${online.theirName || 'Opponent'} wins`) : `Player ${wIdx + 1} wins!`;
   // Every life of the match: finished ones from match.lifeStats, the last one from the fighters' current stats.
@@ -1420,6 +1505,7 @@ function renderResult() {
           <button class="btn2" data-nav data-act="netlobby">Change fighters</button>
           <button class="btn2" data-nav data-act="title">Leave</button>` : `
           <button class="btn2 primary" data-nav data-act="rematch">↻ Rematch</button>
+          ${canReplay() ? '<button class="btn2" data-nav data-act="replay">▶ Watch replay</button>' : ''}
           <button class="btn2" data-nav data-act="swap">⇄ Swap sides</button>
           <button class="btn2" data-nav data-act="select">Change fighters</button>
           <button class="btn2" data-nav data-act="title">Main menu</button>`}
@@ -1428,6 +1514,21 @@ function renderResult() {
     </div>`;
 }
 
+let boardReturn: Screen = 'online';
+/** Ranked leaderboard: this season's top 20, your own rating underneath. */
+function renderBoard() {
+  const me = ranked.me, rows = board.rows ?? [];
+  const days = board.ends ? Math.max(0, Math.ceil((board.ends - Date.now()) / 86400000)) : 0;
+  const body = board.state === 'loading' && !board.rows ? '<p class="note">Loading…</p>'
+    : board.state === 'off' ? '<p class="note">The ranked service cannot be reached right now.</p>'
+    : !rows.length ? '<p class="note">No ranked games yet this season. Play one to be first on the board.</p>'
+    : `<ol class="lb-list">${rows.map((r, i) => { const [tn, , col] = tierOf(r.rating); return `<li class="${r.id === friends.id ? 'me' : ''}"><span class="lb-n">${i + 1}</span><b>${r.name || 'Player ' + r.id.slice(0, 4)}</b><span class="lb-t" style="color:${col}">${tn}</span><span class="lb-r">${r.rating}</span><small>${r.wins}–${r.games - r.wins}</small></li>`; }).join('')}</ol>`;
+  return `
+    <div class="screen online-screen board-screen">
+      <div class="topbar"><button class="pill" data-nav data-act="rk-board-back">← Back</button><h2>Leaderboard <small>season ${board.season || ranked.me?.season || ''}${days ? ` · ${days} day${days === 1 ? '' : 's'} left` : ''}</small></h2><button class="pill" data-nav data-act="rk-board">↻</button></div>
+      <div class="net-body">${body}${me ? `<p class="lb-me">You: ${rankBadge(me)} · ${me.wins}–${me.games - me.wins}</p>` : ''}</div>
+    </div>`;
+}
 /** Profile: ranked rating, tier, placement, season and last season's finish. */
 function rankCard() {
   if (ranked.status === 'unknown' && !rankFetching) { rankFetching = true; void fetchMe(friends.id).finally(() => { rankFetching = false; }); }
@@ -1436,6 +1537,7 @@ function rankCard() {
   return `<div class="net-card rk-card"><h3>Ranked · season ${r.season}</h3>
     <p>${rankBadge(r)}</p>
     <p class="note">${r.games} ranked game${r.games === 1 ? '' : 's'} · ${r.wins} win${r.wins === 1 ? '' : 's'} · season best ${r.peak}${r.last ? ` · last season: ${r.last.tier} (best ${r.last.peak})` : ''}</p>
+    <button class="btn2" data-nav data-act="rk-board">🏆 Leaderboard</button>
     <p class="note">Tiers: ${TIERS.map(([n, at, c]) => `<span style="color:${c}">${n} ${at || ''}</span>`).join(' · ')}. Reach Gold in a season for the Contender colours.</p></div>`;
 }
 function render(s: Screen): string {
@@ -1443,6 +1545,7 @@ function render(s: Screen): string {
   if (s === 'title') return renderTitle();
   if (s === 'online') return renderOnline();
   if (s === 'party') return renderParty();
+  if (s === 'board') return renderBoard();
   if (s === 'friends') return renderFriends();
   if (s === 'training') return renderTrainingMenu(tutorial.done, charById(setup.p1).name);
   if (s === 'tutdone') return tutorial.renderDone();
@@ -1574,14 +1677,20 @@ function act(a: string, arg?: string) {
     case 'start': startPressed(); break;
     case 'online': online.error = ''; showScreen('online'); break;
     case 'qm-start': if (online.active) online.close(); online.error = ''; qm.start(); showScreen('online'); break;
+    case 'rk-board': if (screen !== 'board') boardReturn = screen; showScreen('board'); void fetchBoard(); break;
+    case 'rk-board-back': showScreen(boardReturn); break;
     case 'rk-start': if (!ranked.me) break; if (online.active) online.close(); online.error = ''; ranked.result = null; qm.start({ rating: ranked.me.rating }); showScreen('online'); break;
     case 'qm-cancel': qm.stop(false); online.close(); online.error = ''; showScreen('online'); break;
     case 'online-host': online.host(); break;
     case 'online-join': { const el = document.getElementById('roomCode') as HTMLInputElement | null; const v = (el?.value ?? '').trim().toUpperCase(); if (isPartyCode(v)) { online.close(); party.join(v); } else online.join(v); break; }
     // ---- Party rooms (party.ts): online free-for-all / 2v2 Tag for up to 4
+    case 'replay': startReplay(); break;
+    case 'replay-again': { const rep = replayRep; if (!rep) break; replay = new Player(rep); setup.arena = rep.setup.arena; startMatch(false, rep.setup.seed); if (match && rep.setup.tag && !match.tag) match.setTag(true); if (match) match.restart(rep.setup.seed); hud.setNames(match!, ['REPLAY', rep.setup.title]); break; }
+    case 'replay-exit': endReplay(); break;
     case 'party-host': qm.stop(false); online.close(); online.error = ''; party.host(); break;
     case 'party-leave': party.close(); partyCfg = null; if (match) { match.dispose(); match = null; hud.show(false); touchRoot.classList.add('off'); } endIntro(); setup.mode = 'cpu'; startMusic('menu'); showScreen('online'); break;
     case 'party-pick': { const me = party.members[party.seat]; if (me && arg) party.setPick(arg, false, me.pick === arg ? me.alt : lastAlt(arg)); break; }
+    case 'party-watch': { const me = party.members[party.seat]; if (me) party.setWatching(!me.spec); break; }
     case 'party-ready': { const me = party.members[party.seat]; if (me) party.setPick(me.pick, !me.locked, me.alt); break; }
     case 'party-mode': party.setRules({ mode: arg as PartyMode }); break;
     case 'party-arena': { const i = LAYOUTS.findIndex((l) => l.id === party.arena); party.setRules({ arena: LAYOUTS[(i + 1) % LAYOUTS.length].id }); break; }
@@ -1591,6 +1700,7 @@ function act(a: string, arg?: string) {
     case 'party-start': party.start(); break;
     case 'party-again': party.rematch(); break;
     case 'party-lobby': party.toLobby(); break;
+    case 'party-copy-watch': try { void navigator.clipboard.writeText(party.shareUrl.replace('party=', 'watch=')); toast('Watch link copied'); } catch { /* */ } break;
     case 'party-copy': try { void navigator.clipboard.writeText(party.shareUrl); toast('Link copied'); } catch { /* */ } break;
     case 'online-copy': try { void navigator.clipboard.writeText(online.shareUrl); toast('Link copied'); } catch { toast(online.shareUrl); } break;
     case 'online-leave': break;
@@ -1704,7 +1814,7 @@ function act(a: string, arg?: string) {
     case 'mod': { const k = arg as keyof Mods; if (setup.mods[k]) delete setup.mods[k]; else setup.mods[k] = true; try { localStorage.setItem('bl.mods', JSON.stringify(setup.mods)); } catch { /* */ } rerender(); break; }
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
-    case 'title': if (party.active) { party.close(); partyCfg = null; } arcadeEnd(); survivalEnd(); ffaPicking = false; if (setup.mode === 'ffa' || setup.mode === 'tag') setup.mode = 'cpu'; titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
+    case 'title': if (replay) { replay = null; replayRep = null; replayBar.classList.remove('on'); keysHint.style.visibility = ''; } if (party.active) { party.close(); partyCfg = null; } arcadeEnd(); survivalEnd(); ffaPicking = false; if (setup.mode === 'ffa' || setup.mode === 'tag') setup.mode = 'cpu'; titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
     case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
@@ -1842,7 +1952,7 @@ function startPressed() {
   friends.record = recordLine();
   if (!presenceOff) friends.start(playerName);
   if (pendingFriend) { const err = friends.add(pendingFriend); toast(err || 'Friend added'); pendingFriend = ''; }
-  if (pendingRoom) { const r = pendingRoom; pendingRoom = ''; if (isPartyCode(r)) party.join(r); else online.join(r); }
+  if (pendingRoom) { const r = pendingRoom; pendingRoom = ''; if (isPartyCode(r)) party.join(r, pendingWatch); else online.join(r); }
 }
 let startPadPrev = true; // ignore a button already held when the screen appears
 function pollStartPads() {
@@ -1854,6 +1964,7 @@ function pollStartPads() {
 document.addEventListener('keydown', (e) => { if (screen === 'start' && !e.repeat && !['F3', 'F5', 'F12'].includes(e.code)) { e.preventDefault(); startPressed(); } });
 
 function menuBack() {
+  if (screen === 'board') { act('rk-board-back'); return; }
   if (screen === 'party') { act('party-leave'); return; }
   if (screen === 'select' && online.active) {
     const s = online.session;
@@ -1893,7 +2004,7 @@ function menuInput(dtMs: number) {
   // The pad cursor is only for screens with things laid out in 2D (fighter select, arena select, settings, online);
   // list menus (title, pause, results) use highlighted items stepped with the stick / D-pad.
   // The pad cursor on screens with many buttons (pause: the training/trials/tutorial options; trials list).
-  const cursorScreen = screen === 'party' || screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade' || (screen === 'pause' && trainer.active) || screen === 'trials' || screen === 'training';
+  const cursorScreen = screen === 'board' || screen === 'party' || screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade' || (screen === 'pause' && trainer.active) || screen === 'trials' || screen === 'training';
   let padUsed = false;
   if (cursorScreen) padUsed = updatePadCursor(menu, screen, dtMs, () => { if (navCooldown <= 0) { navCooldown = 180; sfx.menu(); menuBack(); } });
   else if (screen !== 'padsetup') {
@@ -1952,6 +2063,13 @@ document.addEventListener('keydown', (e) => {
 const DT = 1 / 60;
 function simTick() {
   if (!match) return;
+  // Replay: this tick's recorded inputs (after restoring the keyframe, if one is due).
+  if (replay) {
+    const rs = replay.next(match);
+    if (!rs) { replay.paused = true; return; }
+    for (let i = 0; i < match.fighters.length; i++) forced[i] = rs[i] ?? emptyRaw();
+  }
+  const fed: RawState[] = [];
   const b = bindings();
   for (let i = 0; i < match.fighters.length; i++) {
     const f = match.fighters[i];
@@ -1965,6 +2083,7 @@ function simTick() {
     else raw = readDevices(b[seat]);
     if (match.inputLocked && f.state !== 'finisher') { const r = emptyRaw(); r.pause = raw.pause; raw = r; }
     trackers[i].update(raw);
+    fed[i] = raw;
     f.input = trackers[i].frame;
     // The press that opens pause must not also reach the pause menu as "Back" in the same frame (it closed again
     // at once: every other Esc / Start seemed to do nothing). Consume it and give the menu a short cooldown.
@@ -1974,9 +2093,16 @@ function simTick() {
   // Online the stick arrives already in a fixed world frame (identical on both machines).
   match.camBasis.fwd = setup.mode === 'online' || partyCfg ? CANON.fwd : vcam.fwd;
   match.camBasis.right = setup.mode === 'online' || partyCfg ? CANON.right : vcam.right;
+  // Record the last fight (not while watching one, and not the training/tutorial/trials rooms).
+  if (!replay) {
+    if (match.tick === 0 && !practiceMode()) recorder.begin(match, { fighters: match.fighters.map((f) => f.def.id), alts: [...setup.alts, '', ''].slice(0, match.fighters.length).map((a, i) => (i < 2 && !partyCfg ? a : partyCfg?.alts[i] ?? '')), special: match.fighters.map((f) => (f.def.name === 'BASALT PRIME' ? 'boss' : '')), mods: { ...match.mods }, title: replayTitle() });
+    recorder.tick(match, fed);
+  }
+  if (replay) { simRng.state = replay.rngNow; match.update(DT); fx.update(DT); for (let i = 0; i < forced.length; i++) forced[i] = null; if (match.resultReady && screen === 'none') showScreen('result'); return; }
   trainer.beforeSim();
   beforeTick(match);
   survivalBeforeTick(match);
+  if (!replay) recorder.rng(simRng.state);
   match.update(DT);
   // Stats, challenges and Arcade (progress.ts / arcade.ts): read-only on the match except Arcade's CPU tweaks.
   const endRes = afterTick(match, { human: setup.mode === 'cpu' && !cpus[0] ? 0 : setup.mode === 'online' ? online.side : null, online: setup.mode === 'online' });
@@ -2212,7 +2338,7 @@ function frame(now: number) {
   } else if (match && !paused && screen === 'none' && !manualStep) {
     if (fx.hitstop > 0) fx.hitstop -= rawDt; // brief impact emphasis: sim holds, rendering continues
     else {
-      acc += rawDt * simSpeed * (match.mods.fast ? 1.25 : 1) * feel.timeScale * finisherPace(); // finisher/K.O. slow-mo: fewer ticks per second, same ticks
+      acc += replay?.paused ? 0 : rawDt * simSpeed * (replay ? replay.speed : 1) * (match.mods.fast ? 1.25 : 1) * feel.timeScale * finisherPace(); // finisher/K.O. slow-mo: fewer ticks per second, same ticks
       let n = 0;
       while (acc >= DT && n < 6) { simTick(); acc -= DT; n++; }
       if (n === 6) acc = 0;
@@ -2226,6 +2352,7 @@ function frame(now: number) {
   }
 
   if (!match) arena.setCutaway(null);
+  if (replay && match && (match.tick % 6 === 0 || replay.paused)) updateReplayBar();
   trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame(); trials.frame();
   updateControlOverlay();
   updateNetStat();
@@ -2344,6 +2471,7 @@ const hooks = {
   /** Tests: a CPU in every seat (free-for-all bouts). */
   ffaSeats: (pads: number[]) => ffaSeatsFor(pads),
   partyRoom: () => party,
+  replaying: () => replay,
   netLog: () => netLogLines.slice(-30).join(' / '),
   allCpus(diff: Difficulty = 'hard') { if (match) cpus = match.fighters.map((f) => new CPU(f, match!, diff)); },
   enableCPUs(diff: Difficulty = 'normal') { if (match) cpus = [new CPU(match.fighters[0], match, diff), new CPU(match.fighters[1], match, diff)]; },

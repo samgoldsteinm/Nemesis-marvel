@@ -29,7 +29,7 @@ export const newPartyCode = () => { let s = ''; for (let i = 0; i < 6; i++) s +=
 export const isPartyCode = (c: string) => /^[A-Z0-9]{6}$/.test(c);
 
 export type PartyMode = 'ffa' | 'tag';
-export interface Member { name: string; pick: string; locked: boolean; alt: string; fid: string }
+export interface Member { name: string; pick: string; locked: boolean; alt: string; fid: string; /** Watching, not playing. */ spec?: boolean }
 /** Everything every machine needs to build the same match. */
 export interface PartyCfg {
   seed: number; mode: PartyMode; arena: LayoutId; lives: number; diff: Difficulty; delay: number;
@@ -46,7 +46,8 @@ export interface PartyCfg {
  * Tag: seats 0/2 are side A, 1/3 side B; fighter i is seat i's pick; an empty seat's fighter is played by its
  * teammate (or a CPU if the side has nobody).
  */
-export function lineup(members: (Member | null)[], mode: PartyMode, cpuFill: boolean, seed: number) {
+export function lineup(all: (Member | null)[], mode: PartyMode, cpuFill: boolean, seed: number) {
+  const members = all.map((m) => (m && !m.spec ? m : null)); // spectators don't play
   const taken = members.filter(Boolean).map((m) => m!.pick);
   const ids = ROSTER.map((c) => c.id);
   let k = seed % ids.length;
@@ -103,6 +104,8 @@ export class GroupLockstep {
   private resyncAsked = 0;
   private offs: (() => void)[] = [];
 
+  /** Host: seats that only watch (they get the input rows, nobody waits for their input). */
+  readonly watchers = new Set<number>();
   /** `links`: host — one per seat (null for seat 0 / empty seats); guest — [link to host]. `humans`: seats played by people. */
   constructor(readonly seat: number, readonly links: (NetLink | null)[], readonly humans: boolean[], delay: number) {
     this.delay = delay;
@@ -119,6 +122,15 @@ export class GroupLockstep {
   get isHost() { return this.seat === 0; }
   dispose() { this.running = false; for (const o of this.offs) o(); this.offs = []; }
   get waiting() { return this.stallSince > 0 && performance.now() - this.stallSince > 500; }
+  /** Host: seat `s` starts watching from tick `t` (rows from there on). */
+  addWatcher(s: number, t: number) { this.watchers.add(s); this.acked[s] = t - 1; this.lastSend[s] = 0; }
+  /** Spectator joining mid-match: continue from the host's snapshot at tick `t`. */
+  startAt(t: number) {
+    this.tick = t; this.rowNext = t; this.ackedByHost = t - 1;
+    this.local.clear(); for (let k = 0; k <= this.delay; k++) this.local.set(t + k, NEUTRAL);
+    this.nextLocal = t + this.delay + 1;
+    this.rows.clear();
+  }
   /** Host: a guest left mid-match; their fighter gets neutral input from the next undecided tick. */
   drop(seat: number) { if (!this.dropped.has(seat)) { this.dropped.add(seat); netlog(`party: seat ${seat + 1} dropped at tick ${this.tick}`); } }
 
@@ -216,7 +228,7 @@ export class GroupLockstep {
     if (this.isHost) {
       for (let s = 1; s < PARTY_SIZE; s++) {
         const l = this.links[s];
-        if (!l || !this.humans[s] || this.dropped.has(s)) continue;
+        if (!l || (!this.humans[s] && !this.watchers.has(s)) || this.dropped.has(s)) continue;
         if (now - this.lastSend[s] < 15 && this.acked[s] >= this.tick - 1) continue;
         const from = Math.max(this.acked[s] + 1, this.tick - 30, 0);
         const f: Frame[][] = [];
@@ -238,7 +250,7 @@ export class GroupLockstep {
     const t = this.tick;
     if (t % 60 === 0) {
       const h = checksum(m);
-      if (this.isHost) { for (let s = 1; s < PARTY_SIZE; s++) if (this.humans[s] && !this.dropped.has(s)) this.links[s]?.send({ k: 'ck', t, h }); }
+      if (this.isHost) { for (let s = 1; s < PARTY_SIZE; s++) if ((this.humans[s] || this.watchers.has(s)) && !this.dropped.has(s)) this.links[s]?.send({ k: 'ck', t, h }); }
       else {
         this.myHashes.set(t, h); this.myHashes.delete(t - 600);
         const host = this.hostHashes.get(t);
@@ -285,16 +297,22 @@ export class Party {
   /** Host: one link per guest seat (index = seat). Guest: links[0] is the link to the host. */
   private links: (NetLink | null)[] = [null, null, null, null];
   private loadedSeats = new Set<number>();
+  /** Host: seats that started watching after the match began. */
+  private late = new Set<number>();
   private tryingSeat = 0;
   constructor(private g: PartyGame) {}
 
   get active() { return this.phase !== 'idle'; }
   get isHost() { return this.seat === 0; }
   get humans() { return this.members.filter(Boolean).length; }
+  /** People who play (not watching). */
+  get players() { return this.members.filter((m) => m && !m.spec).length; }
+  /** Joined by a ?watch= link: switch to watching as soon as we have a seat. */
+  watchOnJoin = false;
   get ping() { const r = this.links.map((l) => l?.rtt ?? 0).filter((x) => x > 0); return r.length ? Math.round(Math.max(...r)) : 0; }
   get shareUrl() { const u = new URL(location.href); u.search = ''; u.searchParams.set('party', this.code); if (new URLSearchParams(location.search).get('net') === 'local') u.searchParams.set('net', 'local'); return u.toString(); }
   get waiting() { return !!this.lock?.waiting; }
-  get canStart() { return this.isHost && this.phase === 'lobby' && this.humans >= 2 && this.members.every((m) => !m || m.locked); }
+  get canStart() { return this.isHost && this.phase === 'lobby' && this.humans >= 2 && this.players >= 1 && this.members.every((m) => !m || m.locked || m.spec); }
 
   // ---------------------------------------------------------------- host
   host() {
@@ -328,9 +346,19 @@ export class Party {
       const cur = this.members[s];
       if (!cur) return;
       const pick = ROSTER.some((c) => c.id === m.pick) ? String(m.pick) : cur.pick;
-      this.members[s] = { name: cleanName(m.name), pick, locked: !!m.locked, alt: validAlt(m.alt), fid: String(m.fid ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) };
+      this.members[s] = { name: cleanName(m.name), pick, locked: !!m.locked, alt: validAlt(m.alt), fid: String(m.fid ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8), spec: !!m.spec };
+      // A spectator arriving mid-match: send them the match, then (once loaded) a snapshot to watch from.
+      if (m.spec && this.cfg && (this.phase === 'fight' || this.phase === 'over') && !this.late.has(s)) { this.late.add(s); this.links[s]?.send({ k: 'start', cfg: this.cfg as unknown as Record<string, unknown>, late: true }); }
       this.broadcast(); this.g.rerender();
-    } else if (m.k === 'loaded' && this.cfg && m.seed === this.cfg.seed) { this.loadedSeats.add(s); this.checkGo(); }
+    } else if (m.k === 'loaded' && this.cfg && m.seed === this.cfg.seed) {
+      if (this.late.has(s) && this.lock && this.g.match()) {
+        const t = this.lock.tick;
+        this.lock.addWatcher(s, t);
+        this.links[s]?.send({ k: 'watch', d: snapshot(this.g.match()!) as unknown as Record<string, unknown>, t });
+        return;
+      }
+      this.loadedSeats.add(s); this.checkGo();
+    }
   }
   /** Host: tell every guest the room state (each gets its own seat number). */
   private broadcast() {
@@ -359,6 +387,7 @@ export class Party {
     const cfg: PartyCfg = { seed, mode: this.mode, arena: this.arena, lives: this.mode === 'tag' ? 1 : this.lives, diff: this.diff, delay, ...lu };
     this.cfg = cfg;
     this.loadedSeats.clear();
+    this.late.clear();
     for (let s = 1; s < PARTY_SIZE; s++) if (this.members[s]) this.links[s]?.send({ k: 'start', cfg: cfg as unknown as Record<string, unknown> });
     netlog(`party: start (${cfg.mode}, ${this.humans} players, delay ${delay})`);
     this.begin(cfg);
@@ -383,7 +412,8 @@ export class Party {
   }
 
   // ---------------------------------------------------------------- guest
-  join(code: string) {
+  join(code: string, watch = false) {
+    this.watchOnJoin = watch;
     const c = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!isPartyCode(c)) { this.g.toast('Party codes have 6 letters'); return; }
     this.close(false);
@@ -421,26 +451,46 @@ export class Party {
       if (mine && this.members[this.seat]) this.members[this.seat] = mine;
       this.mode = m.mode === 'tag' ? 'tag' : 'ffa';
       this.arena = m.arena as LayoutId; this.lives = Number(m.lives) || 2; this.diff = (m.diff as Difficulty) || 'normal'; this.cpuFill = !!m.cpu;
+      if (this.watchOnJoin && this.members[this.seat] && !this.members[this.seat]!.spec) { this.members[this.seat]!.spec = true; this.sendPick(); }
       if (this.phase === 'connecting') { this.phase = 'lobby'; this.g.show('party'); } else this.g.rerender();
     } else if (m.k === 'start') {
       const cfg = m.cfg as unknown as PartyCfg;
       if (this.cfg?.seed === cfg.seed) return;
       this.cfg = cfg;
       this.begin(cfg);
+    } else if (m.k === 'watch' && this.cfg && this.phase === 'loading') {
+      const mt = this.g.match();
+      if (!mt) return;
+      mt.restart(this.cfg.seed); mt.setLives(this.cfg.lives);
+      applySnapshot(mt, m.d as unknown as Snapshot);
+      const lock = new GroupLockstep(this.seat, this.links, [false, false, false, false], this.cfg.delay);
+      lock.startAt(m.t as number);
+      lock.match = mt; lock.simulate = (raws) => this.g.simulate(raws); lock.running = true;
+      this.lock = lock; this.phase = 'fight';
+      netlog(`party: watching from tick ${m.t}`);
+      this.g.onFight();
     } else if (m.k === 'go' && this.cfg && m.seed === this.cfg.seed && this.phase === 'loading') this.go();
     else if (m.k === 'lobby') this.backToLobby();
+  }
+  /** Switch between playing and watching. */
+  setWatching(on: boolean) {
+    const s = this.seat;
+    if (s < 0 || !this.members[s]) return;
+    this.members[s] = { ...this.members[s]!, spec: on, locked: false };
+    if (this.isHost) this.broadcast(); else this.sendPick();
+    this.g.rerender();
   }
   /** Pick a fighter / ready up (`locked`). Guests send it to the host; the host updates the room. */
   setPick(pick: string, locked: boolean, alt = '') {
     const s = this.seat;
     if (s < 0 || !this.members[s]) return;
-    this.members[s] = { ...this.members[s]!, pick, locked, alt, name: this.g.me().name, fid: this.g.me().fid };
+    this.members[s] = { ...this.members[s]!, pick, locked, alt, name: this.g.me().name, fid: this.g.me().fid, spec: this.members[s]!.spec };
     if (this.isHost) this.broadcast(); else this.sendPick();
     this.g.rerender();
   }
   private sendPick() {
     const me = this.g.me(), cur = this.members[this.seat];
-    this.links[0]?.send({ k: 'pick', pick: cur?.pick ?? 'tether', locked: !!cur?.locked, name: me.name, alt: cur?.alt ?? '', fid: me.fid });
+    this.links[0]?.send({ k: 'pick', pick: cur?.pick ?? 'tether', locked: !!cur?.locked, name: me.name, alt: cur?.alt ?? '', fid: me.fid, spec: cur ? !!cur.spec : this.watchOnJoin });
   }
 
   // ---------------------------------------------------------------- match
@@ -459,8 +509,9 @@ export class Party {
     if (!m || !cfg) return;
     m.restart(cfg.seed);
     m.setLives(cfg.lives);
-    const humans = [0, 1, 2, 3].map((s) => !!this.members[s]);
+    const humans = [0, 1, 2, 3].map((s) => !!this.members[s] && !this.members[s]!.spec);
     const lock = new GroupLockstep(this.seat, this.links, humans, cfg.delay);
+    if (this.isHost) for (let s = 1; s < PARTY_SIZE; s++) if (this.members[s]?.spec) lock.addWatcher(s, 0);
     lock.match = m;
     lock.simulate = (raws) => this.g.simulate(raws);
     lock.running = true;

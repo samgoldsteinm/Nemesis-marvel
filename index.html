@@ -873,7 +873,13 @@
   /* Ranked (ranked.ts) */
   .rk-badge { display: inline-block; padding: 2px 8px; border: 1px solid var(--c); color: var(--c); border-radius: 3px; font: 600 13px var(--cond, sans-serif); letter-spacing: .04em; }
   .rk-badge b { text-transform: uppercase; }
-  .rk-line { margin: 4px 0 10px; } .rk-line .up { color: #7fe3a0; } .rk-line .down { color: #ff7a7a; }
+  .rk-line { margin: 4px 0 10px; }
+  .lb-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; max-width: 640px; }
+  .lb-list li { display: grid; grid-template-columns: 36px 1fr 90px 60px 60px; align-items: baseline; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,0.05); border-radius: 3px; }
+  .lb-list li.me { background: rgba(255,215,106,0.12); }
+  .lb-list .lb-n { font: 700 16px var(--cond); color: #ffd76a; } .lb-list b { font-family: var(--cond); letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lb-list .lb-t { font: 600 12px var(--cond); text-transform: uppercase; } .lb-list .lb-r { font: 700 16px var(--cond); text-align: right; } .lb-list small { color: var(--dim, #999); text-align: right; }
+  .lb-me { margin-top: 10px; } .rk-line .up { color: #7fe3a0; } .rk-line .down { color: #ff7a7a; }
   /* Party rooms (party.ts) */
   .party-screen .net-body { gap: 10px; }
   .pt-seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -897,6 +903,13 @@
     .pt-go .btn2, .pt-go .fight { padding: 6px 14px; font-size: 14px; min-height: 0; }
     .party-screen .note { margin: 0; font-size: 11px; }
   }
+  /* Replays (replay.ts) */
+  #replaybar { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30; display: none; align-items: center; gap: 6px; padding: 6px 10px; background: rgba(0,0,0,0.7); border-radius: 6px; }
+  #replaybar.on { display: flex; }
+  #replaybar .rb-tag { font: 700 12px var(--cond); color: #ff4a5a; letter-spacing: .12em; margin-right: 4px; animation: hmglow 1.6s ease-in-out infinite; }
+  #replaybar .pill.on { color: #ffd76a; border-color: #ffd76a; }
+  #replaybar .rb-prog { position: relative; width: 120px; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; overflow: hidden; }
+  #replaybar .rb-prog s { position: absolute; left: 0; top: 0; bottom: 0; background: #ffd76a; }
   #intro { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
   #intro.noskip .iskip { display: none; } /* breakthrough close-up: timed by the fight, not skippable */
   #intro.on { display: block; }

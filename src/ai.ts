@@ -428,12 +428,16 @@ export class CPU {
         // Grappler: no sprinting, no props unless they're right there; walk them down and clinch.
         if (close && oOpen) {
           if (o.danger) return false; // let the finisher logic take it
-          if (rnd < 0.25 && f.hasEnergy(20) && o.state !== 'guard') { this.faceO(); this.set('piledriver', 6, { hold: ['power'], press: ['grab'] }); return true; }
-          if (rnd < 0.8) { this.faceO(); this.set('clinch', 6, { press: ['grab'] }); return true; }
-          return false;
+          // A grappler, not a grab machine: throws are unblockable and beat punches, so at 80 % clinches Basalt's CPU
+          // won ~70 % of bouts on throws alone. Mix in his heavy strikes (hammer chain, Thunderclap) instead.
+          if (rnd < 0.15 && f.hasEnergy(20) && o.state !== 'guard') { this.faceO(); this.set('piledriver', 6, { hold: ['power'], press: ['grab'] }); return true; }
+          if (rnd < 0.45 || o.state === 'guard') { this.faceO(); this.set('clinch', 6, { press: ['grab'] }); return true; }
+          if (rnd < 0.6 && f.hasEnergy(30) && f.onGround) { this.faceO(); this.set('thunderclap', 26, { press: ['power', 'attack'] }); return true; }
+          this.set('hammer-chain', 34, { press: ['attack'], tapEvery: 10 });
+          return true;
         }
         if (dist > 5) {
-          if (dist < 8 && rnd < 0.12 && f.hasEnergy(25) && this.diff !== 'easy') { this.set('avalanche', 30, { move: this.toward() }); this.dashPending = 10; return true; }
+          if (dist < 8 && rnd < 0.12 && f.hasEnergy(25) && this.diff !== 'easy') { this.dashIn('avalanche', dist); return true; }
           this.set('walk-down', 22, { move: this.toward() });
           return true;
         }
@@ -509,7 +513,7 @@ export class CPU {
           return true;
         }
         if (close && oOpen && mobReady && rnd < 0.25) { this.set('swing-kick', 14, { press: ['mobility', 'attack'] }); return true; }
-        if (close && oOpen && o.state !== 'guard' && rnd < 0.6) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
+        if (close && oOpen && o.state !== 'guard' && rnd < 0.35) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
         return false;
       }
       case 'vanta': {

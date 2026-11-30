@@ -21,6 +21,8 @@ export const TIERS = [['Bronze', 0], ['Silver', 900], ['Gold', 1100], ['Platinum
 /** A report waits this long for the other side's. */
 export const PENDING_SECS = 900;
 const CODE = /^[A-Z0-9]{8}$/;
+/** Display names: letters, digits, space, _ - . (same rule as the game), 14 characters. */
+const cleanName = (v) => String(v ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 14);
 
 export function expected(a, b) { return 1 / (1 + Math.pow(10, (b - a) / 400)); }
 /** New ratings after a game between a and b (aWon: 1 or 0), each with its own K. */
@@ -49,7 +51,7 @@ async function player(store, id, season) {
   const p = (await store.get(`p:${id}`)) ?? freshPlayer(season);
   return rollSeason(p, season);
 }
-export function publicPlayer(id, p) { return { id, rating: p.rating, games: p.games, wins: p.wins, season: p.season, peak: p.peak, tier: tierOf(p.rating), placement: Math.max(0, PLACEMENT - p.games), last: p.last ?? null }; }
+export function publicPlayer(id, p) { return { id, name: p.name ?? '', rating: p.rating, games: p.games, wins: p.wins, season: p.season, peak: p.peak, tier: tierOf(p.rating), placement: Math.max(0, PLACEMENT - p.games), last: p.last ?? null }; }
 
 /**
  * A player's report of a finished ranked match. Returns { status: 'pending' | 'done' | 'void', me?, them? } or
@@ -57,7 +59,7 @@ export function publicPlayer(id, p) { return { id, rating: p.rating, games: p.ga
  */
 export async function report(store, body, now = Date.now()) {
   const id = String(body?.id ?? ''), opp = String(body?.opp ?? ''), winner = String(body?.winner ?? '');
-  const match = String(body?.match ?? ''), sum = String(body?.sum ?? ''), token = String(body?.token ?? '');
+  const match = String(body?.match ?? ''), sum = String(body?.sum ?? ''), token = String(body?.token ?? ''), name = cleanName(body?.name);
   if (!CODE.test(id) || !CODE.test(opp) || id === opp) return { error: 'bad ids', code: 400 };
   if (!/^[A-Za-z0-9:_-]{6,48}$/.test(match) || !/^[0-9a-f-]{1,24}$/i.test(sum) || token.length < 16 || token.length > 64) return { error: 'bad report', code: 400 };
   if (winner !== id && winner !== opp) return { error: 'bad winner', code: 400 };
@@ -71,7 +73,7 @@ export async function report(store, body, now = Date.now()) {
   if (done) return done.void ? { status: 'void' } : { status: 'done', me: done[id], them: done[opp] };
   const pend = await store.get(`m:${match}`);
   if (!pend || pend.by === id) {
-    await store.set(`m:${match}`, { by: id, opp, winner, sum }, PENDING_SECS);
+    await store.set(`m:${match}`, { by: id, opp, winner, sum, name }, PENDING_SECS);
     return { status: 'pending' };
   }
   if (pend.by !== opp || pend.opp !== id) return { error: 'not your match', code: 403 };
@@ -86,8 +88,8 @@ export async function report(store, body, now = Date.now()) {
   const aWon = winner === id ? 1 : 0;
   const [ra, rb] = elo(a.rating, b.rating, aWon, ka, kb);
   const da = ra - a.rating, db = rb - b.rating;
-  const upd = (p, r, won) => ({ ...p, rating: r, games: p.games + 1, wins: p.wins + won, peak: Math.max(p.peak, r) });
-  const na = upd(a, ra, aWon), nb = upd(b, rb, 1 - aWon);
+  const upd = (p, r, won, nm) => ({ ...p, name: nm || p.name || '', rating: r, games: p.games + 1, wins: p.wins + won, peak: Math.max(p.peak, r) });
+  const na = upd(a, ra, aWon, name), nb = upd(b, rb, 1 - aWon, pend.name);
   await store.set(`p:${id}`, na); await store.set(`p:${opp}`, nb);
   await store.zadd(`lb:${season}`, ra, id); await store.zadd(`lb:${season}`, rb, opp);
   const res = { [id]: { ...publicPlayer(id, na), delta: da }, [opp]: { ...publicPlayer(opp, nb), delta: db } };
@@ -102,7 +104,10 @@ export async function lookup(store, id, now = Date.now()) {
 /** The season's top players. */
 export async function top(store, n = 20, now = Date.now()) {
   const season = seasonOf(now);
-  return { season, ends: seasonEnds(season), top: (await store.ztop(`lb:${season}`, n)).map(([id, r]) => ({ id, rating: Number(r), tier: tierOf(Number(r)) })) };
+  const rows = await store.ztop(`lb:${season}`, n);
+  const out = [];
+  for (const [id, r] of rows) { const p = await store.get(`p:${id}`); out.push({ id, name: p?.name ?? '', rating: Number(r), tier: tierOf(Number(r)), games: p?.games ?? 0, wins: p?.wins ?? 0 }); }
+  return { season, ends: seasonEnds(season), top: out };
 }
 
 /** In-memory store (tests). */

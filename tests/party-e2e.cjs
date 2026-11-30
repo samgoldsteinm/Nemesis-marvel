@@ -86,6 +86,16 @@ const gpu = process.argv.includes('--gpu');
     tagOn.every(Boolean) && ta.tag && tb.tag && ta.fighters === tb.fighters && tagged && tb.desyncs === 0,
     `A ${JSON.stringify(ta)} · B ${JSON.stringify(tb)} (B is seat ${bSeat + 1})`);
 
+  // A spectator joins the running tag match with a watch link: gets the match mid-fight and follows it, 0 desyncs.
+  const D = await mk('D', `PD${run}DD`);
+  await D.evaluate((c) => window.__game.partyRoom().join(c, true), code);
+  const watching = await D.waitForFunction(() => window.__game.partyRoom().phase === 'fight' && window.__game.match?.tick > 0, null, { timeout: 120000 }).then(() => true, () => false);
+  await D.waitForTimeout(4000);
+  const [wa, wd] = [await P(A), await P(D)];
+  const spec = await D.evaluate(() => window.__game.partyRoom().members[window.__game.partyRoom().seat]?.spec);
+  report('Spectating: a viewer joins the running match by watch link and follows it in step (same fighters, same tag state, 0 desyncs)',
+    watching && spec === true && wd.fighters === wa.fighters && wd.tag && wd.desyncs === 0 && Math.abs(wa.tick - wd.tick) < 90 && wd.point === wa.point,
+    `host ${JSON.stringify(wa)} · viewer ${JSON.stringify(wd)}`);
   report('No page errors', errors.length === 0, errors.slice(0, 4).join(' | ') || 'none');
   await b.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASS');

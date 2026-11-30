@@ -1,0 +1,71 @@
+// Replays of the last fight. The sim is deterministic (online play depends on it), so a fight is fully described by
+// its starting set-up and every fighter's input on every tick (CPU decisions are recorded as the inputs they produced).
+// A state snapshot every 60 ticks is kept as well: mode-specific tweaks outside the sim's inputs (Arcade boss
+// resistance, Survival carry-over, the training dummy) are re-applied by restoring those keyframes, so a replay never
+// drifts. Recording costs a few bytes a tick plus one snapshot a second; only the last fight is kept.
+
+import type { Match } from './match';
+import type { RawState } from './input';
+import { encodeRaw, decodeRaw, snapshot, applySnapshot, type Frame, type Snapshot } from './netplay';
+import type { LayoutId } from './arena';
+import type { Mods } from './match';
+
+export interface ReplaySetup {
+  fighters: string[]; alts: string[];
+  /** Per fighter: '' or 'boss' (Basalt Prime, the Arcade/Survival boss body). */
+  special: string[]; arena: LayoutId; seed: number; lives: number; mods: Mods; tag: boolean;
+  /** Arena breakthroughs on (off in practice and multi-fighter matches). */
+  breakthroughs: boolean; hazards: boolean; title: string;
+}
+/** `rng`: the gameplay RNG state right before each tick's simulation (CPUs draw from it while deciding, and a replay
+ *  has no CPUs, so it is restored rather than re-derived). */
+export interface Replay { setup: ReplaySetup; frames: Frame[][]; rng: number[]; keys: Map<number, string>; ticks: number }
+
+const KEY_EVERY = 60;
+const MAX_TICKS = 60 * 60 * 8; // 8 minutes
+
+export class Recorder {
+  cur: Replay | null = null;
+  /** The last finished (or abandoned) fight. */
+  last: Replay | null = null;
+  /** Start a new recording (the match has just been (re)started at tick 0). */
+  begin(m: Match, setup: Omit<ReplaySetup, 'seed' | 'lives' | 'tag' | 'arena' | 'breakthroughs' | 'hazards'>) {
+    this.finish();
+    this.cur = { setup: { ...setup, seed: m.seed, lives: m.livesMax, tag: m.tag, arena: m.arena.layout, breakthroughs: m.breakthroughs, hazards: m.hazards }, frames: [], rng: [], keys: new Map(), ticks: 0 };
+  }
+  /** One tick's inputs (index = fighter), recorded before the tick is simulated. */
+  tick(m: Match, raws: RawState[]) {
+    const r = this.cur;
+    if (!r) return;
+    if (m.tick !== r.ticks || r.ticks >= MAX_TICKS) { this.finish(); return; } // out of step (resync, restart): stop
+    if (r.ticks % KEY_EVERY === 0) r.keys.set(r.ticks, JSON.stringify(snapshot(m)));
+    r.frames.push(raws.map(encodeRaw));
+    r.ticks++;
+  }
+  /** The RNG state just before the tick recorded last is simulated. */
+  rng(state: number) { const r = this.cur; if (r && r.rng.length < r.frames.length) r.rng.push(state); }
+  finish() { if (this.cur && this.cur.ticks > 30) this.last = this.cur; this.cur = null; }
+}
+
+/** Plays a replay back into a freshly built match (inputs per tick, keyframes restored on schedule). */
+export class Player {
+  t = 0;
+  paused = false;
+  speed = 1;
+  /** RNG state to restore before simulating the tick `next` just returned. */
+  rngNow = 0;
+  constructor(readonly rep: Replay) {}
+  get done() { return this.t >= this.rep.ticks; }
+  get progress() { return this.rep.ticks ? this.t / this.rep.ticks : 1; }
+  /** Inputs for the next tick (after restoring that tick's keyframe, if any), or null at the end. */
+  next(m: Match): RawState[] | null {
+    if (this.done) return null;
+    const k = this.rep.keys.get(this.t);
+    if (k) applySnapshot(m, JSON.parse(k) as Snapshot);
+    this.rngNow = this.rep.rng[this.t] ?? this.rngNow;
+    const f = this.rep.frames[this.t++];
+    return f.map(decodeRaw);
+  }
+  /** Jump back to the start (the caller restarts the match with the replay's seed first). */
+  rewind() { this.t = 0; }
+}

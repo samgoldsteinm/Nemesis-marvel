@@ -4,7 +4,7 @@
 // When the service isn't reachable (or not set up yet), ranked shows as unavailable and Quick Match still works.
 
 export interface RankInfo {
-  id: string; rating: number; games: number; wins: number; season: number; peak: number; tier: string; placement: number;
+  id: string; name?: string; rating: number; games: number; wins: number; season: number; peak: number; tier: string; placement: number;
   last: { season: number; rating: number; peak: number; tier: string } | null;
   delta?: number;
 }
@@ -51,7 +51,7 @@ export async function fetchMe(id: string): Promise<RankInfo | null> {
 }
 
 /** Report a finished ranked match and wait (up to ~2 min) for the opponent's report to settle it. */
-export async function reportResult(m: { match: string; id: string; opp: string; winner: string; sum: string }) {
+export async function reportResult(m: { match: string; id: string; opp: string; winner: string; sum: string; name?: string }) {
   if (ranked.result?.match === m.match) return;
   ranked.result = { match: m.match, state: 'pending' };
   ranked.onChange();
@@ -70,6 +70,19 @@ export async function reportResult(m: { match: string; id: string; opp: string; 
   if (ranked.result?.match === m.match) { ranked.result = { match: m.match, state: 'error' }; ranked.onChange(); }
 }
 
+export interface BoardRow { id: string; name: string; rating: number; tier: string; games: number; wins: number }
+export const board = { rows: null as BoardRow[] | null, season: 0, ends: 0, state: 'idle' as 'idle' | 'loading' | 'ok' | 'off' };
+/** This season's top 20 (the Leaderboard screen). */
+export async function fetchBoard() {
+  board.state = 'loading'; ranked.onChange();
+  try {
+    const r = await fetch(`${URL_}?top=1`, { cache: 'no-store' });
+    const j = await r.json();
+    if (!r.ok || !Array.isArray(j.top)) throw new Error('bad');
+    board.rows = j.top; board.season = j.season; board.ends = j.ends; board.state = 'ok';
+  } catch { board.state = 'off'; }
+  ranked.onChange();
+}
 export function rankBadge(r: RankInfo | null): string {
   if (!r) return '';
   const [name, , col] = tierOf(r.rating);
