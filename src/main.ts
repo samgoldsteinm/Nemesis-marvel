@@ -1101,7 +1101,7 @@ function renderStart() {
 const TITLE_ITEMS: [string, string, string, string][] = [
   ['arcade', '', 'Arcade', 'Climb a ladder of 7 fights · beat the boss'],
   ['survival', '', 'Survival', 'Endless waves · how far can you go?'],
-  ['vs', '', 'Versus', 'One on one · vs the CPU, or Player 2 when a second controller is connected'],
+  ['vs', '', 'Versus', 'One on one · the CPU, or Player 2 with a second controller'],
   ['ffa', '', 'Free-for-all', 'Four fighters, one floor · last one standing'],
   ['tag', '', '2v2 Tag', 'Two fighters a side · Guard + Jump tags your partner in'],
   ['online', '', 'Play Online', '1v1 with a friend · room code'],
