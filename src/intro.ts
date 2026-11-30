@@ -219,6 +219,27 @@ function loadClip(file: string): Promise<AudioBuffer | null> {
   }
   return p;
 }
+let spoken: AudioBufferSourceNode | null = null;
+/** Play one recorded line (menu dialogue: the Arcade story). Resolves to its length in seconds, 0 if there's none. */
+export async function speakLine(who: string, key: string): Promise<number> {
+  await loadManifest();
+  const c = manifest?.[who]?.[key];
+  if (!c) return 0;
+  const buf = await loadClip(c.f);
+  const ctx = audio.audioCtx(), bus = audio.voiceBus();
+  if (!buf || !ctx || !bus) return 0;
+  stopSpoken();
+  try {
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(bus); src.start();
+    spoken = src;
+    audio.duckMusic(0.55, c.s + 0.3);
+  } catch { return 0; }
+  return c.d;
+}
+export function stopSpoken() { try { spoken?.stop(); } catch { /* already stopped */ } spoken = null; }
+/** The voice manifest has a clip for this speaker and key (tests). */
+export async function hasLine(who: string, key: string) { await loadManifest(); return !!manifest?.[who]?.[key]; }
 /** Start fetching the manifest early (call at load). */
 export function preloadVoices() { void loadManifest(); }
 /** Resolves once the voice manifest (which sets the intro's shot lengths) is in. */

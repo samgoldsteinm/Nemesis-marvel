@@ -30,9 +30,9 @@ interface Authored {
 type Transform = (c: THREE.Color, role: 'cloth' | 'glow') => void;
 interface Universal { name: string; fn: Transform; tex: number; css: string; swatch: [string, string] }
 
-export const ALT_KIND: Record<string, 'arcade' | 'elite' | 'universal'> = { arcade: 'arcade', elite: 'elite', gilded: 'universal', noir: 'universal', spectre: 'universal', molten: 'universal', master: 'universal' };
+export const ALT_KIND: Record<string, 'arcade' | 'elite' | 'universal'> = { arcade: 'arcade', elite: 'elite', gilded: 'universal', noir: 'universal', spectre: 'universal', molten: 'universal', master: 'universal', contender: 'universal' };
 /** Every alt id, in menu order ('' = the fighter's classic colours). */
-export const ALT_IDS = ['', 'arcade', 'elite', 'gilded', 'noir', 'spectre', 'molten', 'master'];
+export const ALT_IDS = ['', 'arcade', 'elite', 'gilded', 'noir', 'spectre', 'molten', 'master', 'contender'];
 export function validAlt(v: unknown): string { const s = String(v ?? ''); return ALT_IDS.includes(s) ? s : ''; }
 
 const AUTHORED: Record<string, { arcade: Authored; elite: Authored }> = {
@@ -107,6 +107,15 @@ const UNIVERSAL: Record<string, Universal> = {
       c.getHSL(hsl);
       if (role === 'glow') { c.setHSL(hsl.h, 1, Math.max(0.62, hsl.l)); return; }
       c.setHSL(hsl.h, hsl.s * 0.12, Math.min(0.82, 0.34 + hsl.l * 0.55));
+    },
+  },
+  // Reach Gold in a ranked season (ranked.ts): deep navy with a gold edge.
+  contender: {
+    name: 'Contender', tex: 0x1c2440, css: 'sepia(.5) hue-rotate(185deg) saturate(1.6) brightness(.8)', swatch: ['#18203c', '#ffd76a'],
+    fn: (c, role) => {
+      c.getHSL(hsl);
+      if (role === 'glow') { c.setHSL(0.12, 1, Math.max(0.58, hsl.l)); return; }
+      c.setHSL(0.63, Math.min(0.7, hsl.s * 0.5 + 0.3), Math.min(0.34, 0.1 + hsl.l * 0.4));
     },
   },
   molten: {

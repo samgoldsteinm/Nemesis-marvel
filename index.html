@@ -694,6 +694,8 @@
   #touch .k-rage { right: 12px; bottom: 188px; width: 64px; height: 64px; background: rgba(255,70,20,0.75); }
   #touch .k-finish { right: 84px; bottom: 182px; width: 72px; height: 72px; background: rgba(20,20,20,0.85); border-color: #ffd34a; color: #ffd34a; }
   #touch .k-recover { right: 190px; bottom: 160px; width: 76px; height: 76px; background: rgba(40,170,110,0.75); }
+  #touch .k-tag { right: 12px; bottom: 262px; width: 60px; height: 60px; background: rgba(255,200,60,0.7); color: #1a1200; }
+  #touch.c-tag .k-tag { display: grid; }
   #touch.c-charge .k-charge, #touch.c-rage .k-rage, #touch.c-finish .k-finish, #touch.c-recover .k-recover { display: grid; animation: tkpulse 1s ease-in-out infinite; }
   #touch.c-charge .k-charge { animation: none; }
   @keyframes tkpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,0.0), 0 3px 10px rgba(0,0,0,0.35); } 50% { box-shadow: 0 0 0 8px rgba(255,255,255,0.18), 0 3px 10px rgba(0,0,0,0.35); } }
@@ -855,6 +857,23 @@
   .ffa-order span { font: 700 16px var(--cond, sans-serif); width: 36px; color: #ffd76a; }
   .ffa-order b { color: var(--c); font-family: var(--cond, sans-serif); letter-spacing: .04em; }
   .ffa-order small { color: var(--dim); margin-left: auto; }
+  /* Arcade story (story.ts): dialogue on the versus card, premise on the ladder, ending on the clear screen. */
+  .vc-story { display: grid; gap: 6px; margin: 8px 0 12px; max-width: 560px; cursor: pointer; }
+  .vc-story .st-line { margin: 0; padding: 6px 10px; background: rgba(0,0,0,0.6); border-right: 3px solid rgba(255,255,255,0.25); text-align: right; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; font-size: 15px; line-height: 1.35; }
+  .vc-story .st-line.s0 { border-right: none; border-left: 3px solid rgba(255,255,255,0.25); text-align: left; margin-right: 12%; }
+  .vc-story .st-line.s1 { margin-left: 12%; }
+  @media (max-height: 460px) { .vc-story .st-line { font-size: 13px; padding: 4px 8px; } .vc-story { gap: 4px; margin: 4px 0 8px; } }
+  .vc-story .st-line.on { opacity: 0.75; transform: none; }
+  .vc-story .st-line.cur { opacity: 1; border-color: #ffd76a; }
+  .vc-story .st-line b { display: block; font: 700 12px var(--cond, sans-serif); letter-spacing: .08em; }
+  .ar-premise { margin: 4px 0 10px; color: var(--dim, #aaa); font-style: italic; max-width: 640px; }
+  .ar-ending { margin: 10px 0 14px; max-width: 560px; }
+  .ar-ending p { margin: 0 0 8px; line-height: 1.45; }
+  .ar-ending .ar-endline { font-style: italic; color: #ffd76a; }
+  /* Ranked (ranked.ts) */
+  .rk-badge { display: inline-block; padding: 2px 8px; border: 1px solid var(--c); color: var(--c); border-radius: 3px; font: 600 13px var(--cond, sans-serif); letter-spacing: .04em; }
+  .rk-badge b { text-transform: uppercase; }
+  .rk-line { margin: 4px 0 10px; } .rk-line .up { color: #7fe3a0; } .rk-line .down { color: #ff7a7a; }
   #intro { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
   #intro.noskip .iskip { display: none; } /* breakthrough close-up: timed by the fight, not skippable */
   #intro.on { display: block; }

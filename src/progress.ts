@@ -83,13 +83,14 @@ export function unlockedAlts(fighter: string): string[] {
   if (progress.cleared.hard.includes(fighter)) out.push('elite');
   for (const c of CHALLENGES) if (challengeDone(c)) out.push(c.alt);
   if (trialsMastered(fighter)) out.push('master');
+  try { if (localStorage.getItem('bl.contender') === '1') out.push('contender'); } catch { /* storage optional */ }
   return ALT_IDS.filter((a) => out.includes(a));
 }
 export function isUnlocked(fighter: string, alt: string) { return unlockedAlts(fighter).includes(alt); }
 /** Every unlock as a stable id + label (for "NEW" notices). */
 function allUnlocks(): { id: string; label: string }[] {
   const l: { id: string; label: string }[] = [];
-  for (const c of ROSTER) for (const a of unlockedAlts(c.id)) if (a === 'arcade' || a === 'elite' || a === 'master') l.push({ id: `${c.id}:${a}`, label: `${c.name}: ${altName(c.id, a)} colours` });
+  for (const c of ROSTER) for (const a of unlockedAlts(c.id)) if (a === 'arcade' || a === 'elite' || a === 'master' || (a === 'contender' && c === ROSTER[0])) l.push({ id: `${c.id}:${a}`, label: `${c.name}: ${altName(c.id, a)} colours` });
   for (const c of CHALLENGES) if (challengeDone(c)) l.push({ id: `ch:${c.id}`, label: `${c.name} complete: ${c.reward}` });
   return l;
 }

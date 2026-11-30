@@ -43,6 +43,10 @@ export class Online {
   lock: Lockstep | null = null;
   code = '';
   error = '';
+  /** This room came from a ranked Quick Match (results are reported to the ranked service). */
+  ranked = false;
+  /** This device's friend code (sent with the lobby pick; names the player in ranked reports). */
+  fid = '';
   /** performance.now() when the current wait (loading / opponent) began; 0 = not waiting. */
   private waitSince = 0;
   private waitKey = '';
@@ -74,6 +78,7 @@ export class Online {
     this.link = link;
     const s = new OnlineSession(link);
     s.me.name = playerName;
+    s.me.fid = this.fid;
     this.session = s;
     s.onChange = () => this.g.rerender();
     s.onStart = (cfg) => this.beginMatch(cfg);
@@ -195,5 +200,6 @@ export class Online {
     this.lock?.dispose();
     this.link = null; this.session = null; this.lock = null;
     this.phase = 'idle';
+    this.ranked = false;
   }
 }

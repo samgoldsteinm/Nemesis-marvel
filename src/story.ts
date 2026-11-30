@@ -1,0 +1,194 @@
+// Story ladder (Arcade): a short original story per fighter, told between fights. The world: the Breakline is a
+// crack that runs under the city from the Foundry Roof. Every night the rooftop circuit climbs toward it, and
+// whoever reaches the top faces what the molten core pushes out: Basalt Prime, the core wearing stone.
+//
+// Per fighter: a premise (ladder screen), one exchange before each of the six fights (opponent, then the player's
+// reply; the ladder order is fixed per fighter, see arcade.ladderFor), a scene before the boss, and an ending.
+// Every spoken line has a voice clip: public/voices/<speaker>/s_<player>_<n>.mp3 (tools/voices/gen.py MODE=story).
+
+import { charById } from './characters';
+import { speakLine, stopSpoken } from './intro';
+
+export interface StoryLine { who: string; text: string }
+export interface Story {
+  premise: string;
+  /** Six fights: [opponent's line, player's reply]. */
+  fights: [string, string][];
+  /** Before the boss: [Basalt Prime, player]. */
+  boss: [string, string];
+  ending: { text: string; line: string };
+}
+
+export const STORY: Record<string, Story> = {
+  basalt: {
+    premise: "Something in the Foundry core has taken Basalt's shape. Basalt climbs to meet the stone that is not Basalt.",
+    fights: [
+      ['You walk slow for a man in a hurry, Basalt.', 'I am not in a hurry. The mountain is already where it needs to be.'],
+      ["They say there's a second you up top. Hotter than you.", 'Then I will cool it. Stand aside, Ember.'],
+      ["You can't swing at what you can't catch, big guy!", 'I do not need to catch you. Only to land once.'],
+      ['I smell old stone and fear. Which one is yours?', 'Neither. Hunt something else tonight, Vanta.'],
+      ["I've seen the top. Through a door. It looks just like you.", 'Then open your door and let me through.'],
+      ["The sky over the Foundry is red, Basalt. Turn back.", 'Stone does not turn. It waits, and then it falls.'],
+    ],
+    boss: ['I am what you were before the quarry cut you small.', 'Then I will be what is left after I break you.'],
+    ending: { text: 'Basalt pressed both hands into the core until the molten thing cooled into a mountain that never moved again. At dawn Basalt walked down the stairs, slowly, as always.', line: 'Some stone should stay buried.' },
+  },
+  tether: {
+    premise: 'The circuit keeps a map of every rooftop line in the city. Tether wants it, and the prize at the top is the only way in.',
+    fights: [
+      ['Nice rope. Shame about the neck it is attached to.', "It's a line, Vanta. And it's about to be around your ankles."],
+      ['I can open a door to anywhere. Why climb?', "Because doors don't count, Rift. You've got to earn the view."],
+      ["The wind up here isn't your friend, Tether.", "The wind's everyone's friend. You just have to tie it down."],
+      ['Steel bends toward me. Your hooks are steel.', "Then I'll swing on your pull. Thanks for the lift, Magna."],
+      ["I'll be behind you before you finish that sentence.", "Good. I like a fight that's over before the punchline."],
+      ['Your lines burn, Tether. Everything burns up here.', "Then I'll swing faster than you can light them."],
+    ],
+    boss: ['Little spider. Your threads cannot hold a mountain.', "One thread, no. A hundred? Watch me."],
+    ending: { text: 'With the map in hand, Tether strung a single line from the Rooftop to the Overpass, then another, then a hundred. By summer the whole city could cross without touching the street.', line: 'Every roof in town, connected. You are welcome.' },
+  },
+  aerin: {
+    premise: 'The breach is bending the weather. Storms with no clouds. Aerin Volt climbs to set the sky straight.',
+    fights: [
+      ['Lightning is just metal looking for a home. I am the home.', "Then you're about to get very crowded, Magna."],
+      ["Storms are loud. I'm quiet. Guess who lands first?", "The one standing in the rain. That's you, Shunt."],
+      ['Ever been struck by your own lightning? It tickles.', "Ember, you're not lightning. You're a lit match."],
+      ["Race you up the next tower? Loser's grounded.", "You don't race a storm, Tether. You get out of its way."],
+      ['Birds fly high. Cats wait for them to come down.', "I'm not coming down, Vanta. You'll have to jump."],
+      ['I could send you straight to the core right now.', "Don't. I want to walk in through the front door, Rift."],
+    ],
+    boss: ['The sky belongs to the fire now, little kite.', "The sky doesn't belong to anyone. Let me remind it."],
+    ending: { text: 'When the core went quiet, the clouds came back over the Foundry Roof for the first time in years. Aerin flew through the first real rain until the lightning ran out.', line: 'There it is. Weather, the way it should be.' },
+  },
+  shunt: {
+    premise: "Shunt keeps slipping out of place: a step here, a lost second there. The pull is coming from the core. Shunt means to stop it.",
+    fights: [
+      ['You flicker like a bad bulb. Hold still and burn.', "I can't hold still, Ember. That's the problem."],
+      ['Where are you going to be in a second? I want to tie it down.', "Nowhere you can reach. I don't know either."],
+      ["Something about you is wrong. I like hunting wrong things.", "Then you're hunting the core, Vanta. I'm just its echo."],
+      ["We're the same, you and me. We go through.", "No, Rift. You open doors. I fall through them."],
+      ['Your blinks scramble my compass. Stop it.', "I'm trying to, Aerin. That's why I'm climbing."],
+      ['Every time you teleport, my field feels it.', "Then you know what's pulling me, Magna. Get out of the way."],
+    ],
+    boss: ['You are mine, displaced one. You always fall back to me.', "Not this time. This time I stay where I land."],
+    ending: { text: 'With the core sealed, Shunt stood on the Foundry Roof and did not move for an hour. No blinks, no lost seconds. Just the sunrise, in one place.', line: 'Huh. So this is what still feels like.' },
+  },
+  vanta: {
+    premise: 'Vanta has hunted everything on these rooftops. The thing at the top is the only prey left worth the climb.',
+    fights: [
+      ['Every door leads somewhere you don\'t want to be, Vanta.', "Then I'll walk through them all until one leads to you."],
+      ['I can see you from up here, cat.', "Everyone can see lightning, Aerin. Nobody sees me."],
+      ['Claws are iron, too. Come closer.', "My claws are faster than your pull, Magna. Test it."],
+      ["Hunt me? I'm the thing that isn't there.", "Everything that's there leaves a scent, Shunt. Even you."],
+      ["You hunt in the dark. I am the light.", "Then I'll put you out, Ember. Quietly."],
+      ['Cats get stuck in trees. And lines.', "And then they jump down on whoever set the trap."],
+    ],
+    boss: ['You hunt? I am the mountain the hunters vanish into.', "Then you've never met a hunter who comes back out."],
+    ending: { text: 'Vanta left four claw marks across the cooling core and walked off into the dark before anyone could ask what Vanta had found. The marks are still there.', line: 'Best hunt of my life. Now, who is next?' },
+  },
+  magna: {
+    premise: "There is iron in the Foundry core, more than the city has ever seen. Magna intends to own all of it.",
+    fights: [
+      ['I can feel your field from three roofs away.', "Then you can feel it pulling you in, Shunt. Come."],
+      ['Iron melts, Magna. I know exactly how hot.', "And then it hardens into whatever shape I choose."],
+      ['My hooks are steel, sure. But my aim is my own.', "Your aim is mine the moment I want it, Tether."],
+      ['Claws are just sharp iron. Pull them. I dare you.', "You don't dare me, Vanta. You obey the field."],
+      ["Send your shards through my portals. They come back.", "Then I'll catch them, Rift, and send them twice."],
+      ['Lightning loves metal. You are made of it.', "Lightning loves me, Aerin. There is a difference."],
+    ],
+    boss: ['My iron answers no one, Lodestone.', "Everything answers me. Even you. Especially you."],
+    ending: { text: 'Magna lifted the iron heart of the core into the air and held it there. Every girder in the city leaned a little toward the Foundry Roof that night, and stayed that way.', line: 'Mine. All of it.' },
+  },
+  ember: {
+    premise: 'Ember worked the Foundry floor the night the core first broke. The fire never left. Ember climbs to put it back where it belongs.',
+    fights: [
+      ["Hot hands, slow feet. I'll be done before you warm up.", "I'm always warm, Tether. That's what scares you."],
+      ["You glow like a target in the dark.", "That's the idea, Vanta. Come and get burned."],
+      ["I'll open a door. You'll walk into your own fire.", "My fire knows me, Rift. It won't hurt me. You, though."],
+      ['Rain puts out fires, Ember. I bring the rain.', "Steam's just fire that learned to fly, Aerin."],
+      ['Heat makes iron soft. Thanks for the help.', "Soft iron still burns, Magna. Hold it and see."],
+      ['I blink past fire. It never touches me.', "It doesn't have to touch you, Shunt. It only has to spread."],
+    ],
+    boss: ['You carry my fire, foundry worker. Give it back.', "Gladly. All of it. Right into your core."],
+    ending: { text: 'Ember poured every flame back into the core and watched it close. For the first time in years, Ember\'s hands were cool. Ember kept a small fire going anyway. Just in case.', line: 'Back where you belong. Stay there.' },
+  },
+  rift: {
+    premise: 'Rift has opened doors into every corner of the city except one: the core. Rift wants to know what is on the other side.',
+    fights: [
+      ["Doors, doors. I go over them, Rift.", "Then I'll open one in the sky, Aerin, right under you."],
+      ['Your portals warp my field. Close them.', "Never, Magna. Every closed door is a wasted door."],
+      ["Your doors and my blinks. One of us goes too far.", "That's always been you, Shunt. I know where I'm going."],
+      ['Step through your little door. I will melt the frame.', "Melt it. I'll make another one behind you, Ember."],
+      ["Lines don't care about doors. They go straight through.", "Then tie one round my door, Tether. See where it ends up."],
+      ['I followed your doors all night. Every one smelled of fear.', "That was yours, Vanta. Doors carry smells both ways."],
+    ],
+    boss: ['There is no door into me, little doorkeeper.', "There's a door into everything. I just have to knock hard enough."],
+    ending: { text: "Rift opened a door into the core at last. On the other side was another rooftop, another city, and another circuit climbing toward another crack. Rift smiled and stepped through.", line: 'Oh, this is going to be fun.' },
+  },
+};
+
+// ------------------------------------------------------------------ dialogue on the versus card
+
+export interface TalkLine extends StoryLine { key: string; side: 0 | 1 }
+/** The exchange before Arcade fight `rung` (0–5), or the boss scene. Speakers: the opponent, then the player. */
+export function fightLines(player: string, opp: string, rung: number, boss: boolean): TalkLine[] {
+  const s = STORY[player];
+  if (!s) return [];
+  if (boss) return [
+    { who: 'basalt', text: s.boss[0], key: `s_${player}_bo`, side: 1 },
+    { who: player, text: s.boss[1], key: `s_${player}_bp`, side: 0 },
+  ];
+  const f = s.fights[rung];
+  if (!f) return [];
+  return [
+    { who: opp, text: f[0], key: `s_${player}_f${rung}o`, side: 1 },
+    { who: player, text: f[1], key: `s_${player}_f${rung}p`, side: 0 },
+  ];
+}
+export function endingOf(player: string) { return STORY[player]?.ending ?? null; }
+export function premiseOf(player: string) { return STORY[player]?.premise ?? ''; }
+
+/**
+ * Plays an exchange line by line into `.vc-story` (voiced when voices are on): each line shows as its speaker
+ * starts, the next follows when the clip ends. Tapping the strip (or `next()`) skips ahead; the FIGHT button works
+ * at any time. Menu-time only: nothing here touches the match.
+ */
+export class StoryTalk {
+  private lines: TalkLine[] = [];
+  private i = -1;
+  private timer = 0;
+  private root: HTMLElement | null = null;
+  private voice = true;
+  private gen = 0;
+  /** Lines shown so far (tests). */
+  shown = 0;
+  start(root: HTMLElement | null, lines: TalkLine[], voice: boolean, bossName = '') {
+    this.stop();
+    this.root = root?.querySelector('.vc-story') ?? null;
+    if (!this.root || !lines.length) return;
+    this.lines = lines; this.voice = voice; this.i = -1; this.shown = 0;
+    this.root.innerHTML = lines.map((l) => `<p class="st-line s${l.side}"><b style="color:${charById(l.who).color}">${l.who === 'basalt' && bossName ? bossName : charById(l.who).name}</b><span>${l.text}</span></p>`).join('');
+    this.root.addEventListener('click', this.onTap);
+    this.timer = window.setTimeout(() => this.next(), 350);
+  }
+  private onTap = (e: Event) => { e.stopPropagation(); this.next(); };
+  /** Show the next line (or nothing once all are shown). */
+  next() {
+    window.clearTimeout(this.timer);
+    if (!this.root || this.i >= this.lines.length - 1) return;
+    this.i++;
+    this.shown = this.i + 1;
+    const els = this.root.querySelectorAll<HTMLElement>('.st-line');
+    els.forEach((el, k) => { el.classList.toggle('on', k <= this.i); el.classList.toggle('cur', k === this.i); });
+    const l = this.lines[this.i], gen = ++this.gen;
+    const fallback = 0.9 + l.text.length * 0.05;
+    const after = (secs: number) => { if (gen === this.gen) this.timer = window.setTimeout(() => this.next(), (Math.max(secs, 0.6) + 0.45) * 1000); };
+    if (this.voice) void speakLine(l.who, l.key).then((d) => after(d || fallback)); else after(fallback);
+  }
+  stop() {
+    window.clearTimeout(this.timer);
+    this.gen++;
+    this.root?.removeEventListener('click', this.onTap);
+    this.root = null;
+    stopSpoken();
+  }
+}

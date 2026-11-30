@@ -1588,6 +1588,61 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `pads 1+3 → ${seats.join(' ')} · pads 1–4 → ${seats4.join(' ')}` };
   });
 
+  await check('Story ladder: every fighter has a premise, six fight exchanges naming their real Arcade opponents, a boss scene and an ending, every line voiced; the versus card plays the exchange and the clear screen shows the ending', async () => {
+    const S = await import('/src/story.ts');
+    const A = await import('/src/arcade.ts');
+    const man = await (await fetch('/voices/manifest.json')).json();
+    const ids = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift'];
+    const missing = [], names = [];
+    for (const p of ids) {
+      const lad = A.ladderFor(p, 'standard');
+      lad.forEach((r, i) => {
+        for (const l of S.fightLines(p, r.opp, i, r.boss)) { const c = man[l.who]?.[l.key]; if (!c || !(c.d > 0.4)) missing.push(`${l.who}:${l.key}`); }
+      });
+      const st = S.STORY[p];
+      if (!st.premise || !st.ending.text || !man[p]?.[`s_${p}_end`]) missing.push(p + ':end');
+      // The opponent's line is spoken by that rung's opponent.
+      lad.slice(0, 6).forEach((r, i) => { const l = S.fightLines(p, r.opp, i, false)[0]; if (l.who !== r.opp) names.push(`${p}#${i}`); });
+    }
+    const G = T.G;
+    G.act('arcade'); G.act('pick', 'magna'); G.act('confirm');
+    const premise = !!document.querySelector('.ar-premise');
+    G.act('arc-go');
+    const card = G.screen === 'vscard' && !!document.querySelector('.vc-story .st-line');
+    await new Promise((r) => setTimeout(r, 500));
+    const first = document.querySelectorAll('.vc-story .st-line.on').length;
+    document.querySelector('.vc-story').click();
+    const second = document.querySelectorAll('.vc-story .st-line.on').length;
+    G.act('arc-quit');
+    const pass = !missing.length && !names.length && premise && card && first >= 1 && second === 2;
+    return { pass, info: `${missing.length} unvoiced ${missing.slice(0, 4).join(' ')} · wrong speaker ${names.join(' ')} · premise ${premise} · card ${card}, lines shown ${first} → tap → ${second}` };
+  });
+
+  await check('Ranked: Elo maths, placement, seasons and tiers; a result counts only when both players report the same winner and final state; ids are bound to their device token; dev service answers', async () => {
+    const C = await import('/api/_rankcore.js');
+    const s = C.memoryStore();
+    const [a1, b1] = C.elo(1000, 1000, 1);
+    const eloOk = a1 === 1016 && b1 === 984 && C.elo(1400, 1000, 1)[0] < 1404;
+    const base = { match: 'ABCDE-123', id: 'AAAAAAAA', opp: 'BBBBBBBB', winner: 'AAAAAAAA', sum: '1f2e', token: 'a'.repeat(32) };
+    const p1 = await C.report(s, base);
+    const forged = await C.report(s, { ...base, id: 'AAAAAAAA', token: 'b'.repeat(32) });
+    const p2 = await C.report(s, { ...base, id: 'BBBBBBBB', opp: 'AAAAAAAA', token: 'c'.repeat(32) });
+    const again = await C.report(s, base);
+    const done = p1.status === 'pending' && forged.code === 403 && p2.status === 'done' && p2.me.rating === 968 && p2.them.rating === 1032 && again.status === 'done' && again.me.delta === 32;
+    // Disagreement voids the match.
+    await C.report(s, { ...base, match: 'ABCDE-124' });
+    const v = await C.report(s, { ...base, match: 'ABCDE-124', id: 'BBBBBBBB', opp: 'AAAAAAAA', winner: 'BBBBBBBB', token: 'c'.repeat(32) });
+    const voidOk = v.status === 'void' && (await C.lookup(s, 'AAAAAAAA')).rating === 1032;
+    // Placement ends after 5 games (K 64 → 32); a new season halves the distance to 1000.
+    const p = C.rollSeason({ rating: 1400, games: 30, wins: 20, season: 1, peak: 1450, last: null }, 2);
+    const seasonOk = p.rating === 1200 && p.games === 0 && p.last.tier === 'Platinum' && C.tierOf(1099) === 'Silver' && C.tierOf(1100) === 'Gold' && C.band(0) === 100 && C.band(60) === 800;
+    const top = await C.top(s);
+    const lbOk = top.top[0].id === 'AAAAAAAA';
+    const dev = await (await fetch('/api/ranked?id=CCCCCCCC')).json();
+    const devOk = dev.rating === 1000 && dev.placement === 5;
+    const pass = eloOk && done && voidOk && seasonOk && lbOk && devOk;
+    return { pass, info: `elo ${eloOk} · two reports → done ${done} (forged id refused) · mismatch → void ${voidOk} · seasons/tiers/band ${seasonOk} · leaderboard ${lbOk} · dev service ${devOk}` };
+  });
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {
     const I = await import('/src/intro.ts');
     const man = await (await fetch('/voices/manifest.json')).json();

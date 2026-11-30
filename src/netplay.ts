@@ -332,7 +332,7 @@ const MAX_DELAY = 10;
 
 // ------------------------------------------------------------------ lobby session
 /** `alt`: colour scheme id (alts.ts), purely visual — each side builds the other's look from it. */
-export interface SideState { pick: string; locked: boolean; name?: string; alt?: string }
+export interface SideState { pick: string; locked: boolean; name?: string; alt?: string; fid?: string }
 export interface MatchCfg { seed: number; p1: string; p2: string; arena: string; lives: number; delay: number }
 /**
  * Lobby protocol (all reliable + ordered, see NetLink.send): 'pick' {pick, locked} from either side; 'cfg'
@@ -373,7 +373,7 @@ export class OnlineSession {
   get side(): 0 | 1 { return this.isHost ? 0 : 1; }
   private onMsg(m: NetMsg) {
     switch (m.k) {
-      case 'pick': this.them = { pick: String(m.pick), locked: !!m.locked, name: cleanName(m.name), alt: validAlt(m.alt) }; this.onChange(); break;
+      case 'pick': this.them = { pick: String(m.pick), locked: !!m.locked, name: cleanName(m.name), alt: validAlt(m.alt), fid: String(m.fid ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) }; this.onChange(); break;
       case 'cfg': if (!this.isHost) { this.arena = String(m.arena); this.lives = Number(m.lives); this.onChange(); } break;
       case 'start': {
         if (this.isHost) break;
@@ -390,7 +390,7 @@ export class OnlineSession {
       case 'lobby': this.resetLobby(); this.onLobby(); this.onChange(); break;
     }
   }
-  sendPick() { this.link.send({ k: 'pick', pick: this.me.pick, locked: this.me.locked, name: this.me.name || '', alt: this.me.alt || '' }); }
+  sendPick() { this.link.send({ k: 'pick', pick: this.me.pick, locked: this.me.locked, name: this.me.name || '', alt: this.me.alt || '', fid: this.me.fid || '' }); }
   sendCfg() { if (this.isHost) this.link.send({ k: 'cfg', arena: this.arena, lives: this.lives }); }
   /** Our player name changed: tell the opponent. */
   setName(name: string) { this.me = { ...this.me, name }; if (this.link.open) this.sendPick(); this.onChange(); }

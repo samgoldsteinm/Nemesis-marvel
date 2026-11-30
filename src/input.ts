@@ -338,8 +338,8 @@ export function isTouchActive() {
 }
 
 /** What the touch HUD should offer right now (set by the game each frame). */
-export interface TouchContext { rage: boolean; finish: boolean; recover: boolean; holding: boolean; charge: boolean; guarding: boolean }
-let touchCtx: TouchContext = { rage: false, finish: false, recover: false, holding: false, charge: false, guarding: false };
+export interface TouchContext { rage: boolean; finish: boolean; recover: boolean; holding: boolean; charge: boolean; guarding: boolean; tag?: boolean }
+let touchCtx: TouchContext = { rage: false, finish: false, recover: false, holding: false, charge: false, guarding: false, tag: false };
 let touchRootEl: HTMLElement | null = null;
 export function setTouchContext(c: TouchContext) {
   const prev = touchCtx;
@@ -350,6 +350,7 @@ export function setTouchContext(c: TouchContext) {
   if (c.finish !== prev.finish) root.classList.toggle('c-finish', c.finish);
   if (c.recover !== prev.recover) root.classList.toggle('c-recover', c.recover);
   if (c.charge !== prev.charge) root.classList.toggle('c-charge', c.charge);
+  if (!!c.tag !== !!prev.tag) root.classList.toggle('c-tag', !!c.tag);
   if (c.holding !== prev.holding) { const g = root.querySelector('.k-grab .lb'); if (g) g.textContent = c.holding ? 'THROW' : 'GRAB'; }
 }
 
@@ -374,6 +375,7 @@ export function installTouch(root: HTMLElement) {
       ${btn('k-rage ctx', 'RAGE', '🔥')}
       ${btn('k-finish ctx', 'FINISH', '☠')}
       ${btn('k-recover ctx', 'RECOVER', '⇧')}
+      ${btn('k-tag ctx', 'TAG', '⇄')}
     </div>
     <button class="tk tpause" aria-label="Pause">❚❚</button>`;
   if (!isTouch) root.style.display = 'none';
@@ -438,6 +440,7 @@ export function installTouch(root: HTMLElement) {
   add('.k-rage', ['power']);
   add('.k-finish', ['power', 'grab']);
   add('.k-recover', ['mobility', 'power']);
+  add('.k-tag', ['guard', 'jump']); // 2v2 Tag: the Guard + Jump chord
   add('.tpause', [], { pause: true });
   const recompute = () => {
     for (const a of ACTIONS) touchState.down[a] = false;

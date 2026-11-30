@@ -11,6 +11,7 @@ import { ROSTER, CharacterDef, charById } from './characters';
 import { LAYOUTS, LayoutId } from './arena';
 import { comicOf, faceOf, bustOf } from './portraits';
 import { skinDef, altCss, altName } from './alts';
+import { premiseOf, endingOf } from './story';
 import { progress, saveProgress, trackTick, takeNewUnlocks, Tier, TrackCtx, MatchEnd } from './progress';
 
 export interface Rung { opp: string; diff: Difficulty; arena: LayoutId; resist: number; boss: boolean }
@@ -181,6 +182,7 @@ export function renderLadder(): string {
       <div class="topbar"><button class="pill" data-nav data-act="arc-back">← Fighters</button><h2>Arcade <small>${r.tier === 'hard' ? 'Hard ladder' : 'Standard ladder'}</small></h2>
         <div class="seg ar-tier">${(['standard', 'hard'] as Tier[]).map((t) => `<button class="segbtn ${r.tier === t ? 'on' : ''}" data-nav data-act="arc-tier" data-arg="${t}">${t === 'hard' ? 'Hard' : 'Standard'}</button>`).join('')}</div></div>
       <div class="ar-me" style="--c:${p.color}">${img(faceOf(p), 'ar-meimg', altCss(p, r.alt), p.name)}<div><b>${p.name}</b><small>${altName(p.id, r.alt)} colours · ${ARCADE_LIVES} lives per fight · best ${best ? `fight ${best}/7` : '—'}${cleared ? ' · ✓ cleared' : ''}</small></div></div>
+      ${premiseOf(r.player) ? `<p class="ar-premise">${premiseOf(r.player)}</p>` : ''}
       <div class="ar-ladder">${r.ladder.map((g, i) => `
         <div class="ar-rung ${i === r.rung ? 'cur' : i < r.rung ? 'done' : ''} ${g.boss ? 'boss' : ''}" style="--c:${(g.boss ? bossDef() : charById(g.opp)).color}">
           <span class="ar-n">${g.boss ? '★' : i + 1}</span>
@@ -208,7 +210,7 @@ export function renderVersusCard(): string {
       <div class="vc-info">
         <div class="vc-name">${o.name}</div>
         <div class="vc-title">${o.title}</div>
-        <p class="vc-taunt">“${tauntFor(g, r.player)}”</p>
+        ${premiseOf(r.player) ? '<div class="vc-story" role="log" aria-live="polite"></div>' : `<p class="vc-taunt">“${tauntFor(g, r.player)}”</p>`}
         <div class="row-btns"><button class="btn2 primary" data-nav data-act="arc-fight">FIGHT ▶</button><button class="btn2" data-nav data-act="arc-quit">Quit</button></div>
       </div>
     </div>`;
@@ -226,6 +228,7 @@ export function renderArcadeResult(how: string): string {
         <p class="kicker">${how} · ${r.tier === 'hard' ? 'Hard ladder' : 'Standard ladder'}</p>
         <h1 class="result-big">Arcade clear!</h1>
         <p class="sub">${p.name} beat all ${r.ladder.length} fights${r.continues ? ` (${r.continues} continue${r.continues > 1 ? 's' : ''})` : ' without a continue'}.</p>
+        ${endingOf(r.player) ? `<div class="ar-ending"><p>${endingOf(r.player)!.text}</p><p class="ar-endline">“${endingOf(r.player)!.line}”</p></div>` : ''}
         ${unlockList(r.fresh)}
         <div class="row-btns"><button class="btn2 primary" data-nav data-act="rewards">Rewards</button><button class="btn2" data-nav data-act="arc-again">Play again</button><button class="btn2" data-nav data-act="arc-quit">Main menu</button></div>
       </div>
@@ -247,5 +250,7 @@ export function renderArcadeResult(how: string): string {
     </div>`;
 }
 
+/** The boss's display name (story dialogue). */
+export function arcadeBossName() { return bossDef().name; }
 /** HUD label for the CPU side. */
 export function arcadeCpuLabel() { const r = arcade.run; if (!r) return ''; return r.cur.boss ? 'BOSS' : `FIGHT ${r.rung + 1}/${r.ladder.length} · ${r.cur.diff}`; }

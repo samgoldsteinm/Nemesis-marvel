@@ -59,7 +59,7 @@ online pieces settled.
 - **Size:** large (about 3–4 sessions). **Risk:** high: it touches most systems, so the refactor lands alone
   first.
 
-## 8. Story ladder
+## 8. Story ladder — DONE (see HANDOVER)
 
 **Goal:** a short story per fighter told between arcade fights.
 
@@ -72,7 +72,7 @@ online pieces settled.
   completes.
 - **Size:** medium; most of the effort is writing and voicing. **Risk:** low.
 
-## 9. Ranked online
+## 9. Ranked online — DONE (needs a Redis store connected in Vercel to go live; see HANDOVER)
 
 **Goal:** a reason to keep playing online.
 

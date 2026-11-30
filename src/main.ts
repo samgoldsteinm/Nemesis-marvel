@@ -34,10 +34,14 @@ import { Training, renderTrainingMenu } from './training';
 import { Tutorial } from './tutorial';
 import { Trials, renderTrialsScreen } from './trials';
 import { FfaHud, ffaLineup, renderFfaResult } from './ffa';
+import { ranked, fetchMe, reportResult, rankBadge, rankResultLine, RANK_LIVES, TIERS } from './ranked';
+import { checksum } from './netplay';
+import { StoryTalk, fightLines, endingOf } from './story';
+import { speakLine, stopSpoken } from './intro';
 import { defaultPartner, nextPartner, renderTagResult } from './tag';
 import { waveFor, survival, survivalBegin, survivalEnd, survivalOppDef, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalCpuLabel } from './survival';
 // Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
-import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
+import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, arcadeBossName, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
 import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked } from './progress';
 import { renderRewards, rewardsState, altPicker, RewardsTab } from './rewards';
 import { skinDef, altCss, validAlt } from './alts';
@@ -647,7 +651,16 @@ const online = new Online({
   },
   cutIntro: () => { if (intro) { intro.finish(); intro = null; } },
   match: () => match,
-  simulate: (pair) => { forced[0] = pair[0]; forced[1] = pair[1]; simTick(); forced[0] = forced[1] = null; },
+  simulate: (pair) => {
+    forced[0] = pair[0]; forced[1] = pair[1]; simTick(); forced[0] = forced[1] = null;
+    // Ranked: report the final result once (match id = room + seed; both sides send the same final-state checksum).
+    const s = online.session;
+    if (online.ranked && match?.ended && match.finalBout && s?.them.fid && rankedSent !== match.seed) {
+      rankedSent = match.seed;
+      const mine = match.ended.winner.idx === online.side;
+      void reportResult({ match: `${online.code}-${match.seed}`, id: friends.id, opp: s.them.fid, winner: mine ? friends.id : s.them.fid, sum: (checksum(match) >>> 0).toString(16) });
+    }
+  },
   sample: () => {
     if (!match || (screen !== 'none' && screen !== 'pause')) return emptyRaw();
     if (screen === 'pause') return emptyRaw();
@@ -660,16 +673,20 @@ const online = new Online({
   onFight: () => { trackers.forEach((t) => t.reset()); paused = false; if (screen !== 'none' && screen !== 'pause') showScreen('none'); },
   leave: () => { endIntro(); sceneWarm = true; if (match) { match.dispose(); match = null; } hud.show(false); touchRoot.classList.add('off'); paused = false; setup.mode = 'cpu'; startMusic('menu'); },
 });
+let rankedSent = -1;
+let rankFetching = false;
 /** Quick Match: random opponent over the relay; it hosts/joins an ordinary room, then the online lobby takes over. */
 const qm = new QuickMatch({
   host: () => { online.host(); return online.code; },
   join: (code) => online.join(code),
   drop: () => { online.close(); online.error = ''; if (qm.searching) showScreen('online'); },
-  connected: () => online.connected,
+  connected: () => { const c = online.connected; if (c && qm.ranked) { online.ranked = true; if (online.isHost) online.session?.setCfg(online.session.arena, RANK_LIVES); } return c; },
   onChange: () => { if (screen === 'online') rerender(); },
 });
+ranked.onChange = () => { if (screen === 'online' || screen === 'result' || screen === 'profile') rerender(); };
 // ------------------------------------------------------------ friends (see friends.ts)
 const friends = new Friends();
+online.fid = friends.id;
 let friendsReturn: Screen = 'title';
 const STATUS_TXT: Record<string, string> = { menu: 'Online', room: 'In an online room', match: 'In a match', off: 'Offline' };
 function friendRows() {
@@ -798,6 +815,7 @@ function onlineAct(a: string, arg?: string): boolean {
   return false;
 }
 function renderOnline() {
+  if (ranked.status === 'unknown' && !rankFetching) { rankFetching = true; void fetchMe(friends.id).finally(() => { rankFetching = false; }); }
   const err = online.error ? `<p class="net-err">${online.error}</p>` : '';
   if (qm.searching) {
     const n = qm.others;
@@ -806,7 +824,7 @@ function renderOnline() {
       <div class="topbar"><button class="pill" data-nav data-act="qm-cancel">← Cancel</button><h2>Quick match</h2><span></span></div>
       <div class="net-body qm-body">
         <div class="qm-radar"><span></span><span></span><span></span></div>
-        <p class="net-status"><span class="dot ${qm.stage !== 'search' ? 'ok' : ''}"></span>${qm.stage === 'search' ? 'Searching for an opponent…' : 'Opponent found, connecting…'}</p>
+        <p class="net-status"><span class="dot ${qm.stage !== 'search' ? 'ok' : ''}"></span>${qm.stage === 'search' ? (qm.ranked ? `Searching for a ranked opponent near ${qm.rating}…` : 'Searching for an opponent…') : 'Opponent found, connecting…'}</p>
         <p class="note">${n ? `${n} other player${n === 1 ? '' : 's'} searching` : 'No one else is searching right now. Keep this open, or invite a friend.'} · ${qm.seconds}s</p>
       </div>
     </div>`;
@@ -819,6 +837,7 @@ function renderOnline() {
         <div class="net-me"><span>Playing as</span><b>${playerName || 'no name yet'}</b><button class="pill" data-nav data-act="profile">${playerName ? 'Change name' : 'Set your name'}</button><button class="pill" data-nav data-act="friends">👥 Friends</button></div>
         <div class="net-cards">
           <div class="net-card"><h3>Quick match</h3><p>Play the next person who's also searching. No code needed.</p><button class="btn2 primary" data-nav data-act="qm-start">Find opponent</button></div>
+          <div class="net-card rk-card"><h3>Ranked</h3>${ranked.status === 'off' ? '<p>Ranked play is unavailable right now (the ranked service can\'t be reached).</p><button class="btn2" disabled>Unavailable</button>' : `<p>Rated 1v1 against players near your level · ${RANK_LIVES} lives · season ${ranked.me?.season ?? '…'}.</p><p>${ranked.me ? rankBadge(ranked.me) : 'Loading your rating…'}</p><button class="btn2 primary" data-nav data-act="rk-start" ${ranked.me ? '' : 'disabled'}>Find ranked match</button>`}</div>
           <div class="net-card"><h3>Host a match</h3><p>Get a room code and send it (or the link) to a friend.</p><button class="btn2 primary" data-nav data-act="online-host">Host</button></div>
           <div class="net-card"><h3>Join a match</h3><p>Enter the code your friend gave you.</p>
             <input id="roomCode" class="net-code-in" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -919,8 +938,9 @@ function updateControlOverlay() {
   document.body.classList.toggle('touch-mode', lastInputKind === 'touch');
   // Contextual touch buttons (Rage, Finish, Recover, Charge, Throw) for the local touch player.
   if (inMatch && lastInputKind === 'touch' && match) {
-    const f = match.fighters[setup.mode === 'online' ? online.side : 0];
+    const f = match.tag ? match.fighters[match.point[0]] : match.fighters[setup.mode === 'online' ? online.side : 0];
     setTouchContext({
+      tag: match.canTag(0),
       rage: f.alive && f.rage >= 100 && !f.raging,
       finish: f.alive && f.opp.danger && f.hasEnergy(TUNING.finisherCost),
       recover: f.alive && f.state === 'launched' && f.t > 6 && f.hasEnergy(TUNING.recoveryCost),
@@ -962,7 +982,16 @@ function showScreen(s: Screen) {
   menu.querySelectorAll<HTMLElement>('.hm-item').forEach((el) => el.addEventListener('pointerenter', () => setFocus(focusables().indexOf(el))));
   setFocus(0);
   if (s === 'map') setFocus(Math.max(0, focusables().findIndex((e) => e.dataset.act === 'fight')));
+  // Arcade story (story.ts): the exchange before each fight on the versus card; the ending line on the clear screen.
+  const r = arcade.run;
+  if (s === 'vscard' && r) {
+    storyTalk.start(menu, fightLines(r.player, r.cur.opp, r.rung, r.cur.boss), voicesOn, r.cur.boss ? arcadeBossName() : '');
+    setFocus(Math.max(0, focusables().findIndex((e) => e.dataset.act === 'arc-fight')));
+  } else storyTalk.stop();
+  if (s === 'result' && r?.finished && voicesOn && endingOf(r.player)) void speakLine(r.player, `s_${r.player}_end`);
+  else if (s !== 'result') stopSpoken();
 }
+const storyTalk = new StoryTalk();
 
 let selectSide: 0 | 1 = 0; // which player is choosing on the fighter screen
 /** Whether each side has locked in its fighter. Tapping a card only previews it until it's confirmed. */
@@ -1255,6 +1284,7 @@ function renderResult() {
         <p class="kicker">${how}</p>
         <h1 class="result-big">${label}</h1>
         <p class="sub">${e.winner.def.name} takes the bout.</p>
+        ${online.ranked ? rankResultLine() : ''}
         <div class="rstats">${stat(match.fighters[0])}${stat(match.fighters[1])}</div>${lifeRows}
         ${lastUnlocks.length ? `<div class="ar-new">${lastUnlocks.map((u) => `<span>🔓 NEW · ${u}</span>`).join('')}</div>` : ''}
         <div class="row-btns">${online.active ? `
@@ -1270,6 +1300,16 @@ function renderResult() {
     </div>`;
 }
 
+/** Profile: ranked rating, tier, placement, season and last season's finish. */
+function rankCard() {
+  if (ranked.status === 'unknown' && !rankFetching) { rankFetching = true; void fetchMe(friends.id).finally(() => { rankFetching = false; }); }
+  const r = ranked.me;
+  if (ranked.status === 'off' || !r) return `<div class="net-card"><h3>Ranked</h3><p>${ranked.status === 'off' ? 'The ranked service cannot be reached right now.' : 'Loading…'}</p></div>`;
+  return `<div class="net-card rk-card"><h3>Ranked · season ${r.season}</h3>
+    <p>${rankBadge(r)}</p>
+    <p class="note">${r.games} ranked game${r.games === 1 ? '' : 's'} · ${r.wins} win${r.wins === 1 ? '' : 's'} · season best ${r.peak}${r.last ? ` · last season: ${r.last.tier} (best ${r.last.peak})` : ''}</p>
+    <p class="note">Tiers: ${TIERS.map(([n, at, c]) => `<span style="color:${c}">${n} ${at || ''}</span>`).join(' · ')}. Reach Gold in a season for the Contender colours.</p></div>`;
+}
 function render(s: Screen): string {
   if (s === 'start') return renderStart();
   if (s === 'title') return renderTitle();
@@ -1291,6 +1331,7 @@ function render(s: Screen): string {
           <input id="nameIn" class="net-code-in name-in" maxlength="${NAME_MAX}" placeholder="NAME" value="${playerName}" autocomplete="nickname" spellcheck="false" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();window.__game.act('name-save')}">
           <button class="btn2 primary" data-nav data-act="name-save">Save</button>
         </div>
+        ${rankCard()}
       </div>
     </div>`;
   if (s === 'select') { if (online.active) syncOnlineSelect(); return renderSelect(); }
@@ -1404,6 +1445,7 @@ function act(a: string, arg?: string) {
     case 'start': startPressed(); break;
     case 'online': online.error = ''; showScreen('online'); break;
     case 'qm-start': if (online.active) online.close(); online.error = ''; qm.start(); showScreen('online'); break;
+    case 'rk-start': if (!ranked.me) break; if (online.active) online.close(); online.error = ''; ranked.result = null; qm.start({ rating: ranked.me.rating }); showScreen('online'); break;
     case 'qm-cancel': qm.stop(false); online.close(); online.error = ''; showScreen('online'); break;
     case 'online-host': online.host(); break;
     case 'online-join': { const el = document.getElementById('roomCode') as HTMLInputElement | null; online.join(el?.value ?? ''); break; }
