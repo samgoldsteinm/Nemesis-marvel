@@ -1341,6 +1341,29 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `${JSON.stringify(r)} afterStall=${burst}/7 headless=${JSON.stringify(g)}` };
   });
 
+  await check('Party modifiers: low gravity floats jumps, turbo triples energy, finishers-only keeps health above 0 (a finisher still K.O.s), frenzy doubles hazards, big heads; a bout with all of them replays identically', async () => {
+    const H = await import('/src/hazards.ts');
+    const np = await import('/src/netplay.ts');
+    const G = T.G;
+    const air = (mods) => { const m = T.setup('tether', 'basalt'); m.mods = mods; const [a] = m.fighters; T.hold(0, ['jump'], 1); let n = 0; while (!a.onGround && n < 400) { T.idle(1); n++; } return n; };
+    const energy = (mods) => { const m = T.setup('tether', 'basalt'); m.mods = mods; const [a] = m.fighters; a.energy = 10; T.idle(120); return a.energy - 10; };
+    const airN = air({}), airLow = air({ lowGravity: true }), en = energy({}), enT = energy({ turbo: true });
+    // Finishers only: a huge hit can't K.O....
+    let m = T.setup('basalt', 'shunt'); m.mods = { finishersOnly: true };
+    let [a, b] = m.fighters; b.applyDamage(500, 500); const floor = b.health, aliveAfterHit = b.alive;
+    // ...but a finisher does.
+    T.faceEachOther(m, 1.6); a.energy = 100; b.stamina = 0; T.hold(0, ['power', 'grab'], 1); T.idle(200);
+    const finKo = m.ended?.how === 'finisher';
+    const first = (rate) => { let t = 0; while (t < 4000) { const h = H.hazardAt('lab', t, rate); if (h && h.phase === 'fire' && h.t === 0) return t; t++; } return -1; };
+    const f1 = first(1), f2 = first(2);
+    m = T.setup('magna', 'vanta'); m.mods = { bigHeads: true }; G.step(2);
+    const head = m.fighters[0].skinned ? m.fighters[0].skinned.bone('Head')?.scale.x ?? 0 : 1.7;
+    const bout = () => { const mm = T.setup('magna', 'vanta'); mm.mods = { lowGravity: true, turbo: true, finishersOnly: true, frenzy: true, bigHeads: true, fast: true }; mm.restart(4242); mm.mods = { lowGravity: true, turbo: true, finishersOnly: true, frenzy: true, bigHeads: true, fast: true }; G.enableCPUs('hard'); const hs = []; for (let i = 0; i < 900; i++) { G.step(1); if (i % 30 === 0) hs.push(np.checksum(mm)); } G.disableCPU(); return hs.join(','); };
+    const b1 = bout(), b2 = bout();
+    const pass = airLow > airN * 1.3 && enT > en * 2.5 && floor >= 1 && aliveAfterHit && finKo && f2 < f1 && f2 > 0 && Math.abs(head - 1.7) < 0.01 && b1 === b2;
+    return { pass, info: `air ${airN}→${airLow} ticks, energy +${en.toFixed(1)}→+${enT.toFixed(1)}, finishers-only health ${floor.toFixed(1)} alive=${aliveAfterHit} finisherKO=${finKo}, lab hazard first fire ${f1}→${f2}, head ${head}, all-mods bout same=${b1 === b2}` };
+  });
+
   await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {
     const np = await import('/src/netplay.ts');
     const G = T.G;

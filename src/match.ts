@@ -43,6 +43,17 @@ interface Projectile {
   vis?: ProjectileHandle;
 }
 
+/** Party modifiers (local matches only). Part of the match config, so every sim effect stays deterministic. */
+export interface Mods { lowGravity?: boolean; turbo?: boolean; bigHeads?: boolean; finishersOnly?: boolean; frenzy?: boolean; fast?: boolean }
+export const MOD_LIST: [keyof Mods, string, string][] = [
+  ['lowGravity', 'Low gravity', 'Floaty jumps and long air combos'],
+  ['turbo', 'Turbo energy', 'Energy refills three times as fast'],
+  ['bigHeads', 'Big heads', 'Everyone gets a big head'],
+  ['finishersOnly', 'Finishers only', "Hits can't K.O.: finish them (or ring them out)"],
+  ['frenzy', 'Hazard frenzy', 'Arena hazards strike twice as often'],
+  ['fast', 'Fast game', 'Everything runs 25% faster'],
+];
+
 export class Match {
   fighters: Fighter[] = [];
   camBasis: { fwd: THREE.Vector3; right: THREE.Vector3 };
@@ -54,6 +65,8 @@ export class Match {
   resultShown = false;
   /** Lives (stocks) per fighter: losing a K.O., ring-out or finisher costs one; the last one ends the match. */
   livesMax = 1;
+  /** Party modifiers for this match (empty = standard rules). */
+  mods: Mods = {};
   lives: [number, number] = [1, 1];
   round = 1;
   setLives(n: number) { this.livesMax = Math.max(1, Math.round(n)); this.lives = [this.livesMax, this.livesMax]; this.round = 1; }

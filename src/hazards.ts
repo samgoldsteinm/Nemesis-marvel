@@ -110,9 +110,11 @@ const hash = (n: number) => { let x = (n * 0x9e3779b1) >>> 0; x ^= x >>> 15; x =
 export type HazardPhase = { name: LayoutId; phase: 'idle' | 'warn' | 'fire'; spot: Spot; t: number; cycle: number } | null;
 
 /** Where the hazard of this arena is at `tick` (pure function of the tick). */
-export function hazardAt(layout: LayoutId, tick: number): HazardPhase {
-  const d = DEFS[layout];
-  if (!d) return null;
+export function hazardAt(layout: LayoutId, tick: number, rate = 1): HazardPhase {
+  const d0 = DEFS[layout];
+  if (!d0) return null;
+  // Hazard frenzy (party modifier): cycles come `rate` times as often; warning and strike keep their length.
+  const d = rate === 1 ? d0 : { ...d0, period: Math.round(d0.period / rate), first: Math.round(d0.first / rate) };
   const rel = tick - d.first;
   const spots = d.spots();
   if (rel < 0) return { name: layout, phase: 'idle', spot: spots[0], t: 0, cycle: -1 };
@@ -128,7 +130,7 @@ export function updateHazards(m: Match) {
   if (!m.hazards || m.ended || m.introT > 0) return;
   const d = DEFS[m.arena.layout];
   if (!d) return;
-  const h = hazardAt(m.arena.layout, m.tick);
+  const h = hazardAt(m.arena.layout, m.tick, m.mods.frenzy ? 2 : 1);
   if (!h || h.phase === 'idle') return;
   if (h.phase === 'warn') { d.warnFx(m, h.spot, h.t / d.warn, m.tick); return; }
   d.fireFx(m, h.spot, h.t);
@@ -144,7 +146,7 @@ export function updateHazards(m: Match) {
 export function hazardThreat(m: Match, f: Fighter): Spot | null {
   if (!m.hazards) return null;
   const d = DEFS[m.arena.layout];
-  const h = hazardAt(m.arena.layout, m.tick);
+  const h = hazardAt(m.arena.layout, m.tick, m.mods.frenzy ? 2 : 1);
   if (!d || !h || h.phase === 'idle') return null;
   return d.caught(f, h.spot) ? h.spot : null;
 }

@@ -42,6 +42,8 @@ import { a11y } from './a11y';
 import { MOVE_DESC, moveCost } from './movedesc';
 import { Pacer } from './pacing';
 import { FinisherCine, ALT_FINISHER } from './finishers';
+import { MOD_LIST, type Mods } from './match';
+
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
@@ -436,8 +438,11 @@ function goLandscape() {
 
 // ============================================================ app state
 type Mode = 'cpu' | 'versus' | 'online' | 'training' | 'tutorial';
-interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human: boolean; arena: LayoutId; lives: number; alts: [string, string] }
-const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1, alts: ['', ''] };
+interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human: boolean; arena: LayoutId; lives: number; alts: [string, string]; mods: Mods }
+const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1, alts: ['', ''], mods: {} };
+try { const m = JSON.parse(localStorage.getItem('bl.mods') || '{}'); for (const [k] of MOD_LIST) if (m[k]) setup.mods[k] = true; } catch { /* storage optional */ }
+/** Party modifiers apply to local versus / CPU matches only (not arcade, online, training or the tutorial). */
+const modsAllowed = () => (setup.mode === 'cpu' || setup.mode === 'versus') && !arcade.run && !arcade.picking;
 try { const l = Number(localStorage.getItem('bl.lives')); if ([1, 2, 3, 5].includes(l)) setup.lives = l; } catch { /* storage optional */ }
 let match: Match | null = null;
 let cpus: (CPU | null)[] = [null, null];
@@ -478,6 +483,15 @@ function setZoom(z: number) {
 }
 const introEl = document.getElementById('intro')!;
 const finCine = new FinisherCine(document.body);
+/** Active party modifiers, shown small under the HUD's centre during the match. */
+const modTag = document.createElement('div');
+modTag.className = 'mod-tag';
+document.getElementById('hud')?.appendChild(modTag);
+function showModTag() {
+  const on = MOD_LIST.filter(([k]) => match?.mods[k]).map(([, n]) => n);
+  modTag.textContent = on.join(' · ');
+  modTag.style.display = on.length ? '' : 'none';
+}
 function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) { victory.finish(); victory = null; } victoryDone = false; }
 /** Victory cinematic after the final K.O. (presentational only; skipped when intros are off or for test matches). */
 let victory: VictoryCine | null = null, victoryDone = false, matchCine = false;
@@ -507,6 +521,8 @@ function startMatch(withIntro = true, seed?: number) {
   feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
   match.setLives(arcade.run ? ARCADE_LIVES : setup.lives);
+  match.mods = modsAllowed() ? { ...setup.mods } : {};
+  showModTag();
   cpus = [null, setup.mode === 'cpu' ? new CPU(match.fighters[1], match, setup.diff) : null];
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
@@ -1122,6 +1138,7 @@ function renderMap() {
       </div>
       <div class="options map-opts">
         ${setup.mode === 'training' ? '<span class="sel-next">Training room · dummy options in the pause menu</span>' : `<div class="opt"><span class="opt-label">Lives</span><div class="seg">${[1, 2, 3, 5].map((n) => `<button class="segbtn ${setup.lives === n ? 'on' : ''}" ${nav}data-act="lives" data-arg="${n}" ${host ? '' : 'disabled'}>${n} ♥</button>`).join('')}</div></div>`}
+        ${modsAllowed() ? `<div class="opt opt-mods"><span class="opt-label">Modifiers</span><div class="seg seg-wrap">${MOD_LIST.map(([k, n, d]) => `<button class="segbtn ${setup.mods[k] ? 'on' : ''}" data-nav data-act="mod" data-arg="${k}" title="${d}" aria-pressed="${!!setup.mods[k]}">${n}</button>`).join('')}</div></div>` : ''}
         ${setup.mode === 'cpu' ? `<div class="opt"><span class="opt-label">CPU level</span><div class="seg">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="segbtn ${setup.diff === d ? 'on' : ''}" data-nav data-act="diff" data-arg="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}</div></div>` : ''}
         ${host ? '<button class="fight" data-nav data-act="fight">FIGHT ▶</button>' : '<button class="fight" disabled>Waiting for host…</button>'}
       </div>
@@ -1375,6 +1392,7 @@ function act(a: string, arg?: string) {
       break;
     }
     case 'diff': setup.diff = arg as Difficulty; rerender(); break;
+    case 'mod': { const k = arg as keyof Mods; if (setup.mods[k]) delete setup.mods[k]; else setup.mods[k] = true; try { localStorage.setItem('bl.mods', JSON.stringify(setup.mods)); } catch { /* */ } rerender(); break; }
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
     case 'title': arcadeEnd(); titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'training' || setup.mode === 'tutorial') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
@@ -1872,7 +1890,7 @@ function frame(now: number) {
   } else if (match && !paused && screen === 'none' && !manualStep) {
     if (fx.hitstop > 0) fx.hitstop -= rawDt; // brief impact emphasis: sim holds, rendering continues
     else {
-      acc += rawDt * simSpeed * feel.timeScale; // finisher/K.O. slow-mo: fewer ticks per second, same ticks
+      acc += rawDt * simSpeed * (match.mods.fast ? 1.25 : 1) * feel.timeScale; // finisher/K.O. slow-mo: fewer ticks per second, same ticks
       let n = 0;
       while (acc >= DT && n < 6) { simTick(); acc -= DT; n++; }
       if (n === 6) acc = 0;

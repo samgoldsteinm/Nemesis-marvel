@@ -116,6 +116,11 @@
   .arena-sw.foundry { background: linear-gradient(180deg, #8a7050, #d8b880); }
   .arena-sw.lab { background: linear-gradient(180deg, #0e0a18, #3affd8); }
   .seg .segbtn { white-space: nowrap; }
+  /* Party modifiers: a wrapping row of toggles; the active ones also show small under the HUD centre. */
+  .seg.seg-wrap { flex-wrap: wrap; max-width: min(560px, 92vw); }
+  .seg.seg-wrap .segbtn { padding: 6px 9px; font-size: 12.5px; }
+  #hud .mod-tag { position: absolute; top: calc(env(safe-area-inset-top) + 62px); left: 50%; transform: translateX(-50%); font: 600 11px/1 var(--cond, sans-serif); letter-spacing: .12em; text-transform: uppercase; color: #ffd76a; opacity: .8; pointer-events: none; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  #hud.cine-fin .mod-tag { opacity: 0; }
   @media (max-width: 1180px) and (min-height: 561px) { .options { flex-wrap: wrap; } .fight { margin-left: auto; } }
   .arena-pick { align-items: stretch; }
   .arena-pick .arena-cur { min-width: 150px; display: inline-flex; align-items: center; gap: 6px; justify-content: center; }

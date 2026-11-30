@@ -445,7 +445,7 @@ export class Fighter {
     if (this.lastHit > TUNING.staminaRegenDelay && this.alive && this.stamina < this.health) {
       this.stamina = Math.min(this.health, this.stamina + TUNING.staminaRegen * this.def.durability * dt);
     }
-    if (this.state !== 'charge' && this.state !== 'fly' && this.state !== 'sblock') this.energy = Math.min(100, this.energy + TUNING.energyRegen * dt);
+    if (this.state !== 'charge' && this.state !== 'fly' && this.state !== 'sblock') this.energy = Math.min(100, this.energy + TUNING.energyRegen * (this.match.mods.turbo ? 3 : 1) * dt);
     if (this.mobAtkCd > 0) this.mobAtkCd--;
     if (this.rageTime > 0) {
       this.energy = 100;
@@ -500,8 +500,9 @@ export class Fighter {
   // ======================================================================== physics
   private physics(dt: number) {
     const gravityOn = !(this.state === 'fly' || this.state === 'swing' || this.state === 'pgrapple' && this.def.powerGrapple === 'skyDrop' || (this.state === 'attack' && (this.move?.id === 'flightDash' || this.move?.id === 'stormDash')));
-    if (gravityOn && !this.onGround) this.vel.y -= TUNING.gravity * dt;
-    if (this.state === 'swing' && !this.recoverSwing) this.vel.y -= TUNING.gravity * dt;
+    const grav = TUNING.gravity * (this.match.mods.lowGravity ? 0.45 : 1); // Low gravity (party modifier)
+    if (gravityOn && !this.onGround) this.vel.y -= grav * dt;
+    if (this.state === 'swing' && !this.recoverSwing) this.vel.y -= grav * dt;
     const prev = this.pos.clone();
     this.pos.addScaledVector(this.vel, dt);
     // Height limit per map (arena.ceiling): nobody flies, swings, jumps or gets launched out of sight. Scripted
@@ -2014,7 +2015,7 @@ export class Fighter {
       this.health += this.stamina * 0.5 * TUNING.healthScale; // overflow spills into lasting health
       this.stamina = 0;
     }
-    this.health = Math.max(0, this.health);
+    this.health = Math.max(this.match.mods.finishersOnly ? 1 : 0, this.health); // Finishers only: hits can't K.O.
     this.stamina = Math.min(this.stamina, this.health);
     this.lastHit = 0;
   }
@@ -2436,6 +2437,7 @@ export class Fighter {
       // One-shot clips are time-fitted to the gameplay duration of the state.
       this.skinned.drive(play ? { ...play, speed: play.durTicks ? this.fitSpeed(play.name, play.durTicks) : play.speed } : null);
       this.skinned.update(dt);
+      if (this.match.mods.bigHeads) this.skinned.scaleBone('Head', 1.7); // Big heads (party modifier)
       // Weight: lean into acceleration and turns, tip forward at speed.
       if (dt > 0) {
         const acc = this.vel.clone().sub(this.prevVel).divideScalar(Math.max(dt, 1 / 120));

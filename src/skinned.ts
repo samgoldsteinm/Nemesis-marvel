@@ -911,6 +911,11 @@ export class SkinnedBody {
     const p = this.gPairs.find((x) => x.d.name === name);
     return p?.g;
   }
+  /** Scale a bone of the visible body (and what is bound to it), e.g. the big-heads modifier; call after update(). */
+  scaleBone(name: string, k: number) {
+    const b = this.gFor(name) ?? this.bone(name);
+    b?.scale.setScalar(k);
+  }
   boneWorld(name: string, out = new THREE.Vector3()) {
     const b = this.gFor(name) ?? this.bone(name);
     return b ? b.getWorldPosition(out) : out;
