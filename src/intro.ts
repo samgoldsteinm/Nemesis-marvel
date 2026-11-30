@@ -4,7 +4,7 @@ import type { Match } from './match';
 import type { Fighter } from './fighter';
 import type { VersusCamera } from './camera';
 import * as audio from './audio';
-import { BT_SWAP, BT_LINE, BT_UP, BT_LINE_OF } from './breakthrough';
+import { BT_SWAP, BT_LINE, BT_UP } from './breakthrough';
 const sfxAny = (audio as any).sfx as Record<string, (() => void) | undefined>;
 
 // Cinematic fight intro: a close shot of each fighter in turn while they call out the other (subtitles +
@@ -109,6 +109,50 @@ const FOLLOW: Record<string, string[]> = {
     'You never found the right door, {o}.',
     'Swapped. Waved. Goodbye.',
     'Return to sender. Every single one.',
+  ],
+};
+/** Breakthrough lines (the attacker's close-up after knocking someone through a wall into the next zone). Voiced as
+ *  b<i> / b<i>_<opponent> (tools/voices/gen.py MODE=break). */
+const BREAK: Record<string, string[]> = {
+  basalt: [
+    'Walls were never going to save you, {o}.',
+    "Mind the next one. It's stone too.",
+    "Down you go. I'll take the stairs.",
+  ],
+  tether: [
+    'Whoops. Did that wall belong to someone?',
+    "Hang in there, {o}. Oh wait, you can't.",
+    'New room. Same result.',
+  ],
+  aerin: [
+    "The storm doesn't knock, {o}.",
+    "Struck clean through. Get up, there's more.",
+    'Try to stay grounded this time.',
+  ],
+  shunt: [
+    'Wrong side of the wall, {o}.',
+    "I'll be there before you land.",
+    'One blink ahead. Always.',
+  ],
+  vanta: [
+    'Curiosity got you through that wall, {o}.',
+    "Nine lives. You're spending them fast.",
+    'Run. I like the chase.',
+  ],
+  magna: [
+    'Steel bends. Concrete breaks. So do you.',
+    'I pulled that wall out of your way, {o}.',
+    'Every room in this city is mine.',
+  ],
+  ember: [
+    "Feel that draught, {o}? I'm just warming up.",
+    'That wall was in my way. So were you.',
+    "Next room's hotter.",
+  ],
+  rift: [
+    'Doors are overrated, {o}.',
+    'Mind the gap I made.',
+    'Different room. Same ending.',
   ],
 };
 /** Follow-ups for the matchup openers. */
@@ -533,10 +577,11 @@ export function breakLine(match: Match, f: Fighter): { text: string; key: string
   const o = f.opp;
   const nm = o.def.name.split(' ')[0];
   const oname = nm.charAt(0) + nm.slice(1).toLowerCase();
-  const i = BT_LINE_OF[f.def.id] ?? 0;
-  const raw = FOLLOW[f.def.id]?.[i] ?? 'Told you.';
-  void match;
-  return { text: raw.replace(/\{o\}/g, oname), key: raw.includes('{o}') ? `w_l${i}_${o.def.id}` : `w_l${i}` };
+  // One of their three, varying per match and per breakthrough.
+  const list = BREAK[f.def.id] ?? ['Told you.'];
+  const i = ((match.seed >>> 0) + match.btRound) % list.length;
+  const raw = list[i];
+  return { text: raw.replace(/\{o\}/g, oname), key: raw.includes('{o}') ? `b${i}_${o.def.id}` : `b${i}` };
 }
 
 /**
@@ -607,9 +652,13 @@ export class BreakCine {
       const k = this.spoken ? THREE.MathUtils.clamp((this.t - this.speakAt) / speechLen, 0, 1) : 0;
       const n = Math.min(line.length, Math.ceil(k * line.length));
       (this.el.querySelector('.iq') as HTMLElement).textContent = n > 0 ? `“${line.slice(0, n)}${n < line.length ? '' : '”'}` : '';
+    }
+    // Lips follow the line to its end, even once the camera is back on the fight (long lines run past the close-up).
+    if (shot >= 2 && this.spoken) {
+      const k = THREE.MathUtils.clamp((this.t - this.speakAt) / (this.clip && this.buf ? this.clip.s : Math.max(1.0, this.line.text.length / 15)), 0, 1);
       let talk = 0;
       if (this.clip && this.src) { const fi = Math.floor((this.t - this.speakAt) * 30); talk = fi < this.clip.m.length ? Number(this.clip.m[fi]) / 9 : 0; }
-      else if (this.spoken && this.voice && k < 1) talk = 0.35 + 0.35 * Math.abs(Math.sin(this.t * 11));
+      else if (this.voice && k < 1) talk = 0.35 + 0.35 * Math.abs(Math.sin(this.t * 11));
       a.talk(talk);
     }
     return true;
@@ -634,13 +683,13 @@ export class BreakCine {
     if (this.vcam.cinematic) this.vcam.cinematic = null;
     this.el.classList.remove('on', 'show', 'noskip');
     this.aura?.stop(); this.aura = null;
-    this.by.talk(0);
   }
 
   finish() {
     if (this.done) return;
     this.done = true;
     this.release();
+    this.by.talk(0);
   }
 }
 

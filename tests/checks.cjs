@@ -1033,6 +1033,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       T.G.start('tether', 'basalt', 'training', 'normal', 'foundry');
       T.G.setManual(true);
       const m = T.G.match, [a, b] = m.fighters, tr = T.G.training;
+      m.restart(4242); tr.begin(m); m.introT = 0; // fixed seed: the random dummy's choices are seeded from the match
       tr.opts.dummy = mode;
       T.G.forced[1] = null; T.G.forced[0] = T.G.emptyRaw(); T.G.step(60);
       T.place(a, -1.2, 0, Math.PI / 2); T.place(b, 1.0, 0, Math.PI / 2); // dummy faces away: it must turn to block
@@ -1527,6 +1528,27 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     G.act('title');
     const pass = onMap && setupOk && inside && r1.ended && r1.wl > 0 && r1.out === 3 && r1.respawned >= 1 && r1.hs === r2.hs;
     return { pass, info: `map ${onMap} setup ${setupOk} spawns inside ${inside} · bout: winner ${r1.winner} (${r1.wl} lives left), ${r1.out} out, ${r1.respawned} respawns, ${r1.ticks} ticks · replay same ${r1.hs === r2.hs}` };
+  });
+
+  await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {
+    const I = await import('/src/intro.ts');
+    const man = await (await fetch('/voices/manifest.json')).json();
+    const ids = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift'];
+    const missing = [], texts = new Set();
+    for (const a of ids) for (const b of ids) {
+      if (a === b) continue;
+      for (let k = 0; k < 3; k++) {
+        const fake = { seed: k, btRound: 0 };
+        const f = { def: { id: a }, opp: { def: { id: b, name: b.toUpperCase() } } };
+        const l = I.breakLine(fake, f);
+        texts.add(a + ':' + l.text.replace(/[A-Z][a-z]+([,.?])/, '$1'));
+        const c = man[a]?.[l.key];
+        if (!c || !c.m || !(c.s > 0.3)) missing.push(`${a}>${b}:${l.key}`);
+      }
+    }
+    const perFighter = ids.map((a) => [...texts].filter((t) => t.startsWith(a + ':')).length);
+    const pass = !missing.length && perFighter.every((n) => n >= 3);
+    return { pass, info: `lines per fighter ${perFighter.join('/')} · missing clips ${missing.length}${missing.length ? ': ' + missing.slice(0, 6).join(' ') : ''}` };
   });
 
   await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {

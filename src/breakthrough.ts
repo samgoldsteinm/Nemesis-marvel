@@ -20,6 +20,4 @@ export const BREAKTHROUGH: Record<LayoutId, { to: LayoutId; entry: 'side' | 'dro
 export const BREAKTHROUGH_MIN_HEALTH = 30;
 /** Sim ticks: the victim flies out of the old zone until BT_SWAP; the attacker's close-up starts at BT_LINE; the victim
  *  is held down until BT_UP, then gets up, and the fight resumes when they are on their feet. */
-export const BT_SWAP = 30, BT_LINE = 58, BT_UP = 180;
-/** The attacker's line (an index into their voiced follow-up lines, intro.ts FOLLOW): picked to suit the moment. */
-export const BT_LINE_OF: Record<string, number> = { basalt: 1, tether: 0, aerin: 2, shunt: 0, vanta: 2, magna: 1, ember: 1, rift: 0 };
+export const BT_SWAP = 30, BT_LINE = 58, BT_UP = 220;

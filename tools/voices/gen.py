@@ -1,6 +1,7 @@
 # Regenerate fighter voice lines: python3 -m venv venv && venv/bin/pip install piper-tts numpy scipy librosa soundfile;
 # download the Piper models listed in PERSONA into ./models (rhasspy/piper-voices), then
-# MODE=all|intro|follow venv/bin/python gen.py [fighterIds...]   (follow = victory follow-ups only)
+# MODE=all|intro|follow|break venv/bin/python gen.py [fighterIds...]   (follow = victory follow-ups, break = breakthrough lines)
+# Run it from the folder holding ./models; the repo is found from this script's location (or ROOT=...).
 # Generates every intro line for every fighter with a persona voice treatment.
 # Output: public/voices/<id>/<key>.mp3 + public/voices/manifest.json (file, duration, 30 fps mouth envelope).
 import re, io, wave, json, os, subprocess, sys
@@ -9,12 +10,12 @@ from scipy import signal
 import librosa
 from piper import PiperVoice, SynthesisConfig
 
-ROOT = '/home/user/Nemesis-marvel'
+ROOT = os.environ.get('ROOT') or os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = f'{ROOT}/public/voices'
 SR = 22050
 rng = np.random.default_rng(7)
 
-src = open(f'{ROOT}/src/intro.ts').read()
+src = open(f'{ROOT}/src/intro.ts', encoding='utf-8').read()
 def strings(block):
     return [m.group(2) for m in re.finditer(r"""(['"])((?:\\.|(?!\1).)*)\1""", block)]
 lines_block = src[src.index('const LINES'):src.index('};', src.index('const LINES'))]
@@ -28,8 +29,12 @@ FOLLOW = {}
 for m in re.finditer(r"(\w+): \[(.*?)\],", fo_block, re.S):
     FOLLOW[m.group(1)] = [s.replace("\\'", "'") for s in strings(m.group(2))]
 vf_block = src[src.index('const VERSUS_FOLLOW'):src.index('};', src.index('const VERSUS_FOLLOW'))]
+br_block = src[src.index('const BREAK'):src.index('};', src.index('const BREAK'))]
+BREAK = {}
+for m in re.finditer(r"(\w+): \[(.*?)\],", br_block, re.S):
+    BREAK[m.group(1)] = [s.replace("\\'", "'") for s in strings(m.group(2))]
 VERSUS_FOLLOW = {m.group(1): m.group(2).replace("\\'", "'") for m in re.finditer(r"'(\w+>\w+)': (?:\"|')(.*?)(?:\"|'),\n", vf_block)}
-MODE = os.environ.get('MODE', 'all')  # all | follow (victory follow-ups only)
+MODE = os.environ.get('MODE', 'all')  # all | intro | follow (victory follow-ups) | break (breakthrough lines)
 IDS = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']
 NAME = {i: i.capitalize() for i in IDS}
 
@@ -213,6 +218,13 @@ for fid in only:
         for k, line in vs.items():
             a, b = k.split('>')
             if a == fid: jobs.append((f'{pre}vs_{b}', line))
+    # Breakthrough lines: b<i>, b<i>_<opponent>.
+    if MODE in ('all', 'break'):
+        for i, line in enumerate(BREAK.get(fid, [])):
+            if '{o}' in line:
+                for o in IDS:
+                    if o != fid: jobs.append((f'b{i}_{o}', line.replace('{o}', NAME[o])))
+            else: jobs.append((f'b{i}', line))
     entries = {}
     for key, text in jobs:
         y = finish(fx(synth(v, text, cfg)))
@@ -226,9 +238,9 @@ for fid in only:
     print(fid, model, len(jobs), 'clips', flush=True)
 
 mpath = f'{OUT}/manifest.json'
-old = json.load(open(mpath)) if os.path.exists(mpath) else {}
+old = json.load(open(mpath, encoding='utf-8')) if os.path.exists(mpath) else {}
 for fid, e in manifest.items(): old.setdefault(fid, {}).update(e)
-json.dump(old, open(mpath, 'w'), separators=(',', ':'))
+json.dump(old, open(mpath, 'w', encoding='utf-8'), separators=(',', ':'))
 os.makedirs('samples', exist_ok=True)
 import soundfile as sf
 for fid, y in wav_samples.items(): sf.write(f'samples/{fid}.wav', y, SR)
