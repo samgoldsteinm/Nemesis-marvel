@@ -202,6 +202,13 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
 
 const LETTERS = 'CLARION';
 
+/** Everything a built layout keeps (see Arena.setLayout / prewarm). */
+interface ArenaStash {
+  layout: LayoutId; name: string; enclosed: boolean; ambient: ((dt: number) => void) | null; ceiling: number;
+  fixedSolids: Solid[]; anchors: THREE.Vector3[]; fadeables: THREE.Object3D[]; spawns: [THREE.Vector3, THREE.Vector3];
+  camColl: CamCollider | null; camJob: Generator<void, CamCollider, void> | null; hw: number; hd: number; circle: number; children: THREE.Object3D[];
+}
+
 export class Arena {
   name = 'Clarion Rooftop';
   static = new THREE.Group();
@@ -293,12 +300,56 @@ export class Arena {
   /** Height limit for fliers (below overhead structure). */
   ceiling = 14;
   /** Swap venues: rebuild static scenery, solids and anchors, then reset dynamic pieces. */
+  /**
+   * Built layouts are kept (static scenery + solids, anchors, bounds, spawns, camera grid), so switching back to one
+   * (or to one pre-built with `prewarm`) is instant: an arena breakthrough mid-fight has no loading pause.
+   */
+  private cache = new Map<LayoutId, ArenaStash>();
+  private stash(): ArenaStash {
+    return { layout: this.layout, name: this.name, enclosed: this.enclosed, ambient: this.ambient, ceiling: this.ceiling, fixedSolids: this.fixedSolids, anchors: this.anchors, fadeables: this.fadeables, spawns: this.spawns, camColl: this.camColl, camJob: this.camJob, hw: BOUNDS.hw, hd: BOUNDS.hd, circle: SHAPE.circle, children: [...this.static.children] };
+  }
+  private unstash(c: ArenaStash) {
+    this.layout = c.layout; this.name = c.name; this.enclosed = c.enclosed; this.ambient = c.ambient; this.ceiling = c.ceiling;
+    this.fixedSolids = c.fixedSolids; this.anchors = c.anchors; this.fadeables = c.fadeables; this.spawns = c.spawns;
+    this.camColl = c.camColl; this.camJob = c.camJob;
+    BOUNDS.hw = c.hw; BOUNDS.hd = c.hd; SHAPE.circle = c.circle;
+    for (const ch of [...this.static.children]) this.static.remove(ch);
+    for (const ch of c.children) this.static.add(ch);
+  }
+  /** Whether a layout is built and ready to switch to instantly. */
+  isBuilt(id: LayoutId) { return this.cache.has(id) || this.layout === id; }
+  /**
+   * Build a layout ahead of time without touching the current fight (static scenery only: no props, walls or sim
+   * randomness). `compile` runs while it is in the scene (pre-compile its shaders), then the current one is back.
+   */
+  prewarm(id: LayoutId, compile?: () => void) {
+    id = layoutOr(id);
+    if (this.isBuilt(id)) return;
+    const cur = this.stash();
+    const cut = this.cutMats; this.cutMats = null;
+    this.buildLayout(id);
+    compile?.();
+    this.cache.set(id, this.stash());
+    this.unstash(cur);
+    this.cutMats = cut;
+  }
+
   setLayout(id: LayoutId) {
     id = layoutOr(id);
-    this.layout = id;
     if (this.cutMats) for (const m of this.cutMats) { m.clippingPlanes = null; m.needsUpdate = true; }
     this.cutMats = null;
     this.cutKey = '';
+    if (this.static.children.length) this.cache.set(this.layout, this.stash());
+    const c = this.cache.get(id);
+    if (c && id !== this.layout) { this.unstash(c); this.reset(); return; }
+    if (c && id === this.layout) { this.reset(); return; }
+    this.buildLayout(id);
+    this.reset();
+  }
+
+  /** Build a layout's static scenery and data from scratch (no dynamic pieces). */
+  private buildLayout(id: LayoutId) {
+    this.layout = id;
     this.camColl = null;
     this.camJob = null;
     this.enclosed = !!LAYOUTS.find((l) => l.id === id)!.enclosed;
@@ -333,7 +384,6 @@ export class Arena {
       buildLab(this);
     }
     applyLook(this);
-    this.reset();
   }
 
   // Cut-away (reference-game style): everything on the camera's side beyond the deck edge and above deck level is

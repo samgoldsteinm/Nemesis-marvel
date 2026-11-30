@@ -4,6 +4,7 @@ import type { Match } from './match';
 import type { Fighter } from './fighter';
 import type { VersusCamera } from './camera';
 import * as audio from './audio';
+import { BT_SWAP, BT_LINE, BT_UP, BT_LINE_OF } from './breakthrough';
 const sfxAny = (audio as any).sfx as Record<string, (() => void) | undefined>;
 
 // Cinematic fight intro: a close shot of each fighter in turn while they call out the other (subtitles +
@@ -524,6 +525,122 @@ export class VictoryCine {
     // Leave a gentle orbit on the winner behind the results screen.
     const f = this.winner;
     this.vcam.cinematic = { focus: () => f.center, yaw: f.yaw, dist: 5.5, h: 1.4, t: 0 };
+  }
+}
+
+/** The attacker's line after a breakthrough: one of their voiced follow-ups that suits the moment. */
+export function breakLine(match: Match, f: Fighter): { text: string; key: string } {
+  const o = f.opp;
+  const nm = o.def.name.split(' ')[0];
+  const oname = nm.charAt(0) + nm.slice(1).toLowerCase();
+  const i = BT_LINE_OF[f.def.id] ?? 0;
+  const raw = FOLLOW[f.def.id]?.[i] ?? 'Told you.';
+  void match;
+  return { text: raw.replace(/\{o\}/g, oname), key: raw.includes('{o}') ? `w_l${i}_${o.def.id}` : `w_l${i}` };
+}
+
+/**
+ * Breakthrough cinematic (presentation only; the sim holds the timing, so it is online-safe): follow the victim out
+ * through the hole, cut to them crashing into the next zone with the attacker landing after them, then a close-up
+ * of the attacker with their line (voiced, lips moving), and back to the fight as the victim gets up.
+ */
+export class BreakCine {
+  done = false;
+  private line: { text: string; key: string };
+  private clip: Clip | null = null;
+  private buf: AudioBuffer | null = null;
+  private src: AudioBufferSourceNode | null = null;
+  private spoken = false;
+  private speakAt = 0;
+  private t = 0;
+  private shot = -1;
+  private aura: { stop(): void } | null = null;
+
+  constructor(private match: Match, private vcam: VersusCamera, private el: HTMLElement, private voice: boolean, private by: Fighter, private zone: string) {
+    this.line = breakLine(match, by);
+    if (voice) void loadManifest().then(() => {
+      const c = manifest?.[by.def.id]?.[this.line.key] ?? null;
+      this.clip = c;
+      if (c) void loadClip(c.f).then((b) => { this.buf = b; });
+    });
+  }
+
+  /** Advance; returns false once finished. */
+  update(dt: number): boolean {
+    if (this.done) return false;
+    const b = this.match.breakthrough;
+    if (!b) { this.finish(); return false; }
+    this.t += dt;
+    const v = b.victim, a = this.by;
+    const d = b.vel.clone().normalize();
+    const side = Math.atan2(d.x, d.z) + Math.PI / 2;
+    const shot = b.t < BT_SWAP ? 0 : b.t < BT_LINE ? 1 : b.t < BT_UP ? 2 : 3;
+    if (shot !== this.shot) {
+      this.shot = shot;
+      // From inside the old zone, a three-quarter view of the hole they burst through (not out into the dark).
+      if (shot === 0) { const hole = b.exit.clone().addScaledVector(d, 0.8).setY(b.exit.y + 1.2); this.vcam.cinematic = { focus: () => hole, yaw: Math.atan2(-d.x, -d.z) + 0.6, dist: 6.5, h: 0.6, t: 0, orbit: 0.1, fov: 60, snap: true }; }
+      else if (shot === 1) this.vcam.cinematic = { focus: () => v.center.lerp(a.center, 0.35), yaw: side + 0.45, dist: 8, h: 2.2, t: 0, orbit: 0.12, fov: 62, snap: true };
+      else if (shot === 2) {
+        this.vcam.cinematic = { focus: () => a.center.add(new THREE.Vector3(0, a.def.height * 0.18, 0)), yaw: a.yaw - 0.6, dist: 2.6 + a.def.height * 0.6, h: 0.1, t: 0, snap: true };
+        const el = this.el;
+        el.style.setProperty('--c', a.def.color);
+        el.classList.remove('right');
+        (el.querySelector('.iname') as HTMLElement).textContent = a.def.name;
+        (el.querySelector('.ititle') as HTMLElement).textContent = `Breakthrough · ${this.zone}`;
+        (el.querySelector('.iq') as HTMLElement).textContent = '';
+        el.classList.add('on', 'noskip');
+        el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+        POWER[a.def.id]?.(a, this.match);
+        if (this.match.fx.vfx) this.aura = this.match.fx.vfx.status(() => a.center, 'charge', AURA[a.def.id] ?? new THREE.Color(a.def.color).getHex(), a.def.height);
+        this.speakAt = this.t + 0.25;
+      } else this.release();
+    }
+    if (shot === 2) {
+      const c = this.vcam.cinematic;
+      if (c) c.dist += (1.25 + a.def.height * 0.45 - c.dist) * Math.min(1, dt * 1.6); // push in
+      if (!this.spoken && this.t >= this.speakAt) {
+        const waiting = this.voice && (!manifest || (this.clip && !this.buf)) && this.t < this.speakAt + 0.6;
+        if (!waiting) { this.spoken = true; this.speakAt = this.t; if (!this.play() && this.voice) speakBrowser(a, this.line.text); }
+      }
+      const line = this.line.text;
+      const speechLen = this.clip && this.buf ? this.clip.s : Math.max(1.0, line.length / 15);
+      const k = this.spoken ? THREE.MathUtils.clamp((this.t - this.speakAt) / speechLen, 0, 1) : 0;
+      const n = Math.min(line.length, Math.ceil(k * line.length));
+      (this.el.querySelector('.iq') as HTMLElement).textContent = n > 0 ? `“${line.slice(0, n)}${n < line.length ? '' : '”'}` : '';
+      let talk = 0;
+      if (this.clip && this.src) { const fi = Math.floor((this.t - this.speakAt) * 30); talk = fi < this.clip.m.length ? Number(this.clip.m[fi]) / 9 : 0; }
+      else if (this.spoken && this.voice && k < 1) talk = 0.35 + 0.35 * Math.abs(Math.sin(this.t * 11));
+      a.talk(talk);
+    }
+    return true;
+  }
+
+  private play(): boolean {
+    const ctx = audio.audioCtx(), bus = audio.voiceBus();
+    if (!this.voice || !this.clip || !this.buf || !ctx || !bus) return false;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = this.buf;
+      src.connect(bus);
+      src.start();
+      this.src = src;
+      audio.duckMusic(0.55, this.clip.s + 0.3);
+      return true;
+    } catch { return false; }
+  }
+
+  /** Back to the gameplay camera (the voice may finish over the fight). */
+  private release() {
+    if (this.vcam.cinematic) this.vcam.cinematic = null;
+    this.el.classList.remove('on', 'show', 'noskip');
+    this.aura?.stop(); this.aura = null;
+    this.by.talk(0);
+  }
+
+  finish() {
+    if (this.done) return;
+    this.done = true;
+    this.release();
   }
 }
 

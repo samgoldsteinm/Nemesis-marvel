@@ -127,7 +127,7 @@ export function hazardAt(layout: LayoutId, tick: number, rate = 1): HazardPhase 
 
 /** Called once per sim tick from Match.update. */
 export function updateHazards(m: Match) {
-  if (!m.hazards || m.ended || m.introT > 0) return;
+  if (!m.hazards || m.ended || m.introT > 0 || m.breakthrough) return;
   const d = DEFS[m.arena.layout];
   if (!d) return;
   const h = hazardAt(m.arena.layout, m.tick, m.mods.frenzy ? 2 : 1);

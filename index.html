@@ -812,15 +812,8 @@
   #fincine .fc-card i { display: block; height: 5px; margin-top: 8px; width: 0; background: linear-gradient(90deg, var(--c, #fff), transparent); transition: width .5s .15s ease-out; }
   #fincine.card .fc-card i { width: 110%; }
   #hud.cine-fin .hud-p, #hud.cine-fin .hud-center { opacity: 0; transition: opacity .3s; }
-  /* Breakthrough (breakthrough.ts): the screen darkens while the victim crashes out, then a card names the new zone. */
-  #btcard { position: fixed; inset: 0; z-index: 23; pointer-events: none; }
-  #btcard .bt-dark { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .25s; }
-  #btcard .bt-card { position: absolute; left: 50%; top: 22%; transform: translate(-50%, -10px) skewX(-8deg); text-align: center; opacity: 0; transition: opacity .3s, transform .4s cubic-bezier(.2,.8,.2,1); }
-  #btcard.card .bt-card { opacity: 1; transform: translate(-50%, 0) skewX(-8deg); }
-  #btcard small { display: block; font: 900 clamp(26px, 5.5vw, 60px)/1 Impact, "Arial Black", sans-serif; color: #ffd76a; letter-spacing: .04em; text-shadow: 4px 4px 0 #000; }
-  #btcard b { display: block; margin-top: 6px; font: 700 clamp(14px, 2.2vw, 22px)/1.1 var(--cond, sans-serif); color: #fff; letter-spacing: .2em; text-transform: uppercase; text-shadow: 0 2px 4px #000; }
-  #btcard em { display: block; margin-top: 4px; font: italic 500 clamp(11px, 1.5vw, 15px)/1.2 var(--cond, sans-serif); color: #ddd; text-shadow: 0 1px 3px #000; }
   #intro { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
+  #intro.noskip .iskip { display: none; } /* breakthrough close-up: timed by the fight, not skippable */
   #intro.on { display: block; }
   #intro .lb { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform .5s ease; }
   #intro .lb.top { top: 0; } #intro .lb.bot { bottom: 0; }

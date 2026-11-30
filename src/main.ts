@@ -3,7 +3,7 @@ import { playerName, setPlayerName, nameOr, NAME_MAX } from './profile';
 import { Friends, fmtCode, cleanCode } from './friends';
 import { netlog, netDebug, netLogLines } from './net';
 import { CANON, toCanonical, MatchCfg } from './netplay';
-import { FightIntro, VictoryCine, introVoicesReady } from './intro';
+import { FightIntro, VictoryCine, BreakCine, introVoicesReady } from './intro';
 import { updatePadCursor, hidePadCursor, cursorSpeed, setCursorSpeed, padListNav, padCursorActive } from './padcursor';
 import { VFX } from './vfx';
 import { TRAITS } from './traits';
@@ -191,7 +191,10 @@ const PALETTES: Record<LayoutId, Palette> = {
 // glass, metal and puddles reflect something instead of looking matte.
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT: THREE.WebGLRenderTarget | null = null;
+const envCache = new Map<Palette, THREE.WebGLRenderTarget>();
 function buildEnvironment(p: Palette) {
+  const cached = envCache.get(p);
+  if (cached) { envRT = cached; scene.environment = cached.texture; return; }
   const envScene = new THREE.Scene();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ map: skyTexture(p.sky), side: THREE.BackSide }));
   envScene.add(sky);
@@ -201,16 +204,17 @@ function buildEnvironment(p: Palette) {
   // A darker ground hemisphere so reflections read as "city below, sky above".
   const ground = new THREE.Mesh(new THREE.SphereGeometry(49, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(p.hemi[1]).multiplyScalar(1.2), side: THREE.BackSide }));
   envScene.add(ground);
-  envRT?.dispose();
   envRT = pmrem.fromScene(envScene, 0.02);
+  envCache.set(p, envRT);
   scene.environment = envRT.texture;
   (scene as any).environmentIntensity = 0.42;
 }
 
+const skyCache = new Map<Palette, THREE.Texture>();
 function applyPalette(id: LayoutId) {
   const p = PALETTES[id];
   buildEnvironment(p);
-  scene.background = skyTexture(p.sky);
+  scene.background = skyCache.get(p) ?? skyCache.set(p, skyTexture(p.sky)).get(p)!;
   scene.fog = new THREE.Fog(p.fog, p.fogNear, p.fogFar);
   hemi.color.setHex(p.hemi[0]); hemi.groundColor.setHex(p.hemi[1]); hemi.intensity = p.hemi[2];
   sun.color.setHex(p.sun[0]); sun.intensity = p.sun[1]; sun.position.set(...p.sunPos);
@@ -485,6 +489,17 @@ function setZoom(z: number) {
 const introEl = document.getElementById('intro')!;
 const finCine = new FinisherCine(document.body);
 /** Everything the view needs for an arena layout (match start, and a breakthrough into the next zone). */
+/**
+ * Pre-build the zone this arena breaks through into (and compile its shaders), so a breakthrough mid-fight
+ * switches instantly. Runs while a match loads and at round intros; free once built.
+ */
+function prewarmZone() {
+  if (!match?.breakthroughs) return;
+  const cur = arena.layout, to = BREAKTHROUGH[cur]?.to;
+  if (!to || arena.isBuilt(to)) return;
+  arena.prewarm(to, () => { applyPalette(to); try { renderer.compile(scene, vcam.cam); } catch { /* best effort */ } });
+  applyPalette(cur);
+}
 function arenaView(id: LayoutId) {
   applyPalette(id);
   vcam.zLimit = id === 'overpass' ? 5.8 : Infinity;
@@ -493,31 +508,6 @@ function arenaView(id: LayoutId) {
   vcam.maxY = id === 'overpass' ? arena.ceiling - 0.3 : Infinity;
   vcam.room = arena.enclosed ? { hw: BOUNDS.hw - 0.3, hd: BOUNDS.hd - 0.3 } : null;
 }
-/** Breakthrough presentation: the screen darkens as the victim crashes out, then a card names the new zone. */
-const btCard = (() => {
-  const el = document.createElement('div');
-  el.id = 'btcard';
-  el.innerHTML = '<div class="bt-dark"></div><div class="bt-card"><small>BREAKTHROUGH</small><b></b><em></em></div>';
-  document.body.appendChild(el);
-  // The card's clock starts on the 2nd frame drawn in the new zone: the switch itself (arena rebuild, first-frame
-  // shader compiles) can stall for a second or more on a phone, which would eat the whole card.
-  let until = 0, pending = 0;
-  return {
-    show(id: LayoutId) {
-      (el.querySelector('b') as HTMLElement).textContent = LAYOUTS.find((l) => l.id === id)?.name ?? id;
-      pending = 2;
-      el.classList.add('card');
-    },
-    update() {
-      const b = match?.breakthrough;
-      const dark = b ? Math.min(1, Math.max(0, (b.t - 4) / 12)) : 0;
-      (el.querySelector('.bt-dark') as HTMLElement).style.opacity = String(dark);
-      if (b) { const link = BREAKTHROUGH[arena.layout]; (el.querySelector('em') as HTMLElement).textContent = link?.line ?? ''; }
-      if (pending && --pending === 0) until = performance.now() + 1800;
-      if (until && performance.now() > until) { until = 0; el.classList.remove('card'); }
-    },
-  };
-})();
 /** Active party modifiers, shown small under the HUD's centre during the match. */
 const modTag = document.createElement('div');
 modTag.className = 'mod-tag';
@@ -530,6 +520,7 @@ function showModTag() {
 function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) { victory.finish(); victory = null; } victoryDone = false; }
 /** Victory cinematic after the final K.O. (presentational only; skipped when intros are off or for test matches). */
 let victory: VictoryCine | null = null, victoryDone = false, matchCine = false;
+let breakCine: BreakCine | null = null;
 function startMatch(withIntro = true, seed?: number) {
   endIntro();
   gfxForMatch();
@@ -550,7 +541,8 @@ function startMatch(withIntro = true, seed?: number) {
   vcam.deck = { hw: BOUNDS.hw, hd: BOUNDS.hd, circle: SHAPE.circle };
   match = new Match(scene, arena, fx, vcam, d);
   match.breakthroughs = !practice;
-  match.onArenaChange = (id) => { arenaView(id); vcam.collider = null; startMusic('fight', id); btCard.show(id); };
+  match.onArenaChange = (id) => { arenaView(id); vcam.collider = null; startMusic('fight', id); };
+  prewarmZone();
   feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
   match.setLives(arcade.run ? ARCADE_LIVES : setup.lives);
@@ -1948,7 +1940,10 @@ function frame(now: number) {
     for (const f of match.fighters) f.animate(feelDt, time);
     vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
     finCine.update(match.fighters, vcam);
-    btCard.update(); // finisher shots, letterbox and title card (presentation only)
+    // Breakthrough cinematic (follow the crash, cut to the new zone, the attacker's line).
+    if (match.breakthrough && !breakCine) breakCine = new BreakCine(match, vcam, introEl, voicesOn, match.breakthrough.by, LAYOUTS.find((l) => l.id === match!.breakthrough!.to)?.name ?? '');
+    if (breakCine && !breakCine.update(rawDt)) breakCine = null;
+    if (match.introT > 0) prewarmZone();
     vcam.update(match.fighters, rawDt, a11y.shake ? fx.shake : 0); // Screen shake setting (accessibility)
     arena.setCutaway(vcam.cut);
     hud.update(match, time);

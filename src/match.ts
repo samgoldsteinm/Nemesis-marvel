@@ -54,7 +54,7 @@ export const MOD_LIST: [keyof Mods, string, string][] = [
   ['fast', 'Fast game', 'Everything runs 25% faster'],
 ];
 
-import { BREAKTHROUGH, BREAKTHROUGH_MIN_HEALTH, BREAKTHROUGH_TICKS } from './breakthrough';
+import { BREAKTHROUGH, BREAKTHROUGH_MIN_HEALTH, BT_SWAP, BT_UP } from './breakthrough';
 import type { LayoutId } from './arena';
 
 export class Match {
@@ -73,7 +73,7 @@ export class Match {
   /** Arena breakthroughs allowed (off for training and the tutorial). */
   breakthroughs = true;
   /** A breakthrough in progress (the sim holds while the victim crashes out and the zone changes). */
-  breakthrough: { t: number; to: LayoutId; victim: Fighter; by: Fighter; vel: THREE.Vector3 } | null = null;
+  breakthrough: { t: number; from: LayoutId; to: LayoutId; victim: Fighter; by: Fighter; vel: THREE.Vector3; exit: THREE.Vector3 } | null = null;
   /** The round the last breakthrough happened in (one per round). */
   btRound = 0;
   /** Presentation hook: the arena changed mid-match (camera, palette, music). */
@@ -511,7 +511,7 @@ export class Match {
   // ------------------------------------------------------------------ main update
   update(dt: number) {
     this.tick++;
-    if (this.breakthrough) { this.stepBreakthrough(); return; }
+    if (this.breakthrough && this.stepBreakthrough()) return;
     if (this.introT > 0) this.introT--;
     for (const f of this.fighters) f.update(dt);
     for (const c of this.combo) c.tick();
@@ -561,41 +561,72 @@ export class Match {
     const dir = v.vel.clone().setY(0);
     if (dir.lengthSq() < 1e-4) dir.copy(v.pos).setY(0);
     dir.normalize();
-    this.breakthrough = { t: 0, to: link.to, victim: v, by, vel: dir.clone().multiplyScalar(9) };
+    this.breakthrough = { t: 0, from: this.arena.layout, to: link.to, victim: v, by, vel: dir.clone().multiplyScalar(9), exit: v.pos.clone() };
     const hp = v.health;
     v.applyDamage(16, 14); // the crash hurts (lasting damage), on top of the hit that launched them
     by.stats.hits++; by.stats.dmg += hp - v.health;
+    // The attacker's swing is over: back to neutral (a null move in the attack state would break its next tick).
+    if (by.state === 'attack' || by.state === 'recover') by.setState(by.onGround ? 'ground' : 'air');
+    by.move = null;
     for (const w of this.arena.walls) if (!w.broken && w.center.distanceTo(v.pos) < 3.2) w.damage(1e6, this.fx, dir);
     this.fx.burstDebris(v.center, 40, 0x8a8f98, 10, 0.3, dir);
     this.fx.sparksAt(v.center, 24, 0xffffff, 9);
     this.fx.shake = Math.max(this.fx.shake, 1.4);
-    this.fx.screenFlash = Math.max(this.fx.screenFlash, 0.3);
     sfx.wallBreak(); sfx.explosion(1.2);
     this.emitFeel({ kind: 'wall', victim: v });
     this.log(`BREAKTHROUGH ${this.arena.layout} -> ${link.to}`);
     return true;
   }
 
-  private stepBreakthrough() {
+  /** One tick of a breakthrough. Returns true while the rest of the sim holds (the victim's flight out). */
+  private stepBreakthrough(): boolean {
     const b = this.breakthrough!;
     b.t++;
-    if (b.t < BREAKTHROUGH_TICKS) {
-      // The victim keeps flying out through the hole; everything else holds.
-      b.victim.pos.addScaledVector(b.vel, 1 / 60);
-      b.victim.pos.y += 0.06 - b.t * 0.006;
-      return;
-    }
-    this.breakthrough = null;
-    this.changeArena(b.to);
-    // The victim drops in from above at its side of the new zone; the attacker is already there.
-    const [s0, s1] = this.arena.spawns;
     const v = b.victim, a = b.by;
-    const sv = v.idx === 0 ? s0 : s1, sa = v.idx === 0 ? s1 : s0;
-    a.move = null; a.vel.set(0, 0, 0); a.pos.copy(sa);
-    if (a.state !== 'ground') a.setState('ground');
-    v.pos.copy(sv).setY(sv.y + 6); v.vel.set(0, -3, 0); v.lastLaunchSpeed = 0;
-    if (v.state !== 'launched') v.setState('launched');
-    a.yaw = Math.atan2(sv.x - sa.x, sv.z - sa.z); v.yaw = a.yaw + Math.PI;
+    if (b.t < BT_SWAP) {
+      // Out through the hole, live: everything else holds its pose.
+      v.pos.addScaledVector(b.vel, 1 / 60);
+      v.pos.y += 0.07 - b.t * 0.006;
+      return true;
+    }
+    if (b.t === BT_SWAP) {
+      // The connecting zone (pre-built: instant). The victim crashes in along the same line, through the far wall
+      // or dropping from above; the attacker follows them in.
+      const link = BREAKTHROUGH[b.from];
+      this.changeArena(b.to);
+      const d = b.vel.clone().normalize(), hw = BOUNDS.hw, hd = BOUNDS.hd;
+      const clampv = (x: number, m: number) => Math.max(-m, Math.min(m, x));
+      const e = Math.abs(d.x) >= Math.abs(d.z)
+        ? new THREE.Vector3(-Math.sign(d.x) * (hw - 1.4), 0, clampv(b.exit.z, hd - 3))
+        : new THREE.Vector3(clampv(b.exit.x, hw - 3), 0, -Math.sign(d.z) * (hd - 1.4));
+      const g = (p: THREE.Vector3) => this.arena.groundAt(p.x, p.z, p.y + 8);
+      if (link.entry === 'side') {
+        v.pos.copy(e).setY(g(e) + 1.4); v.vel.copy(d).multiplyScalar(8).setY(3);
+        const ap = e.clone().addScaledVector(d, -0.6);
+        a.pos.copy(ap).setY(g(ap) + 1.2); a.vel.copy(d).multiplyScalar(5.5).setY(6);
+        for (const w of this.arena.walls) if (!w.broken && w.center.distanceTo(e) < 3.5) w.damage(1e6, this.fx, d);
+        this.fx.burstDebris(v.pos.clone(), 36, 0x8a8f98, 9, 0.3, d);
+      } else {
+        const vp = e.clone().addScaledVector(d, 3);
+        v.pos.copy(vp).setY(g(vp) + 7); v.vel.copy(d).multiplyScalar(2.5).setY(-6);
+        const ap = e.clone().addScaledVector(d, 1);
+        a.pos.copy(ap).setY(g(ap) + 9); a.vel.copy(d).multiplyScalar(1.5).setY(-2);
+        this.fx.burstDebris(vp.clone().setY(g(vp) + 7), 16, 0x8a8f98, 5, 0.18, new THREE.Vector3(0, -1, 0));
+      }
+      v.lastLaunchSpeed = 0; v.onGround = false;
+      if (v.state !== 'launched') v.setState('launched');
+      a.onGround = false; a.setState('air');
+      a.yaw = Math.atan2(d.x, d.z); v.yaw = a.yaw;
+      this.camera.cinematic = null;
+      return false;
+    }
+    // In the new zone: both live, inputs locked; the victim lies where it landed until BT_UP, then gets up.
+    if (v.state === 'launched' && v.onGround) v.setState('down');
+    if (v.state === 'down') v.t = b.t < BT_UP ? 1 : Math.max(v.t, 41);
+    if (a.onGround && a.state === 'ground') a.yaw = Math.atan2(v.pos.x - a.pos.x, v.pos.z - a.pos.z);
+    if (b.t > BT_UP && !['down', 'getup', 'launched'].includes(v.state)) this.breakthrough = null; // fight on
+    if (b.t > BT_UP + 240) this.breakthrough = null; // safety
+    return false;
   }
 
   /** Switch the fight to another arena layout (breakthrough or a resync to the other side's zone). */
@@ -613,7 +644,7 @@ export class Match {
 
   /** Inputs are ignored during the intro and after the bout ends (animations still run). */
   get inputLocked() {
-    return this.introT > 0 || (!!this.ended && this.tick - this.ended.tick > 1);
+    return this.introT > 0 || !!this.breakthrough || (!!this.ended && this.tick - this.ended.tick > 1);
   }
 
   get resultReady() {
