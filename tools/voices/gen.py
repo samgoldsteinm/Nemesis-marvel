@@ -11,7 +11,7 @@ import librosa
 from piper import PiperVoice, SynthesisConfig
 
 ROOT = os.environ.get('ROOT') or os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-OUT = f'{ROOT}/public/voices'
+OUT = os.environ.get('OUT') or f'{ROOT}/public/voices'
 SR = 22050
 rng = np.random.default_rng(7)
 
@@ -34,8 +34,31 @@ BREAK = {}
 for m in re.finditer(r"(\w+): \[(.*?)\],", br_block, re.S):
     BREAK[m.group(1)] = [s.replace("\\'", "'") for s in strings(m.group(2))]
 VERSUS_FOLLOW = {m.group(1): m.group(2).replace("\\'", "'") for m in re.finditer(r"'(\w+>\w+)': (?:\"|')(.*?)(?:\"|'),\n", vf_block)}
-MODE = os.environ.get('MODE', 'all')  # all | intro | follow (victory follow-ups) | break (breakthrough lines)
+MODE = os.environ.get('MODE', 'all')  # all | intro | follow (victory follow-ups) | break (breakthrough lines) | story
 IDS = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']
+# Story ladder (src/story.ts, or STORY=path): per player, 17 strings in order: premise, six fights (opponent line,
+# player reply), the boss scene (Basalt Prime, player), ending text, ending line. Spoken lines become
+# <speaker>/s_<player>_<tag>.mp3 with tags f<i>o / f<i>p, bo / bp, end (see storyLines in story.ts).
+STORY_LINES = {fid: [] for fid in IDS}  # speaker -> [(key, text)]
+story_path = os.environ.get('STORY') or f'{ROOT}/src/story.ts'
+if os.path.exists(story_path):
+    ssrc = open(story_path, encoding='utf-8').read()
+    sblock = ssrc[ssrc.index('export const STORY'):]
+    starts = [(m.start(), m.group(1)) for m in re.finditer(r"\n  (\w+): \{\n", sblock)]
+    for n, (at, pid) in enumerate(starts):
+        body = sblock[at:starts[n + 1][0] if n + 1 < len(starts) else len(sblock)]
+        st = [x.replace("\\'", "'") for x in strings(body)]
+        if len(st) != 17: raise SystemExit(f'story {pid}: expected 17 strings, got {len(st)}')
+        LAD = {'basalt': ['shunt', 'ember', 'tether', 'vanta', 'rift', 'aerin'], 'tether': ['vanta', 'rift', 'aerin', 'magna', 'shunt', 'ember'],
+               'aerin': ['magna', 'shunt', 'ember', 'tether', 'vanta', 'rift'], 'shunt': ['ember', 'tether', 'vanta', 'rift', 'aerin', 'magna'],
+               'vanta': ['rift', 'aerin', 'magna', 'shunt', 'ember', 'tether'], 'magna': ['shunt', 'ember', 'tether', 'vanta', 'rift', 'aerin'],
+               'ember': ['tether', 'vanta', 'rift', 'aerin', 'magna', 'shunt'], 'rift': ['aerin', 'magna', 'shunt', 'ember', 'tether', 'vanta']}[pid]
+        for i, opp in enumerate(LAD):
+            STORY_LINES[opp].append((f's_{pid}_f{i}o', st[1 + i * 2]))
+            STORY_LINES[pid].append((f's_{pid}_f{i}p', st[2 + i * 2]))
+        STORY_LINES['basalt'].append((f's_{pid}_bo', st[13]))
+        STORY_LINES[pid].append((f's_{pid}_bp', st[14]))
+        STORY_LINES[pid].append((f's_{pid}_end', st[16]))
 NAME = {i: i.capitalize() for i in IDS}
 
 # ---------------------------------------------------------------- DSP helpers
@@ -225,6 +248,7 @@ for fid in only:
                 for o in IDS:
                     if o != fid: jobs.append((f'b{i}_{o}', line.replace('{o}', NAME[o])))
             else: jobs.append((f'b{i}', line))
+    if MODE == 'story': jobs += STORY_LINES[fid]
     entries = {}
     for key, text in jobs:
         y = finish(fx(synth(v, text, cfg)))

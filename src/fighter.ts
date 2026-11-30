@@ -2666,14 +2666,16 @@ const MOVE_CLIP: Record<string, string> = {
   clawFrenzy: 'Zombie_Scratch', pounce: 'Sword_Dash', counter: 'Melee_Hook',
   fireball: 'Spell_Simple_Shoot', swapGate: 'Spell_Simple_Shoot', swapGateAir: 'Spell_Simple_Shoot', riftStorm: 'Spell_Simple_Shoot', shadeRend: 'Zombie_Scratch',
 };
-/** Seconds into each clip where the blow lands (estimated by eye); used to align clips to hit frames. */
+/** Seconds into each clip where the blow lands; used to align clips to hit frames. Measured 11-30: the striking limb's
+ *  peak forward reach (hands; feet for kicks; shin/forearm for knees/elbows; the heel coming down for stomps/axe kicks),
+ *  checked by eye on contact strips (tools/finpreview.html?clip=NAME&from=&to=). */
 const CLIP_IMPACT: Record<string, number> = {
-  Punch_Jab: 0.22, Punch_Cross: 0.3, Melee_Hook: 0.2, Sword_Regular_A: 0.18, Sword_Regular_B: 0.22, Sword_Regular_C: 0.5, Shield_OneShot: 0.32,
-  Sword_Attack: 0.6, Zombie_Scratch: 0.42, Spell_Simple_Shoot: 0.2, OverhandThrow: 0.55, Shield_Dash: 0.25, Sword_Dash: 0.35, Slide_Start: 0.3,
+  Punch_Jab: 0.2, Punch_Cross: 0.3, Melee_Hook: 0.26, Sword_Regular_A: 0.23, Sword_Regular_B: 0.26, Sword_Regular_C: 0.5, Shield_OneShot: 0.32,
+  Sword_Attack: 0.4, Zombie_Scratch: 0.6, Spell_Simple_Shoot: 0.2, OverhandThrow: 0.38, Shield_Dash: 0.25, Sword_Dash: 0.33, Slide_Start: 0.3,
   // Motifect (retargeted): seconds to the blow.
-  M_SpinKick: 0.78, M_Roundhouse_R: 0.63, M_Roundhouse_L: 0.7, M_FrontKick: 0.6, M_SideKick: 0.73, M_BackKick: 0.83, M_JumpKick: 1.53, M_Sweep: 0.6,
-  M_Uppercut: 0.47, M_Uppercut_L: 0.47, M_HookUppercut: 0.97, M_Hook_L: 0.37, M_Cross_R: 0.5, M_Cross_L: 0.43, M_JabCross: 0.3, M_PunchKick: 1.2,
-  M_BodyPunch: 0.67, M_Elbow: 0.37, M_Knee: 0.47, M_Stomp: 1.0, M_AxeKick: 0.8, M_HeelKick: 0.77, M_JumpSpinKick: 1.5, M_JumpFrontKick: 1.1,
-  M_HighKick: 0.63, M_Teep: 0.67, M_MTRoundhouse: 0.57, M_MTBodyKick: 0.53, M_ElbowCut: 0.43, M_AnkleSweep: 1.43, M_StaffOverhead: 0.8,
-  M_StaffSweep: 0.57, M_SwordSpin: 1.67, M_SwordDiag: 0.53, M_SwordH: 1.1,
+  M_SpinKick: 1.12, M_Roundhouse_R: 0.72, M_Roundhouse_L: 0.78, M_FrontKick: 0.72, M_SideKick: 0.83, M_BackKick: 0.7, M_JumpKick: 1.13, M_Sweep: 0.7,
+  M_Uppercut: 0.53, M_Uppercut_L: 0.5, M_HookUppercut: 1.0, M_Hook_L: 0.33, M_Cross_R: 0.54, M_Cross_L: 0.52, M_JabCross: 0.3, M_PunchKick: 1.2,
+  M_BodyPunch: 0.76, M_Elbow: 0.37, M_Knee: 0.62, M_Stomp: 1.0, M_AxeKick: 1.17, M_HeelKick: 0.98, M_JumpSpinKick: 1.2, M_JumpFrontKick: 1.03,
+  M_HighKick: 0.68, M_Teep: 0.85, M_MTRoundhouse: 0.66, M_MTBodyKick: 0.58, M_ElbowCut: 0.44, M_AnkleSweep: 1.55, M_StaffOverhead: 1.2,
+  M_StaffSweep: 0.58, M_SwordSpin: 1.82, M_SwordDiag: 0.6, M_SwordH: 1.1,
 };

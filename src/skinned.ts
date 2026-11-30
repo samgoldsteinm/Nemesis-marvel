@@ -70,6 +70,10 @@ export function hasBodyModel() {
 export function hasClip(name: string) {
   return clips.has(name);
 }
+/** A loaded clip by name (tools / dev measurement only). */
+export function clipNamed(name: string) {
+  return clips.get(name) ?? null;
+}
 
 const MAP: [JointName, string, string][] = [
   ['hips', 'pelvis', 'spine_01'], ['spine', 'spine_03', 'neck_01'], ['head', 'Head', ''],

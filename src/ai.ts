@@ -348,6 +348,12 @@ export class CPU {
     this.set('close-in', 14, { move: toward });
   }
 
+  /** Run at the opponent and fire the running power (RT+X) once at speed, about a body length short of them. */
+  private dashIn(name: string, dist: number) {
+    this.set(name, 34, { move: this.toward(), commit: true });
+    this.dashPending = Math.max(8, Math.min(22, Math.round((dist - 2.5) * 3.2)));
+  }
+
   /** True for this fighter id when the personality commits this think (seeded roll, scaled by difficulty). */
   private style(id: string) {
     return this.f.def.id === id && srand() < STYLE_COMMIT[this.diff];
@@ -465,9 +471,13 @@ export class CPU {
           if (f.health < 40 && tp && rnd < 0.3) { this.set('blink-out', 6, { move: this.away(), press: ['mobility'] }); return true; }
           // Pulse (16 energy): a launching blast around him; mixed in with the chain.
           if (f.hasEnergy(22) && rnd < 0.3) { this.faceO(); this.set('pulse', 30, { press: ['power', 'attack'] }); return true; }
-          if (rnd < 0.75) { this.set('chain', 34, { press: ['attack'], tapEvery: 9 }); return true; }
+          // Throws do most of the lasting damage in this game; a jab chain only drains stamina (and a grab beats it).
+          if (o.state !== 'guard' && rnd < 0.55) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
+          if (rnd < 0.85) { this.set('chain', 34, { press: ['attack'], tapEvery: 9 }); return true; }
           return false;
         }
+        // Phase Lunge (running RT+X): the heavy damage special, from a short run-up.
+        if (dist > 4 && dist < 8 && f.hasEnergy(26) && f.onGround && oOpen && rnd < 0.3) { this.dashIn('phase-lunge', dist); return true; }
         if (dist > 3.5 && tp && oOpen && rnd < 0.55) { this.set('blink-behind', 6, { press: ['mobility'] }); return true; }
         if (dist > 3.5 && dist < 9 && mobReady && f.hasEnergy(10) && oOpen && rnd < 0.35) { this.faceO(); this.set('blink-strike', 20, { press: ['mobility', 'attack'] }); return true; }
         if (dist > 7 && f.hasEnergy(30) && rnd < 0.25) { this.set('mines', 26, { hold: ['power', 'attack'] }); return true; }
@@ -475,7 +485,13 @@ export class CPU {
       }
       case 'tether': {
         // Swing in, snare from range, yank in.
-        if (o.state === 'stunned' && dist < 9 && rnd < 0.7) { this.faceO(); this.set('yank-snared', 8, { press: ['grab'] }); return true; }
+        if (o.state === 'stunned' && dist < 9 && rnd < 0.7) {
+          // Snared: reel them in, or if they're already in reach, slam them (power grapple) while they can't act.
+          if (close && f.hasEnergy(20)) { this.faceO(); this.set('snare-slam', 6, { hold: ['power'], press: ['grab'] }); return true; }
+          this.faceO(); this.set('yank-snared', 8, { press: ['grab'] }); return true;
+        }
+        // Line Slingshot (running RT+X), the big hit of the kit, from mid range.
+        if (dist > 4.5 && dist < 9 && f.hasEnergy(26) && f.onGround && oOpen && rnd < 0.25) { this.dashIn('slingshot', dist); return true; }
         if (dist > 4) {
           if (this.canShoot(o) && f.hasEnergy(25) && rnd < 0.4) { this.shot(); this.faceO(); this.set('snare', 14, { hold: ['power'], press: ['attack'] }); return true; }
           if (dist < 10.5 && oOpen && rnd < 0.45) { this.faceO(); this.set('line-yank', 8, { press: ['grab'] }); return true; }
@@ -483,6 +499,7 @@ export class CPU {
           return true;
         }
         if (close && oOpen && mobReady && rnd < 0.25) { this.set('swing-kick', 14, { press: ['mobility', 'attack'] }); return true; }
+        if (close && oOpen && o.state !== 'guard' && rnd < 0.6) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
         return false;
       }
       case 'vanta': {
