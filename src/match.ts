@@ -28,6 +28,7 @@ export type EndHow = 'ko' | 'ringout' | 'finisher';
 export type FeelEvent =
   | { kind: 'hit'; victim: Fighter; by: Fighter; heavy: boolean; launch: boolean }
   | { kind: 'wall'; victim: Fighter }
+  | { kind: 'counter'; victim: Fighter; by: Fighter }
   | { kind: 'ko' | 'ringout'; victim: Fighter; by: Fighter; final: boolean }
   | { kind: 'finisher'; victim: Fighter; by: Fighter; final: boolean };
 
@@ -54,7 +55,7 @@ export const MOD_LIST: [keyof Mods, string, string][] = [
   ['fast', 'Fast game', 'Everything runs 25% faster'],
 ];
 
-import { BREAKTHROUGH, BREAKTHROUGH_MIN_HEALTH, BT_SWAP, BT_UP } from './breakthrough';
+import { BREAKTHROUGH, BREAKTHROUGH_MIN_HEALTH, BT_SWAP, BT_UP, BT_SLOW } from './breakthrough';
 import type { LayoutId } from './arena';
 import { TAG_COOLDOWN, TAG_RECOVER, TAG_HEAL_RATE, partnerIdx } from './tag';
 
@@ -765,9 +766,11 @@ export class Match {
     b.t++;
     const v = b.victim, a = b.by;
     if (b.t < BT_SWAP) {
-      // Out through the hole, live: everything else holds its pose.
-      v.pos.addScaledVector(b.vel, 1 / 60);
-      v.pos.y += 0.07 - b.t * 0.006;
+      // Out through the hole, live: everything else holds its pose. The burst through the wall plays slowed down,
+      // then they fly out at full speed.
+      const k = b.t < BT_SLOW ? 0.3 : 1;
+      v.pos.addScaledVector(b.vel, k / 60);
+      v.pos.y += (0.07 - Math.min(b.t, 40) * 0.0032) * k; // a flat arc: they stay in shot until the cut
       return true;
     }
     if (b.t === BT_SWAP) {

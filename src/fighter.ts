@@ -2307,6 +2307,7 @@ export class Fighter {
     sfx.superBlock();
     this.rage = Math.min(100, this.rage + 8);
     this.say('COUNTER!');
+    this.match.emitFeel({ kind: 'counter', victim: att, by: this });
   }
 
   private stCounter() {

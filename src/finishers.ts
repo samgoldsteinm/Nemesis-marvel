@@ -119,8 +119,10 @@ export const COUNTERS: Record<string, string[]> = {
   vanta: ['C9', 'C13'], magna: ['C2', 'C12'], ember: ['C5', 'C15'], rift: ['C10', 'C2'],
 };
 export const COUNTER_CUT: Record<string, [number, number]> = {
-  C1: [18, 60], C2: [18, 60], C3: [24, 78], C4: [24, 78], C5: [28, 92], C6: [24, 80], C7: [16, 56], C8: [16, 110],
-  C9: [28, 92], C10: [22, 140], C11: [24, 78], C12: [26, 86], C13: [26, 86], C14: [27, 88], C15: [34, 108],
+  // Starts at the block (≈6 ticks before the counter's first blow): no replay of the incoming swing. Ends a little
+  // earlier than the clips' rest pose (11-30: shorter, user request).
+  C1: [24, 54], C2: [26, 54], C3: [35, 72], C4: [35, 72], C5: [28, 84], C6: [25, 72], C7: [16, 50], C8: [40, 100],
+  C9: [34, 86], C10: [38, 130], C11: [30, 72], C12: [26, 78], C13: [26, 78], C14: [50, 82], C15: [34, 98],
 };
 /** Blows a counter lands (after its start tick): its damage is shared between them. */
 export const counterBlows = (pair: string) => PAIRS[pair].hits.filter((h) => h[5] === 0 && h[0] >= COUNTER_CUT[pair][0] && h[0] < COUNTER_CUT[pair][1]).length;

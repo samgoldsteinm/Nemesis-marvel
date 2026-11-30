@@ -1190,7 +1190,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const introsWere = localStorage.getItem('bl.intros') !== '0';
     if (introsWere) G.act('intros'); // no cinematic for this scripted run
     G.act('start'); G.act('title');
-    G.act('arcade'); G.act('pick', 'tether'); G.act('confirm');
+    G.act('arcade'); G.setup.p1 = 'basalt'; G.act('pick', 'tether'); G.act('confirm'); // (tapping the already-picked fighter would lock it in at once)
     const log = [];
     if (G.screen !== 'arcade' || !G.arcade.run) return { pass: false, info: 'no ladder: ' + G.screen };
     const fight = (win) => {
@@ -1483,7 +1483,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const SV = await import('/src/survival.ts');
     const G = T.G;
     localStorage.removeItem('bl.survival');
-    G.act('survival'); G.act('pick', 'ember'); G.act('confirm');
+    G.act('survival'); G.setup.p1 = 'basalt'; G.act('pick', 'ember'); G.act('confirm');
     const r = SV.survival.run;
     const m1 = G.match, [p1, d1] = m1.fighters;
     const w1 = { wave: r.wave, opp: d1.def.id, want: SV.waveFor(1, 'ember').opp, health: p1.health };
@@ -1868,6 +1868,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
         let n = 0;
         while (n < 1800) {
           G.start(me, opp, 'versus', 'hard', 'rooftop'); G.setManual(true); G.match.restart(1000 + k * 17 + n);
+          G.match.breakthroughs = false; // the breakthrough cinematic (victim held airborne) would swamp the air-time signature
           G.forced[0] = null; G.forced[1] = null; G.enableCPUs('hard');
           const m = G.match, f = m.fighters[0];
           let prev = f.state, prevMove = null; const thrown = new Set();

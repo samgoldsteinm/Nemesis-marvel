@@ -20,4 +20,6 @@ export const BREAKTHROUGH: Record<LayoutId, { to: LayoutId; entry: 'side' | 'dro
 export const BREAKTHROUGH_MIN_HEALTH = 30;
 /** Sim ticks: the victim flies out of the old zone until BT_SWAP; the attacker's close-up starts at BT_LINE; the victim
  *  is held down until BT_UP, then gets up, and the fight resumes when they are on their feet. */
-export const BT_SWAP = 30, BT_LINE = 58, BT_UP = 220;
+export const BT_SWAP = 48, BT_LINE = 112, BT_UP = 260;
+/** The first ticks of the crash play slowed down (the moment they burst through the wall). */
+export const BT_SLOW = 18;

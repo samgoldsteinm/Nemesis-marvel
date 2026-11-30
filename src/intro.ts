@@ -4,7 +4,7 @@ import type { Match } from './match';
 import type { Fighter } from './fighter';
 import type { VersusCamera } from './camera';
 import * as audio from './audio';
-import { BT_SWAP, BT_LINE, BT_UP } from './breakthrough';
+import { BREAKTHROUGH, BT_SWAP, BT_LINE, BT_UP } from './breakthrough';
 const sfxAny = (audio as any).sfx as Record<string, (() => void) | undefined>;
 
 // Cinematic fight intro: a close shot of each fighter in turn while they call out the other (subtitles +
@@ -643,16 +643,31 @@ export class BreakCine {
     const shot = b.t < BT_SWAP ? 0 : b.t < BT_LINE ? 1 : b.t < BT_UP ? 2 : 3;
     if (shot !== this.shot) {
       this.shot = shot;
-      // From inside the old zone, a three-quarter view of the hole they burst through (not out into the dark).
-      if (shot === 0) { const hole = b.exit.clone().addScaledVector(d, 0.8).setY(b.exit.y + 1.2); this.vcam.cinematic = { focus: () => hole, yaw: Math.atan2(-d.x, -d.z) + 0.6, dist: 6.5, h: 0.6, t: 0, orbit: 0.1, fov: 60, snap: true }; }
-      else if (shot === 1) this.vcam.cinematic = { focus: () => v.center.lerp(a.center, 0.35), yaw: side + 0.45, dist: 8, h: 2.2, t: 0, orbit: 0.12, fov: 62, snap: true };
+      // The crash: from inside the old zone, close and nearly side-on to the wall, following the victim as they burst
+      // through (slowed down at first) and out the other side.
+      if (shot === 0) {
+        // Walled rooms (solid scenery, no real hole): from inside, with the smashed wall cut away (scenery past the
+        // wall line is clipped for this shot), so the victim is seen flying out of the room.
+        const hole = b.exit.clone().setY(b.exit.y + 1.1);
+        this.vcam.cinematic = this.match.arena.enclosed
+          ? { focus: () => hole.clone().lerp(v.center, 0.6), yaw: Math.atan2(-d.x, -d.z) + 0.75, dist: 6, h: 0.8, t: 0, orbit: 0.03, fov: 58, snap: true, cut: { n: d.clone(), c: d.dot(b.exit) - 0.4 } }
+          : { focus: () => v.center, yaw: Math.atan2(-d.x, -d.z) + 1.05, dist: 5, h: 0.5, t: 0, orbit: 0.05, fov: 55, snap: true };
+      }
+      // The other side: looking back at the wall they come through (or up, for a drop), tracking them until they hit
+      // the floor.
+      else if (shot === 1) {
+        const drop = BREAKTHROUGH[b.from]?.entry === 'drop';
+        this.vcam.cinematic = drop
+          ? { focus: () => v.center, yaw: side + 0.4, dist: 7, h: -0.4, t: 0, orbit: 0.08, fov: 60, snap: true }
+          : { focus: () => v.center, yaw: Math.atan2(d.x, d.z) + 0.55, dist: 6.5, h: 1.2, t: 0, orbit: 0.06, fov: 58, snap: true };
+      }
       else if (shot === 2) {
         this.vcam.cinematic = { focus: () => a.center.add(new THREE.Vector3(0, a.def.height * 0.18, 0)), yaw: a.yaw - 0.6, dist: 2.6 + a.def.height * 0.6, h: 0.1, t: 0, snap: true };
         const el = this.el;
         el.style.setProperty('--c', a.def.color);
         el.classList.remove('right');
         (el.querySelector('.iname') as HTMLElement).textContent = a.def.name;
-        (el.querySelector('.ititle') as HTMLElement).textContent = `Breakthrough · ${this.zone}`;
+        (el.querySelector('.ititle') as HTMLElement).textContent = this.zone;
         (el.querySelector('.iq') as HTMLElement).textContent = '';
         el.classList.add('on', 'noskip');
         el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');

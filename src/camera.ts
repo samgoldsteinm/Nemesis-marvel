@@ -124,7 +124,8 @@ export class VersusCamera {
   target = new THREE.Vector3(0, 1, 0);
   private pos = new THREE.Vector3(0, 8, 16);
   /** Cinematic shot: focus, yaw/dist/h around it; `orbit` rad/s (default 0.35), `fov` override, `snap` = cut (consumed). */
-  cinematic: { focus: () => THREE.Vector3; yaw: number; dist: number; h: number; t: number; orbit?: number; fov?: number; snap?: boolean } | null = null;
+  /** `cut`: a cutaway plane for the shot (static scenery past it is clipped, e.g. the wall a breakthrough smashes). */
+  cinematic: { focus: () => THREE.Vector3; yaw: number; dist: number; h: number; t: number; orbit?: number; fov?: number; snap?: boolean; cut?: { n: THREE.Vector3; c: number } } | null = null;
   fwd = new THREE.Vector3(0, 0, -1);
   /** Brief zoom-in on heavy impacts. */
   punch = 0;
@@ -256,7 +257,7 @@ export class VersusCamera {
     if (!this.wasCine) { this.cam.clearViewOffset(); this.wasCine = true; }
     this.aPrevOk = false; // a cinematic may cut: the 0.9 m/frame clamp restarts after it
     this.cutDir = null;
-    this.cut = null;
+    this.cut = this.cinematic?.cut ?? null;
     if (pts.length === 0) pts.push(new THREE.Vector3(0, 1, 0));
     const mid = new THREE.Vector3();
     for (const p of pts) mid.add(p);

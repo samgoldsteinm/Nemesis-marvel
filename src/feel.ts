@@ -11,6 +11,8 @@ import { sfx } from './audio';
 const SLOWMO = {
   finisher: { scale: 0.25, hold: 0.42, ease: 0.18 },
   ko: { scale: 0.25, hold: 0.38, ease: 0.2 },
+  /** A perfect guard: the counter plays in slow motion from the moment the block connects. */
+  counter: { scale: 0.4, hold: 0.55, ease: 0.25 },
 };
 
 type Rumble = { strong: number; weak: number; ms: number };
@@ -118,6 +120,10 @@ export class Feel {
         break;
       case 'wall':
         this.rumble(e.victim.idx, 'wall');
+        break;
+      case 'counter':
+        this.rumble(e.by.idx, 'heavy');
+        this.slowmo('counter');
         break;
       case 'ko':
       case 'ringout':
