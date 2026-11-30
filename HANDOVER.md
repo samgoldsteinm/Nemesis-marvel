@@ -227,6 +227,7 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 | 11-30 | **New fighter designs** (`CHARACTERS.md`, design only): eight original fighters to double the roster (Rime, Pavise, Wren, Mire, Cadence, Sigil, Winch, Lumen), each with look, move set in the game's schema, one new mechanic, recovery, CPU style, finishers, voice and story hook, plus the shared engine work and a build order (two per step) |
 | 11-30 | **Breakthrough cinematic, clearer** (user: see the player get knocked through to the other side; no "Breakthrough" word): the crash plays slowed (first `BT_SLOW` 18 ticks at 0.3× speed) with a flatter arc, and lasts longer (`BT_SWAP` 30 → 48, `BT_LINE` 58 → 112, `BT_UP` 220 → 260). Shot 0 follows the victim through the wall: open arenas close and side-on; walled rooms from inside with the smashed wall cut away for the shot (new optional `cinematic.cut` plane → `arena.setCutaway`), since their walls are solid scenery. Shot 1 in the new zone looks back at the entry wall (or up, for drops) and tracks the victim until they land. The close-up title is just the zone name |
 | 11-30 | **Parry (perfect guard) shorter, slow-mo on contact**: counters start at the block (≈6 ticks before the counter's first blow: no replay of the incoming swing) and end a few ticks earlier (`COUNTER_CUT`); a `counter` feel event gives a 0.55 s slow-mo (0.4×) and a rumble the instant the parry connects |
+| 11-30 | **New fighter looks on the Quaternius kit** (user supplied the CC0 Universal Base Characters + Modular Outfits packs; design approved, not in the roster yet): `tools/kit-assets.cjs` converts them to `public/models/kit/*.glb` (≈3.6 MB, loaded only for looks with `kit`). `BodyLook.kit` = hair, beard, outfit pieces (set + mesh-name suffix, colour, amount, glow), body regions to hide under them, sheen. The kit body replaces the hidden mannequin (which still drives the bones); skin shows the sculpted texture × skin tint, painted cloth gets flattened shading and normals so suits don't show anatomy. The eight designs (`NEW_LOOKS`): Rime, Hackle (replaces Pavise, user asked for a feral claw fighter: original bone-blade/regeneration brawler), Wren, Quanta, Coil, Decibel, Winch, Lumen; `CHARACTERS.md` updated. Alts recolour kit parts (`alts.ts`) |
 
 ## 5. Problems we hit and how they were fixed (don't repeat these)
 
@@ -246,6 +247,11 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
   render tiny/invisible; the kit's `COLOR_0` wear mask tints everything red → strip it.
 - Overpass camera filmed through the truss → `vcam.zLimit`.
 - Charge aura saturated to white → fewer, smaller, saturated wisps.
+- Kit skin came out far too dark: the average skin colour used to divide the texture was written in linear space → define it in sRGB (`KIT_SKIN_AVG`).
+- Painted suits on the kit body looked like painted skin (anatomy, nipples showing) → cloth uses a flattened luminance of the texture and a normal blended toward the unperturbed one.
+- Bare toes poked through painted boots on kit bodies → use a kit boot piece and `hide: ['foot']`.
+- Kit glTFs reference normal maps that aren't shipped (`T_Hair_1_Normal_png.png`, `T_Eye_Normal_png.png`) → copy the real normal under that name before converting (the tool also drops empty images).
+- Preview shots all showed Basalt after editing modules with Vite running (duplicate module instances) → restart the dev server after edits before screenshotting.
 
 **Gameplay / sim**
 - CPU stalled chasing props or with an obstacle between fighters → anti-stall and unstick detours.

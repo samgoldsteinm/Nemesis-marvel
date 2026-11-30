@@ -17,13 +17,16 @@ let femaleBase: THREE.Object3D | null = null;
 /** Textured character bodies on the same skeleton (Quaternius Fantasy Races / Bestiary kits). */
 export type BodyModel = 'elf_f' | 'elf_m' | 'orc_f' | 'orc_m' | 'imp';
 const charBases = new Map<BodyModel, THREE.Object3D>();
+/** Kit models on the same skeleton (Quaternius Universal Base Characters + Modular Outfits, CC0): sculpted
+ *  superhero bodies, hairstyles and outfit sets, keyed by file name (hero_m, hair_long, ranger_f, ...). */
+const kitModels = new Map<string, THREE.Object3D>();
 /** Full replacement bodies on another skeleton, animated by retargeting from the (hidden) mannequin. */
 let golemBase: THREE.Object3D | null = null;
 let modelDir = '';
 const clips = new Map<string, THREE.AnimationClip>();
 const propModels = new Map<string, THREE.Object3D>();
 
-export async function loadBodyModels(dir: string) {
+export async function loadBodyModels(dir: string, kitLooks: (BodyLook | undefined)[] = []) {
   const [male, female, extra, motifect, paired] = await Promise.all([
     loader.loadAsync(`${dir}/ual_male.glb`),
     loader.loadAsync(`${dir}/ual_female.glb`),
@@ -41,6 +44,7 @@ export async function loadBodyModels(dir: string) {
   await Promise.all((['elf_f', 'elf_m', 'orc_f', 'imp'] as BodyModel[]).map(async (id) => {
     try { charBases.set(id, (await loader.loadAsync(`${dir}/chars/${id}_head.glb`)).scene); } catch (e) { console.warn('head parts failed', id, e); }
   }));
+  await loadKit(kitLooks, dir);
   // Basalt's rock golem body (optional; falls back to the painted mannequin).
   try { golemBase = (await loader.loadAsync(`${dir}/golem.glb`)).scene; } catch (e) { console.warn('golem body failed', e); }
   for (const c of [...male.animations, ...extra.animations, ...(motifect?.animations ?? []), ...(paired?.animations ?? [])]) {
@@ -49,6 +53,27 @@ export async function loadBodyModels(dir: string) {
     clips.set(c.name, c);
   }
 }
+
+/** Kit files a look needs. */
+function kitFiles(look: BodyLook): string[] {
+  const k = look.kit;
+  if (!k) return [];
+  const sx = look.female ? 'f' : 'm';
+  const out = ['hero_' + sx];
+  if (k.hair) out.push('hair_' + k.hair);
+  if (k.beard) out.push('hair_beard');
+  for (const p of k.parts ?? []) out.push(`${p.set}_${sx}`);
+  return out;
+}
+/** Load the kit models these looks use (bodies, hair, outfit sets). Missing ones fall back to the mannequin. */
+export async function loadKit(looks: (BodyLook | undefined)[], dir = modelDir) {
+  const need = new Set<string>();
+  for (const l of looks) if (l) for (const f of kitFiles(l)) if (!kitModels.has(f)) need.add(f);
+  await Promise.all([...need].map(async (f) => {
+    try { kitModels.set(f, (await loader.loadAsync(`${dir}/kit/${f}.glb`)).scene); } catch (e) { console.warn('kit model failed', f, e); }
+  }));
+}
+function kitReady(look: BodyLook) { return !!look.kit && kitFiles(look).every((f) => kitModels.has(f)); }
 
 export async function loadPropModels(dir: string, names: string[]) {
   await Promise.all(names.map(async (n) => {
@@ -106,10 +131,34 @@ export interface BodyLook {
   hideHair?: boolean;
   /** Make the model's eyes glow this colour. */
   eyeGlow?: number;
+  /** Build the fighter from the kit: a sculpted superhero body (painted with `paint` as a suit over the muscles,
+   *  skin showing where the paint uses the skin colour), a hairstyle and recoloured outfit pieces. */
+  kit?: KitLook;
   /** Replace the whole body with the rock golem model (retargeted from the mannequin's animation). */
   golem?: { emissive?: number; emissiveIntensity?: number };
   /** Talking jaw: max open angle (rad, default 0.45) and mouth line as a fraction of head height from the chin (default 0.3). */
   jaw?: { open?: number; mouth?: number; hinge?: number };
+}
+
+export type KitHair = 'long' | 'buns' | 'simpleparted' | 'buzzed' | 'buzzedfemale';
+export interface KitPart {
+  set: 'ranger' | 'peasant';
+  /** Piece name inside the set, e.g. 'Head_Hood', 'Acc_Pauldron', 'Feet_Boots', 'Arms_Bracer', 'Body_Belt_1', 'Legs'. */
+  piece: string;
+  /** Recolour: the piece's texture is desaturated by `amount` (default 0.85) and multiplied by this colour. */
+  color?: number;
+  amount?: number;
+  /** Extra emissive glow of the tint colour on the piece's bright parts (0 = none). */
+  glow?: number;
+}
+export interface KitLook {
+  hair?: KitHair;
+  beard?: boolean;
+  parts?: KitPart[];
+  /** Body regions removed under outfit pieces (avoids skin poking through). */
+  hide?: Region[];
+  /** Suit sheen: 0 = matte cloth, 1 = glossy (default 0.35). */
+  sheen?: number;
 }
 
 /** Region colours for vertex painting (hex). Unset regions fall back as noted. */
@@ -387,6 +436,81 @@ function removeHead(m: THREE.SkinnedMesh) {
   m.userData.headless = true;
 }
 
+/** Drop triangles whose vertices all belong to these regions (skin hidden under outfit pieces). */
+function hideRegions(m: THREE.SkinnedMesh, regions: Region[]) {
+  const geo = m.geometry, idx = geo.index;
+  if (!idx) return;
+  const set = new Set(regions), bones = m.skeleton.bones;
+  const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+  const inSet = (i: number) => {
+    let best = 0, r: Region = 'torso';
+    for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > best) { best = w; r = boneRegion(bones[si.getComponent(i, c)].name); } }
+    return set.has(r);
+  };
+  const keep: number[] = [];
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+    if (inSet(a) && inSet(b) && inSet(c)) continue;
+    keep.push(a, b, c);
+  }
+  const g2 = geo.clone();
+  g2.setIndex(keep);
+  m.geometry = g2;
+}
+/** Average colour of the kit's skin texture: the paint's skin colour divided by it gives the tint. */
+const KIT_SKIN_AVG = new THREE.Color().setRGB(0.8, 0.56, 0.43, THREE.SRGBColorSpace);
+function kitSkinTint(look: BodyLook) {
+  const c = new THREE.Color(look.paint?.skin ?? 0xc8906c);
+  c.r /= KIT_SKIN_AVG.r; c.g /= KIT_SKIN_AVG.g; c.b /= KIT_SKIN_AVG.b;
+  if (look.skinTint !== undefined) c.multiply(new THREE.Color(look.skinTint));
+  return c;
+}
+/** Kit body: skin keeps the sculpted texture (tinted to the fighter's skin); painted suit areas use only the
+ *  texture's light and shade (muscle definition) under the paint colour, with a little sheen. */
+function kitBodyShader(mat: THREE.MeshStandardMaterial, skin: THREE.Color, sheen: number) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey();
+  const u = { uKitSkin: { value: skin }, uKitSheen: { value: sheen } };
+  const hasCloth = mat.vertexColors;
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r);
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = (hasCloth ? 'attribute float cloth;\n' : '') + 'varying float vKitCloth;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+vKitCloth = ${hasCloth ? 'cloth' : '0.0'};`);
+    sh.fragmentShader = 'uniform vec3 uKitSkin; uniform float uKitSheen; varying float vKitCloth;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec4 kitTex = texture2D(map, vMapUv);
+  float kitL = dot(kitTex.rgb, vec3(0.299, 0.587, 0.114));
+  vec3 kitCloth = vec3(clamp(mix(1.0, kitL / 0.3, 0.18), 0.7, 1.15));
+  diffuseColor.rgb *= mix(min(kitTex.rgb * uKitSkin, vec3(1.0)), kitCloth, vKitCloth);
+#endif`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor, mix(roughnessFactor, 0.32, uKitSheen), vKitCloth);`)
+      // Suits smooth out the finest skin detail (keeping the big muscle forms).
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  normal = normalize(mix(normal, nonPerturbedNormal, vKitCloth * 0.45));`);
+  };
+  mat.customProgramCacheKey = () => prevKey + '|kitBody' + (hasCloth ? 'c' : '');
+}
+/** Outfit piece recolour: desaturate the texture by `amount` and multiply by the tint (keeping light and shade). */
+function kitTintShader(mat: THREE.MeshStandardMaterial, tint: number, amount: number, glow: number) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey();
+  const u = { uTint: { value: new THREE.Color(tint) }, uTintAmt: { value: amount }, uTintGlow: { value: glow } };
+  mat.userData.kitTint = u;
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r);
+    Object.assign(sh.uniforms, u);
+    sh.fragmentShader = 'uniform vec3 uTint; uniform float uTintAmt, uTintGlow; float tintL = 0.0;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec4 tintTex = texture2D(map, vMapUv);
+  tintL = dot(tintTex.rgb, vec3(0.299, 0.587, 0.114));
+  diffuseColor.rgb *= mix(tintTex.rgb, uTint * clamp(tintL * 2.2, 0.0, 1.6), uTintAmt);
+#endif`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  totalEmissiveRadiance += uTint * uTintGlow * smoothstep(0.35, 0.8, tintL);`);
+  };
+  mat.customProgramCacheKey = () => prevKey + '|kitTint';
+}
+
 export interface ClipPlay {
   name: string;
   loop: boolean;
@@ -499,6 +623,12 @@ export class SkinnedBody {
         mesh.userData.headPart = true;
       });
     }
+    if (look.kit && kitReady(look)) {
+      // The mannequin stays as the invisible animation driver; the kit body, hair and outfit are what's seen.
+      for (const m of meshes) { m.visible = false; m.castShadow = false; m.userData.headless = true; noOutline.add(m); }
+      this.isModel = true; this.isKit = true;
+      this.setupKit(look, decorate, s, meshes[0].parent!);
+    }
     if (look.golem && golemBase) {
       // The mannequin stays as the invisible animation driver; the golem is what's seen.
       for (const m of meshes) { m.visible = false; m.castShadow = false; noOutline.add(m); }
@@ -509,13 +639,86 @@ export class SkinnedBody {
     this.model.traverse((o) => {
       const k = o as THREE.SkinnedMesh;
       if (!k.isSkinnedMesh || k.userData.outline || !k.visible) return;
-      if (this.isGolem ? meshes.includes(k) : this.isModel ? !k.userData.headPart : false) return;
+      if (this.isGolem ? meshes.includes(k) : this.isKit ? !!k.userData.kitPart || meshes.includes(k) : this.isModel ? !k.userData.headPart : false) return;
       faceMeshes.push(k);
     });
     this.setupJaw(faceMeshes, look);
     for (const m of meshes) if (!noOutline.has(m)) this.addOutline(m, s);
     if (!this.jointMat) this.jointMat = this.bodyMat;
     this.proportions = this.measure();
+  }
+
+  // ------------------------------------------------------------------ kit body (same skeleton)
+  isKit = false;
+  private setupKit(look: BodyLook, decorate: (m: THREE.MeshStandardMaterial, kind: 'body' | 'joints') => void, s: number, parent: THREE.Object3D) {
+    const kit = look.kit!, sx = look.female ? 'f' : 'm';
+    const bind = (src: THREE.SkinnedMesh) => {
+      const bones = src.skeleton.bones.map((kb) => this.bones.get(kb.name) ?? this.bones.get('Head')!);
+      const mesh = new THREE.SkinnedMesh(src.geometry, src.material);
+      mesh.name = src.name;
+      parent.add(mesh);
+      mesh.bind(new THREE.Skeleton(bones, src.skeleton.boneInverses.map((x) => x.clone())), src.bindMatrix);
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+      return mesh;
+    };
+    const each = (root: THREE.Object3D | undefined, fn: (m: THREE.SkinnedMesh) => void) => {
+      const list: THREE.SkinnedMesh[] = [];
+      root?.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) list.push(o as THREE.SkinnedMesh); });
+      list.forEach(fn);
+    };
+    const skin = kitSkinTint(look);
+    const noOut = new Set<THREE.SkinnedMesh>();
+    // Body (with its eyes and brows).
+    each(kitModels.get('hero_' + sx), (src) => {
+      const m = bind(src);
+      const sm = src.material as THREE.MeshStandardMaterial;
+      const tag = `${src.name} ${sm.name}`;
+      if (/eye|hair|brow/i.test(tag)) { m.userData.kitPart = /hair|brow/i.test(tag); this.modelMaterial(m, sm, look, decorate, noOut); }
+      else {
+        if (kit.hide?.length) hideRegions(m, kit.hide);
+        const paint = look.paint;
+        const extent = paint ? paintGeometry(m, paint, true) : 1;
+        const mat = new THREE.MeshStandardMaterial({ map: sm.map, normalMap: sm.normalMap, vertexColors: !!paint, color: 0xffffff, roughness: look.bodyRough, metalness: look.bodyMetal });
+        decorate(mat, 'body');
+        if (paint) addSurfaceDetail(mat, paint, extent);
+        kitBodyShader(mat, skin, kit.sheen ?? 0.35);
+        m.material = mat;
+        this.bodyMat = mat;
+        m.userData.headPart = true;
+      }
+      if (!noOut.has(m)) this.addOutline(m, s);
+    });
+    // Hair and beard.
+    for (const f of [kit.hair ? 'hair_' + kit.hair : '', kit.beard ? 'hair_beard' : ''].filter(Boolean)) {
+      each(kitModels.get(f), (src) => {
+        const m = bind(src);
+        m.userData.kitPart = true; m.userData.headPart = true;
+        this.modelMaterial(m, src.material as THREE.MeshStandardMaterial, look, decorate, noOut);
+        if (!noOut.has(m)) this.addOutline(m, s);
+      });
+    }
+    // Outfit pieces, recoloured.
+    const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const p of kit.parts ?? []) {
+      const want = norm(p.piece);
+      each(kitModels.get(`${p.set}_${sx}`), (src) => {
+        const tail = norm(src.name.split('_').slice(2).join('_'));
+        if (tail !== want) return;
+        const m = bind(src);
+        m.userData.kitPart = true; m.userData.headPart = true;
+        const srcs = (Array.isArray(src.material) ? src.material : [src.material]) as THREE.MeshStandardMaterial[];
+        const mats = srcs.map((sm) => {
+          const isSkin = /regular/i.test(sm.name);
+          const mat = new THREE.MeshStandardMaterial({ map: sm.map, normalMap: sm.normalMap, roughness: isSkin ? 0.55 : 0.7, metalness: 0, side: THREE.DoubleSide });
+          decorate(mat, 'body');
+          if (isSkin) kitBodyShader(mat, skin, 0);
+          else if (p.color !== undefined) kitTintShader(mat, p.color, p.amount ?? 0.85, p.glow ?? 0);
+          return mat;
+        });
+        m.material = mats.length === 1 ? mats[0] : mats;
+        this.addOutline(m, s);
+      });
+    }
   }
 
   // ------------------------------------------------------------------ golem body (retargeted)

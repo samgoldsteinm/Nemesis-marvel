@@ -14,8 +14,10 @@ games and comics; nothing borrowed). Every design fills a gap in the current eig
 | Ember | Fire bruiser, burn | Ground |
 | Rift | Portal trickster | Teleport |
 
-Gaps: an ice/space-control zoner, a guard/counter tank, a glider, a bruiser who heals, a rhythm/combo fighter,
-a trap setter, a gadget fighter with a deployable, and a pure-speed illusionist.
+Gaps: an ice/space-control zoner, a regenerating berserker, a glider, a size-shifter, an elastic fighter, a sound
+blaster, a gadget fighter with a deployable, and a pure-speed illusionist. (11-30: Mire, Cadence and Sigil were
+dropped; their slots now take classic superpower types — size-shifting, elasticity, sound — as inspiration, with
+original names, looks and colours.)
 
 Each section lists: concept and look, the move set in the game's schema (chain ×3, rising/diving air attacks,
 mobility attack LB+X, power RT+X, air power, counter, running attack, running power, charged power), the one new
@@ -47,26 +49,29 @@ Alt: "Avalanche Drop" (reuse F9 staging, ice VFX).
 **Story hook.** The breach is melting the city's winters; she wants the cold back where it belongs.
 **Build cost.** Medium (Chill status, temp prop wall).
 
-## 2. PAVISE — "The Standing Wall"
-**Concept.** A retired riot officer with a tower shield made from a city bus door. Patient, a punisher.
-**Look.** Male mannequin, bulk 1.15, navy armour paint, a big rectangular shield prop on the left forearm,
-riot helmet head kit. Alts: Riot Orange, Chrome.
-**Style.** Shield bashes (Shield_OneShot, Shield_Dash), short hooks.
+## 2. HACKLE — "The Old Wound"
+**Concept.** A drifter who can't stay hurt: his body heals fast and grew a bone blade along each forearm. Short
+temper, relentless close-range pressure. (11-30: replaces Pavise, the shield officer.)
+**Look.** Kit body (male), long dark hair and beard, torn olive work shirt, dark trousers, buckled boots; an ivory
+bone blade along the outside of each forearm with a glowing split where it comes out; leather harness, dog-tag,
+claw-mark scars on the left arm. Alts: Bloodied (rust), Winter (grey fur collar).
+**Style.** Wild hooks and slashes, low lunges (M_Punch combos, Sword_Attack slashes on the blades).
 **Moves.**
-- Chain: hook, shield jab, shield uppercut (launcher).
-- Power: **Shield Charge**, a long armoured rush that pushes the opponent toward walls/edges.
-- Mobility: Shield Hop, a short jump that lands as a shield stomp (small quake).
-- Running power: Bus-Door Slam, an overhead shield slam.
-- Charged power: **Bulwark Stance**, held: walk forward guarding at full speed; projectiles are reflected.
-- Counter: Shield Parry, the widest perfect-guard window in the cast (10 frames instead of 6).
-**New mechanic.** *Guard-walk*: guarding while moving, with frontal reflect of projectiles (Magna's Repulse code is
-the template). Weakness: slow, no air game, guard breaks to grabs.
-**Recovery.** Ground (heavy, like Basalt).
-**CPU.** "Turtle and punish": guard-walks in, parries, punishes whiffs with Shield Charge into walls.
-**Finishers.** F5, "Riot Control": a shield pin then a two-handed slam. Alt: "Barricade" (reuse F11 staging).
-**Voice.** en_US male, gravel, a radio-crackle filter.
-**Story hook.** He kept the peace on these roofs for twenty years; the circuit broke it.
-**Build cost.** Medium (guard-walk state, reflect).
+- Chain: slash, back-slash, rising double slash (launcher).
+- Power RT+X: **Rip Lunge**, a fast forward lunge with both blades; applies a short *Bleed*.
+- Air power: Drop Gash, a diving slash that bounces him back up on hit.
+- Mobility LB+X: Pounce, a low leap that grabs onto a wall or the opponent.
+- Running power: Shoulder Gore, a charging tackle into a knockdown.
+- Charged power: **Berserk**, 4 s of faster chains, no flinch from light hits, double regeneration.
+- Counter: Bone Catch, blocks with crossed blades and slashes back.
+**New mechanic.** *Regeneration*: after 2 s without taking damage he heals 1 % per second (up to the grey
+"recoverable" part of his health bar only), so pressure on him has to be continuous. Rage fills faster when he's hurt.
+**Recovery.** Ground, plus a wall-climb: Pounce can grab a ledge once per air trip.
+**CPU.** "Never back off": stays in his opponent's face, uses Berserk when below half health.
+**Finishers.** F5, "Old Wound": pins with one blade, uppercuts with the other. Alt: "Gristle" (reuse F11 staging).
+**Voice.** en_US male, low and rough, growls on effort.
+**Story hook.** He doesn't remember most of the years he's been alive; the breach is the first thing that felt familiar.
+**Build cost.** Medium (regeneration, Berserk timer; Bleed already exists).
 
 ## 3. WREN — "Rooftop Glider"
 **Concept.** A courier who rides the updrafts between towers on a fabric wing-suit. Cocky, playful.
@@ -89,69 +94,80 @@ Wall kicks need a wall-contact query (walls and props already have colliders).
 **Story hook.** Delivering a package to the top of the Foundry: nobody told her what's inside.
 **Build cost.** Medium (glide, wall-kick query).
 
-## 4. MIRE — "The Bog"
-**Concept.** A sewer maintenance worker fused with the swamp under the old canal. Slow, heavy, surprisingly kind.
-**Look.** Golem-style body (Basalt's replacement-body path) in mud browns and moss greens, dripping particle trail,
-reeds growing from the shoulders. Alts: Peat, Toxic.
-**Style.** Heavy swings (Sword_Attack, M_BodyPunch), body slams.
+## 4. QUANTA — "Full Scale"
+**Power archetype.** Size-shifting: grows to a giant for a moment, shrinks to slip past attacks.
+**Concept.** A particle physicist who can push and pull the space inside their own body. Precise, a little smug,
+loves the look on people's faces at full size.
+**Look.** Male mannequin, sleek lab suit in white and deep teal, glowing teal scaling rings on the wrists, belt and
+collar that pulse when the size changes, a slim visor. Alts: Redshift (crimson/charcoal), Blueprint (navy/white).
+**Style.** Clean boxing (Punch_Jab, M_Cross_R, M_Uppercut) plus giant stomps (M_Stomp) and body slams.
 **Moves.**
-- Chain: slap, slap, mud uppercut (launcher).
-- Power: **Sludge Grab**, a long mud tendril that pulls the opponent in (like Tether's yank, slower, longer).
-- Mobility: Sink, which dives into the floor and comes up a few metres ahead (brief invulnerability).
-- Running power: Mudslide, a belly slide that knocks down.
-- Charged power: **Bog Pool**, a mud puddle that slows anyone in it except Mire, who heals in it (2 hp/s).
-- Counter: Swallow, which engulfs and spits the attacker out.
-**New mechanic.** *Ground zones*: a puddle area with per-fighter effects (heal/slow). Hazards.ts already applies
-area effects by tick; this adds a player-made one.
-**Recovery.** Ground, plus a mud tendril grab on the ledge (short).
-**CPU.** "Swamp the floor": lays pools, fights inside them, pulls opponents in.
-**Finishers.** F10, "Undertow": drags the victim under the floor and spits them out. Alt: reuse F14 staging.
-**Voice.** en_US male, very deep, wet low-pass gurgle.
-**Story hook.** The breach is boiling the canal; he's going up to cool it, gently if possible.
-**Build cost.** Medium-high (golem body variant, zones).
+- Chain: jab, cross, uppercut (launcher).
+- Power RT+X: **Titan Fist**, grows to double size for one punch (huge reach, heavy knockback), then back.
+- Air power: **Giant Drop**, grows mid-air and crashes down (shockwave on landing).
+- Mobility LB+X: **Shrink Slip**, shrinks to a quarter size for half a second (attacks pass over), then pops
+  back up with an uppercut.
+- Running power: Growth Charge, grows while running into a shoulder charge that tramples.
+- Charged power: **Full Scale**, stays giant for 4 s: slower, heavier, every hit knocks down, can't be thrown.
+- Counter: Scale Snap, a shrink-dodge into a full-size punch.
+**New mechanic.** *Size*: a per-fighter scale (0.4×–2.2×) that scales the rig, hitbox, reach, weight and speed.
+The sim already reads radius/height from the def, so size becomes a multiplier on those.
+**Recovery.** Ground, plus a mid-air grow that stretches a hand back to the ledge.
+**CPU.** "Big and small": shrinks under attacks, grows to punish, saves Full Scale for corners.
+**Finishers.** F2 (paired), "Pocket Universe": shrinks the opponent, flicks them, regrows them mid-air into a giant
+punch. Alt: "Footnote", a giant stomp (reuse F9 staging).
+**Voice.** en_US male, quick and dry; pitch drops when giant, rises when small.
+**Story hook.** The Foundry core is the densest thing in the city. Quanta wants to measure it, from very close.
+**Build cost.** Medium-high (scaling the rig and hitboxes live, camera framing for a giant).
 
-## 5. CADENCE — "The Breakbeat"
-**Concept.** A street dancer who fights to the arena music. Flashy, all momentum.
-**Look.** Male mannequin, lean, hoodie and track-pants paint in neon magenta/teal, headphones adorn, a glowing
-beat ring on the floor under Cadence's feet when in rhythm. Alts: Vinyl (black/gold), Daylight.
-**Style.** Capoeira-style kicks (M_MTRoundhouse, M_HeelKick, M_AnkleSweep), handstand kicks.
+## 5. COIL — "The Long Reach"
+**Power archetype.** Elastic body: stretching limbs, slingshots, bouncing.
+**Concept.** A circus contortionist whose body stopped having limits after an accident in the old chemical yards.
+Playful, unpredictable, impossible to pin down.
+**Look.** Male mannequin, lean, bright orange and charcoal bodysuit with ribbed rubbery bands at the joints,
+fingerless gloves, a showman's sash. Alts: Lime (lime/black), Ringmaster (red/gold).
+**Style.** Whip-like punches and kicks (Melee_Hook, M_SpinKick, M_FrontKick) with stretched limbs.
 **Moves.**
-- Chain: five hits instead of three (light), ending in a handstand spin (launcher).
-- Power: Drop Spin, a low sweeping breakdance spin.
-- Mobility: Moonslide, a backward glide that dodges and repositions.
-- Running power: Windmill, a rotating kick flurry.
-- Charged power: **Bass Drop**, a stomp shockwave whose size grows with the Groove meter.
-**New mechanic.** *Groove*: hits that land on the music's beat (the audio engine already knows the tempo) fill a
-Groove meter: +10 % damage per level, up to 3; missing a beat or getting hit drops a level. The beat is taken from
-the sim tick (fixed BPM per arena track), not audio time, so it stays deterministic online.
-**Recovery.** Ground.
-**CPU.** "Keeps the rhythm": strings long chains on beat, dodges with Moonslide.
-**Finishers.** Reuse F3 staging, "Last Track": a combo to a stage-dive slam. Alt: reuse F12 staging.
-**Voice.** en_GB male, energetic, a faint beat sidechain.
-**Story hook.** The circuit's music stops at the Foundry; Cadence wants to hear what's playing up there.
-**Build cost.** Medium (Groove meter, beat clock).
+- Chain: stretch jab (long reach), stretch hook, coiled uppercut (launcher).
+- Power: **Long Arm**, a punch that stretches across half the arena.
+- Air power: Drill Spin, spins like a corkscrew downward.
+- Mobility: **Slingshot**, plants the feet, stretches back and fires forward, through the opponent.
+- Running power: Bounce Ball, curls into a ball and bounces off walls and opponents.
+- Charged power: **Wrap Up**, wraps around the opponent and squeezes (a ranged grab with stamina drain).
+- Counter: Rubber Rebound, the blow sinks in and bounces back at the attacker.
+**New mechanic.** *Stretch*: limb bones scaled along their length while a move is active (a bone-length
+multiplier on the skinned rig), with the hitbox following the hand/foot. Wall bounce on Bounce Ball reuses the
+wall-impact code.
+**Recovery.** Stretch-grab: an arm stretches to the nearest ledge or prop and pulls Coil back.
+**CPU.** "Keep away and snap": pokes from outside normal range, slingshots in on a whiff.
+**Finishers.** F5, "Wrapped": wraps the opponent, spins them up like a top, and flings them. Alt: reuse F14 staging.
+**Voice.** en_GB male, bouncy, a springy wobble on vowels.
+**Story hook.** The chemical yards sit on the Breakline; Coil wants to know what the crack did to him.
+**Build cost.** Medium (stretch scaling; reach hitboxes).
 
-## 6. SIGIL — "The Trapwright"
-**Concept.** A scholar of the old city's sigils: lines drawn on the roof that bite. Quiet, smug.
-**Look.** Female mannequin, long coat paint in ink-black with gold glyph patterns, floating glyph rings around the
-hands, hood head kit. Alts: Vellum (cream), Blood Ink.
-**Style.** Spell casting (Spell_Simple_Shoot), short staff strikes (M_StaffSweep, M_StaffOverhead).
+## 6. DECIBEL — "The Wall of Sound"
+**Power archetype.** Sound: sonic blasts, shockwaves, a scream that stuns.
+**Concept.** A punk singer whose voice blew out a stadium's speakers and kept going. Loud, theatrical, fearless.
+**Look.** Female mannequin, ripped leather jacket in black with violet and acid-green, a glowing throat
+amplifier collar, speaker-cone shoulder pads that pulse with each blast, spiked hair. Alts: Feedback (white/red),
+Bassline (indigo/gold).
+**Style.** Rough street fighting (Melee_Hook, M_Knee, M_Elbow) and big shouting poses (Spell_Simple_Shoot).
 **Moves.**
-- Chain: staff jab, staff sweep, staff overhead (launcher).
-- Power: **Snare Sigil**, which draws a glyph on the floor (up to 3); stepping on one roots the opponent for 1 s.
-- Air power: Falling Glyph, a sigil dropped from above.
-- Mobility: **Glyph Step**, which teleports to her nearest sigil (consumes it).
-- Charged power: Detonate, which blows up every sigil (damage + launch in each).
-- Counter: Ward, a short barrier that freezes the attacker.
-**New mechanic.** *Placed traps*: persistent sim objects owned by a fighter (like Shunt's mines, which already
-exist — Sigil reuses that system with root instead of damage).
-**Recovery.** Teleport to a sigil (or a short float if none).
-**CPU.** "Spider": seeds the floor with sigils, baits the opponent across them, detonates.
-**Finishers.** Reuse F4 staging, "Binding Circle": roots the victim in a ring of glyphs, then detonates.
-Alt: reuse F13 staging.
-**Voice.** en_GB female, close and dry, a whisper double.
-**Story hook.** The Breakline is the biggest sigil she's ever seen, and someone drew it on purpose.
-**Build cost.** Low-medium (mine system reuse).
+- Chain: hook, knee, mic-stand swing (launcher).
+- Power: **Sonic Cone**, a short cone blast that pushes back and breaks guard stamina.
+- Air power: Drop the Bass, a downward shockwave ring.
+- Mobility: **Feedback Dash**, rides a sound wave forward (passes through projectiles).
+- Running power: Stage Dive, a leaping body slam.
+- Charged power: **Banshee Scream**, a wide wave that stuns everyone in front for 1 s and shatters props.
+- Counter: Mic Drop, an overhead strike.
+**New mechanic.** *Stun cone*: a cone hit volume (not a ball projectile) that stuns, plus a visible sound-ring VFX.
+Breaks props and weakened walls in its path (hazard code).
+**Recovery.** Ground, plus a downward blast that bounces her back up once.
+**CPU.** "Crowd control": keeps mid range, cones people off ledges, screams when they're cornered.
+**Finishers.** F8, "Encore": a point-blank scream that launches, then a stage-dive slam. Alt: reuse F12 staging.
+**Voice.** en_US female, raspy, with a light distortion and a shout reverb.
+**Story hook.** The Breakline hums at a frequency only she can hear. She's going to sing back.
+**Build cost.** Medium (cone volume, stun, prop shatter).
 
 ## 7. WINCH — "The Tinkerer"
 **Concept.** A crane mechanic who built a hover drone out of scrap. Fidgety, inventive.
@@ -205,20 +221,18 @@ Alt: reuse F11 staging.
    rewards, trials, the Arcade ladder (still 6 fights + boss, picked from 15), story table (`story.ts`: 16
    premises; the six fights per ladder are written per opponent, so new pairs need new exchanges), versus lines,
    breakthrough lines, voices.
-2. **Status effects:** Chill (slow), Root, and Blind join Burn and Bleed (status VFX, HUD icons).
-3. **Placed objects:** temp walls, floor zones, sigils, the drone, afterimages, built on the prop/mine/projectile
-   code so they are in snapshots and checksums (online-safe).
+2. **Status effects:** Chill (slow), Stun-cone and Blind join Burn and Bleed (status VFX, HUD icons).
+3. **Placed objects and body changes:** temp ice walls, the drone, afterimages (on the prop/projectile code, in
+   snapshots and checksums), live size scaling (Quanta) and limb stretching (Coil).
 4. **New recovery types:** glide and ice ramp (the others reuse ground/teleport/flight).
-5. **Looks:** painted mannequins + adorn kits (the existing pipeline), one more golem-path body for Mire,
-   portraits (rendered automatically).
+5. **Looks:** painted mannequins + adorn kits (the existing pipeline), portraits (rendered automatically).
 6. **Balance:** each new fighter goes through `tools/balance.cjs` + the damage-by-move probe before shipping.
 
 ## Build order (two fighters per step, each step tested and shipped on its own)
 
-1. **Sigil + Rime**: the cheapest new mechanics (mine reuse, slow status, temp walls). Also does the shared 16-slot
-   UI work.
-2. **Pavise + Cadence**: guard-walk/reflect, the Groove beat clock.
-3. **Wren + Mire**: glide, wall kicks, floor zones, the golem-body variant.
+1. **Rime + Hackle**: Chill status and temp ice walls; regeneration and the Berserk timer. Also does the shared 16-slot UI work.
+2. **Wren + Decibel**: glide and wall kicks; the stun cone.
+3. **Quanta + Coil**: live size scaling and limb stretching (both touch the rig and hitboxes).
 4. **Lumen + Winch**: afterimages and the companion drone (the two biggest systems).
 
 Each fighter: about one session (moves, look, CPU, finishers, voice lines, story lines, trials, tests).

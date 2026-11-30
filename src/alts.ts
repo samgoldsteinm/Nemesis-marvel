@@ -220,7 +220,15 @@ export function skinDef(def: CharacterDef, alt: string): CharacterDef {
   const key = def.id + ':' + alt + ':' + (def.look.height);
   const hit = skinCache.get(key);
   if (hit) return hit;
-  const { look, mat, tex } = altLook(def.id, def.look, alt);
+  const { look: look0, mat, tex } = altLook(def.id, def.look, alt);
+  // Kit outfit pieces take the alt's colours too.
+  const kit = look0.kit;
+  const look = kit?.parts?.length ? { ...look0, kit: { ...kit, parts: kit.parts.map((p) => {
+    if (p.color === undefined) return p;
+    const c = new THREE.Color(p.color); mat(c, (p.glow ?? 0) > 0 ? 'glow' : 'cloth');
+    if (tex !== null && c.getHex() === p.color) c.multiply(new THREE.Color(tex));
+    return { ...p, color: c.getHex() };
+  }) } } : look0;
   const adorn0 = def.adorn;
   const d: CharacterDef = {
     ...def,

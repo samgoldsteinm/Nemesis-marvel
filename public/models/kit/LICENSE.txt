@@ -1,0 +1,3 @@
+Universal Base Characters and Modular Character Outfits - Fantasy by Quaternius (https://quaternius.com)
+Licence: CC0 1.0 Universal (public domain). https://creativecommons.org/publicdomain/zero/1.0/
+Converted (resized WebP textures, meshopt compression) by tools/kit-assets.cjs.

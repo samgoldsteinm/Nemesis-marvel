@@ -1,3 +1,4 @@
+import type { JointName } from './rig';
 import * as THREE from 'three';
 import type { Rig } from './rig';
 import { addOutline } from './rig';
@@ -124,7 +125,7 @@ function headGeometry(b: SkinnedBody, frame: THREE.Object3D) {
   const out: number[] = [], tris: number[] = [];
   b.inner.traverse((o) => {
     const m = o as THREE.SkinnedMesh;
-    if (!m.isSkinnedMesh || m.userData.outline || m.userData.headless || /eye|hair|collar/i.test(m.name)) return;
+    if (!m.isSkinnedMesh || m.userData.outline || m.userData.headless || m.userData.kitPart || /eye|hair|collar/i.test(m.name)) return;
     const hi = m.skeleton.bones.findIndex((x) => x.name === 'Head');
     if (hi < 0) return;
     const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, v = new THREE.Vector3();
@@ -826,6 +827,321 @@ basaltLook.jaw = { open: 0.55 };
 emberLook.jaw = { open: 0.55 };
 tetherLook.jaw = { open: 0.16 };
 shuntLook.jaw = { open: 0.12 };
+
+
+// ================================================================== NEW FIGHTERS (CHARACTERS.md) — preview looks
+// Built on the kit (sculpted superhero bodies, hairstyles and outfit pieces, Quaternius CC0); the painted
+// mannequin with a drawn face is the fallback if the kit fails to load.
+// ------------------------------------------------------------------ RIME — climate engineer, frost suit
+const rimeLook: BodyLook = {
+  female: true, height: 1.88, bulk: 0.95, body: 0xe8f2fa, joints: 0x7fd8ff, jointGlow: 0.6, bodyRough: 0.35, bodyMetal: 0.15,
+  eyeGlow: 0x9fe8ff,
+  kit: { hair: 'long', sheen: 0.6, parts: [{ set: 'ranger', piece: 'Feet', color: 0x2a4868, amount: 0.9 }], hide: ['foot'] },
+  paint: {
+    skin: 0xf0dcd4, hair: 0xe8f6ff, top: 0xdbe9f4, chest: 0x9fc8e8, upper: 0xdbe9f4, sleeve: 0xb8d8f0, hands: 0x6a8aa8,
+    belt: 0x2a4868, pants: 0xc8dcec, calf: 0x8ab0d0, boots: 0x2a4868, stripe: 0x7fd8ff,
+    detail: { kind: 'cloth', amount: 0.08 },
+    cracks: { color: 0x9fe8ff, amount: 1.1, scale: 9, width: 0.02, regions: ['fore', 'calf'] },
+  },
+};
+const rimeAdorn: Adorn = (b) => {
+  const ice = M(0xcfefff, 0.08, 0.1, 0x6ac8ff, 0.55), plate = M(0xeaf4fb, 0.3, 0.5), frost = M(0x9fe8ff, 0.2, 0, 0x7fd8ff, 1.6);
+  const dark = M(0x2a4868, 0.5, 0.4);
+  if (!b.isKit) face2(b, { eyes: { iris: 0x9fe8ff, glow: 0.8, w: 0.02, h: 0.011 }, brows: { color: 0xd8f0ff, angle: 0.1, thick: 0.006 }, nose: { color: 0xd0c0bc, size: 0.85 }, lips: { color: 0x9ab4cc, w: 0.026, full: 0.9 } });
+  // Crystal shoulder plates: clusters of ice shards.
+  for (const [j, sx] of [['lArm', 1], ['rArm', -1]] as const) {
+    b.attach(j, G(sph(0.1, 12, 8), plate, [sx * 0.02, 0.02, 0], undefined, [1.15, 0.6, 1.1]));
+    for (const [dx, dy, rz, h] of [[0.0, 0.1, 0.2, 0.2], [0.05, 0.08, -0.3, 0.15], [-0.04, 0.07, 0.6, 0.13]] as [number, number, number, number][]) {
+      b.attach(j, G(new THREE.ConeGeometry(0.03, h, 5), ice, [sx * (0.03 + dx), dy, 0.0], [0, 0, sx * rz]));
+    }
+  }
+  // A tiara of ice shards over the hair.
+  for (let i = 0; i < 5; i++) { const a = -0.6 + i * 0.3; HA(b, G(new THREE.ConeGeometry(0.012, 0.06 + (i === 2 ? 0.04 : 0), 5), ice, [Math.sin(a) * 0.095, 0.275, Math.cos(a) * 0.06 - 0.0], [-0.25, 0, -a * 0.6], undefined, false)); }
+  // Climate pack on the back; frost gauntlets.
+  b.attach('spine', G(boxG(0.26, 0.32, 0.12), plate, [0, 0.02, -0.19]));
+  b.attach('spine', G(cyl(0.05, 0.05, 0.26, 12), frost, [0, 0.02, -0.26]));
+  for (const j of ['lFore', 'rFore'] as const) {
+    b.attach(j, G(cyl(0.058, 0.05, 0.16, 10), plate, [0, -0.2, 0]));
+    b.attach(j, G(torus(0.06, 0.01), frost, [0, -0.13, 0], [Math.PI / 2, 0, 0], undefined, false));
+  }
+  // Short tabard and frost boots.
+  b.attach('hips', G(skirt(0.17, 0.26, 0.32, 2.4), dark, [0, 0.04, 0], undefined, undefined, false));
+  for (const j of ['lShin', 'rShin'] as const) b.attach(j, G(cyl(0.07, 0.06, 0.2, 10), plate, [0, -0.25, 0.01]));
+  return [frost];
+};
+
+// ------------------------------------------------------------------ HACKLE — feral brawler, bone blades, heals
+const hackleLook: BodyLook = {
+  height: 1.86, bulk: 1.12, body: 0x3a3226, joints: 0xff5a20, jointGlow: 0, bodyRough: 0.85, bodyMetal: 0,
+  kit: {
+    hair: 'long', beard: true, sheen: 0.1,
+    parts: [
+      { set: 'peasant', piece: 'Body', color: 0x5a4a32, amount: 0.9 },
+      { set: 'peasant', piece: 'Legs', color: 0x2a2a30, amount: 0.9 },
+      { set: 'ranger', piece: 'Feet_Boots', color: 0x3a2618, amount: 0.85 },
+    ],
+    hide: ['thigh', 'calf', 'foot'],
+  },
+  paint: {
+    skin: 0xb07a58, hair: 0x1a1410, top: 0x5a4a32, chest: 0x5a4a32, upper: 0xb07a58, sleeve: 0xb07a58, hands: 0xb07a58,
+    belt: 0x2a1c12, pants: 0x2a2a30, calf: 0x2a2a30, boots: 0x3a2618, stripe: 0xff5a20,
+    detail: { kind: 'cloth', amount: 0.2 },
+  },
+};
+const hackleAdorn: Adorn = (b) => {
+  const bone = M(0xe8dcc0, 0.35, 0.05), leather = M(0x2a1c12, 0.8, 0.05), steel = M(0x6a6a70, 0.4, 0.7);
+  const ember = M(0xff5a20, 0.3, 0, 0xff4010, 1.8), scar = M(0xd8604a, 0.7, 0, 0x802010, 0.4);
+  if (!b.isKit) face2(b, { eyes: { iris: 0x8a5a20, w: 0.018, h: 0.009 }, brows: { color: 0x1a1410, angle: -0.2, thick: 0.012 } });
+  // Bone blades: one long curved spur along the outside of each forearm, past the fist, and a short one behind it.
+  for (const [j, sx] of [['lFore', 1], ['rFore', -1]] as const) {
+    b.attach(j, G(cone(0.022, 0.42, 6), bone, [sx * 0.045, -0.36, 0.03], [Math.PI - 0.12, 0, sx * -0.08], [1, 1, 0.55]));
+    b.attach(j, G(cone(0.016, 0.16, 6), bone, [sx * 0.05, -0.12, 0.0], [Math.PI - 0.5, 0, sx * -0.3], [1, 1, 0.6]));
+    // Split skin where the blade comes out (glows hotter as rage builds), and wrist wraps.
+    b.attach(j, G(boxG(0.012, 0.09, 0.012), ember, [sx * 0.05, -0.2, 0.0], undefined, undefined, false));
+    b.attach(j, G(cyl(0.05, 0.047, 0.07, 10), leather, [0, -0.2, 0], undefined, undefined, false));
+  }
+  // Claw-mark scars on the left upper arm.
+  for (const k of [-1, 0, 1]) b.attach('lArm', G(boxG(0.008, 0.11, 0.004), scar, [k * 0.016, -0.2, 0.052], [0, 0, 0.35], undefined, false));
+  // Leather harness with a steel ring, and a fur-lined collar.
+  b.attach('spine', G(boxG(0.03, 0.42, 0.01), leather, [0.02, 0.06, 0.15], [0.12, 0, -0.55], undefined, false));
+  b.attach('spine', G(boxG(0.03, 0.42, 0.01), leather, [0.02, 0.06, -0.15], [-0.12, 0, -0.55], undefined, false));
+  b.attach('spine', G(torus(0.022, 0.006), steel, [0.03, 0.06, 0.155], undefined, undefined, false));
+  b.attach('spine', G(torus(0.1, 0.03), M(0x4a3a2a, 0.95), [0, 0.2, -0.03], [Math.PI / 2 - 0.15, 0, 0], [1.25, 1, 1]));
+  // Dog-tag on a cord.
+  b.attach('spine', G(boxG(0.022, 0.034, 0.004), steel, [-0.03, 0.12, 0.155], [0.1, 0, 0.15], undefined, false));
+  return [ember];
+};
+
+// ------------------------------------------------------------------ WREN — rooftop glider courier
+const wrenLook: BodyLook = {
+  female: true, height: 1.8, bulk: 0.9, body: 0x2e2a26, joints: 0xf0b020, jointGlow: 0, bodyRough: 0.7, bodyMetal: 0.05,
+  kit: {
+    hair: 'long', sheen: 0.15,
+    parts: [
+      { set: 'ranger', piece: 'Head_Hood', color: 0xd8a020, amount: 0.92 },
+      { set: 'ranger', piece: 'Arms_Bracer', color: 0x5a4030, amount: 0.7 },
+      { set: 'ranger', piece: 'Feet', color: 0x3a3028, amount: 0.8 },
+      { set: 'ranger', piece: 'Body_Belt_1', color: 0x4a3a2a, amount: 0.7 },
+    ],
+    hide: ['foot'],
+  },
+  paint: {
+    skin: 0xc68a62, hair: 0x6a3a1e, hairline: 0.7, top: 0x2e2a26, chest: 0xd8a020, upper: 0x2e2a26, sleeve: 0xd8a020, hands: 0x2a2420,
+    belt: 0x1a1612, pants: 0x3a342e, calf: 0x2a2420, boots: 0xd8a020, stripe: 0xf0c040,
+    detail: { kind: 'cloth', amount: 0.18 },
+  },
+};
+const wrenAdorn: Adorn = (b, rig) => {
+  const wing = M(0xd8a020, 0.7, 0.05, 0, 0, THREE.DoubleSide), dark = M(0x2a2420, 0.7, 0.1), lens = M(0x60c0ff, 0.05, 0.4, 0x2080c0, 0.8);
+  const hair = M(0x6a3a1e, 0.7, 0.05), strap = M(0x1a1612, 0.6, 0.2);
+  if (!b.isKit) {
+    face2(b, { eyes: { iris: 0x3a6a2a, w: 0.02, h: 0.011, slant: 0.1 }, brows: { color: 0x5a301a, angle: 0.15, thick: 0.007 }, nose: { color: 0xb07a52, size: 0.9 }, lips: { color: 0xa05040, w: 0.026, full: 1.0 } });
+    HA(b, G(sph(0.105, 14, 10), hair, [0, 0.19, -0.015], undefined, [1.02, 0.95, 1.12]));
+  }
+  // Wing-suit: folded membrane panels down the back from the shoulders to the hips, with ribs.
+  for (const sx of [-1, 1]) {
+    b.attach('spine', G(boxG(0.2, 0.62, 0.012), wing, [sx * 0.15, -0.12, -0.14], [0.08, sx * 0.35, sx * 0.12], undefined, false));
+    for (const k of [0, 1, 2]) b.attach('spine', G(boxG(0.012, 0.6, 0.02), dark, [sx * (0.08 + k * 0.06), -0.12, -0.15 - k * 0.02], [0.08, sx * 0.35, sx * 0.12], undefined, false));
+  }
+  // Courier bag and its strap.
+  b.attach('hips', G(boxG(0.18, 0.16, 0.08), M(0x5a4a3a, 0.8), [-0.18, -0.02, -0.08], [0, 0.3, 0]));
+  b.attach('spine', G(boxG(0.035, 0.5, 0.014), strap, [0.02, 0.05, 0.14], [0.06, 0, -0.6]));
+  void rig;
+  return [lens];
+};
+
+// ------------------------------------------------------------------ QUANTA — size-shifting physicist
+const quantaLook: BodyLook = {
+  height: 1.95, bulk: 1.0, body: 0xeef2f4, joints: 0x20e0d0, jointGlow: 0.8, bodyRough: 0.35, bodyMetal: 0.25,
+  eyeGlow: 0x40fff0,
+  kit: { hair: 'simpleparted', sheen: 0.7, parts: [{ set: 'ranger', piece: 'Feet_Boots', color: 0x0e3a3c, amount: 0.95 }], hide: ['foot'] },
+  paint: {
+    skin: 0xc89c7c, hair: 0x1a1a1e, top: 0xeef2f4, chest: 0x0e5a5a, upper: 0xeef2f4, sleeve: 0x0e5a5a, hands: 0x0e3a3c,
+    belt: 0x0a2a2c, pants: 0xeef2f4, calf: 0x0e5a5a, boots: 0x0a2a2c, stripe: 0x20e0d0,
+    detail: { kind: 'cloth', amount: 0.06 },
+    pattern: { kind: 'quilt', color: 0x20e0d0, amount: 0.25, scale: 7, glow: 0.5, regions: ['torso'] },
+  },
+};
+const quantaAdorn: Adorn = (b) => {
+  const teal = M(0x20e0d0, 0.2, 0, 0x10d0c0, 1.8), suit = M(0xeef2f4, 0.3, 0.3), dark = M(0x0a2a2c, 0.4, 0.5);
+  const visor = M(0x40fff0, 0.05, 0.2, 0x10a0a0, 0.6);
+  if (!b.isKit) face2(b, { eyes: { iris: 0x40fff0, glow: 0.6, w: 0.02, h: 0.01 }, brows: { color: 0x1a1a1e, angle: 0.05, thick: 0.008 }, nose: { color: 0xa87c5c, size: 1.0 }, lips: { color: 0x8a5a4a, w: 0.03, full: 0.8 } });
+  // Scaling rings: wrists, collar, belt, knees (they flare when the size changes).
+  for (const j of ['lFore', 'rFore'] as const) for (const y of [-0.22, -0.15]) b.attach(j, G(torus(0.058, 0.01), teal, [0, y, 0], [Math.PI / 2, 0, 0], undefined, false));
+  b.attach('spine', G(torus(0.1, 0.012), teal, [0, 0.235, 0.0], [Math.PI / 2 - 0.1, 0, 0], [1.1, 1.15, 1], false));
+  b.attach('hips', G(torus(0.22, 0.016), teal, [0, 0.05, 0], [Math.PI / 2, 0, 0], [1.05, 0.82, 1], false));
+  for (const j of ['lShin', 'rShin'] as const) b.attach(j, G(torus(0.07, 0.01), teal, [0, 0.0, 0], [Math.PI / 2, 0, 0], undefined, false));
+  // A slim visor, shoulder emitters, a compact backpack regulator.
+  HA(b, G(torus(0.104, 0.012, Math.PI * 0.7), visor, [0, 0.17, 0.0], [Math.PI / 2, 0, Math.PI * 0.15], [1.0, 1.16, 1.4], false));
+  for (const [j, sx] of [['lArm', 1], ['rArm', -1]] as const) {
+    b.attach(j, G(cyl(0.06, 0.07, 0.07, 14), suit, [sx * 0.03, 0.04, 0], [0, 0, sx * 1.2]));
+    b.attach(j, G(cyl(0.035, 0.035, 0.075, 14), teal, [sx * 0.03, 0.04, 0], [0, 0, sx * 1.2], undefined, false));
+  }
+  b.attach('spine', G(boxG(0.22, 0.26, 0.08), dark, [0, 0.03, -0.17]));
+  b.attach('spine', G(cyl(0.05, 0.05, 0.085, 16), teal, [0, 0.03, -0.215], [Math.PI / 2, 0, 0], undefined, false));
+  return [teal];
+};
+
+// ------------------------------------------------------------------ COIL — elastic contortionist
+const coilLook: BodyLook = {
+  height: 1.92, bulk: 0.9, body: 0xff7a1a, joints: 0x2a2a30, jointGlow: 0, bodyRough: 0.35, bodyMetal: 0.05,
+  kit: { hair: 'simpleparted', sheen: 0.8, parts: [{ set: 'ranger', piece: 'Feet_Boots', color: 0x222228, amount: 0.95 }], hide: ['foot'] },
+  paint: {
+    skin: 0xb07a58, hair: 0x2a1a12, hairline: 0.72, top: 0xff7a1a, chest: 0x2a2a30, upper: 0xff7a1a, sleeve: 0xff7a1a, hands: 0x2a2a30,
+    belt: 0x2a2a30, pants: 0x2a2a30, calf: 0xff7a1a, boots: 0x18181c, stripe: 0xffc040,
+    detail: { kind: 'skin', amount: 0.1 },
+    pattern: { kind: 'tiger', color: 0x2a2a30, amount: 0.35, scale: 6, regions: ['upper', 'fore', 'calf'] },
+  },
+};
+const coilAdorn: Adorn = (b, rig) => {
+  const rubber = M(0x2a2a30, 0.3, 0.05), orange = M(0xff7a1a, 0.3, 0.05), gold = M(0xffc040, 0.3, 0.6), hair = M(0x2a1a12, 0.7);
+  if (!b.isKit) {
+    face2(b, { eyes: { iris: 0x6a4a2a, w: 0.021, h: 0.012, slant: 0.12 }, brows: { color: 0x2a1a12, angle: 0.3, thick: 0.007 }, nose: { color: 0x9a6a4a, size: 0.9 }, lips: { color: 0x8a4a3a, w: 0.034, full: 0.9 } });
+    HA(b, G(sph(0.105, 14, 10), hair, [0, 0.19, -0.02], undefined, [1.0, 0.9, 1.15]));
+  }
+  // Ribbed rubber bands at every joint, a showman's sash with a gold buckle, orange cuffs.
+  for (const j of ['lArm', 'rArm', 'lFore', 'rFore', 'lThigh', 'rThigh', 'lShin', 'rShin'] as const) {
+    const r = j.includes('Thigh') ? 0.085 : j.includes('Shin') ? 0.07 : j.includes('Arm') ? 0.065 : 0.055;
+    for (const y of [-0.04, -0.08, -0.12]) b.attach(j, G(torus(r, 0.008), rubber, [0, y - (j.includes('Fore') || j.includes('Shin') ? 0.05 : 0.1), 0], [Math.PI / 2, 0, 0], undefined, false));
+  }
+  b.attach('spine', G(boxG(0.08, 0.56, 0.015), M(0xc02020, 0.6), [0, 0.0, 0.135], [0.05, 0, 0.62]));
+  b.attach('hips', G(cyl(0.035, 0.035, 0.02, 12), gold, [0.12, 0.04, 0.15], [Math.PI / 2, 0, 0], undefined, false));
+  for (const j of ['lFore', 'rFore'] as const) b.attach(j, G(cyl(0.058, 0.05, 0.1, 10), orange, [0, -0.24, 0]));
+  void rig;
+  return [];
+};
+
+// ------------------------------------------------------------------ DECIBEL — punk singer, sound blasts
+const decibelLook: BodyLook = {
+  female: true, height: 1.84, bulk: 0.94, body: 0x18141c, joints: 0xb0ff40, jointGlow: 0.6, bodyRough: 0.55, bodyMetal: 0.1,
+  kit: {
+    hair: 'buzzedfemale', sheen: 0.1,
+    parts: [
+      { set: 'peasant', piece: 'Legs', color: 0x3a2a4a, amount: 0.9 },
+      { set: 'peasant', piece: 'Feet', color: 0x1a1a1e, amount: 0.9 },
+    ],
+    hide: ['thigh', 'calf', 'foot'],
+  },
+  paint: {
+    skin: 0xe0b8a0, hair: 0x9a40ff, hairline: 0.74, top: 0x18141c, chest: 0x6a2ab0, upper: 0xe0b8a0, sleeve: 0xe0b8a0, hands: 0x101014,
+    belt: 0x2a2a2a, pants: 0x2a2030, calf: 0x18141c, boots: 0x101014, stripe: 0xb0ff40,
+    detail: { kind: 'cloth', amount: 0.2 },
+    cracks: { color: 0xb0ff40, amount: 0.7, scale: 7, width: 0.018, regions: ['neck'] },
+  },
+};
+const decibelAdorn: Adorn = (b) => {
+  const leather = M(0x18141c, 0.45, 0.15, 0, 0, THREE.DoubleSide), violet = M(0x9a40ff, 0.5, 0.05), acid = M(0xb0ff40, 0.2, 0, 0x90ff20, 1.7);
+  const steel = M(0xb0b4bc, 0.3, 0.8), cone = M(0x2a2a2e, 0.5, 0.3, 0, 0, THREE.DoubleSide);
+  if (!b.isKit) {
+    face2(b, { eyes: { iris: 0x6aff40, glow: 0.6, w: 0.021, h: 0.011, slant: 0.2, lash: 0x0a0a0a }, brows: { color: 0x6a20c0, angle: 0.3, thick: 0.007 }, nose: { color: 0xc89a80, size: 0.85 }, lips: { color: 0x3a1a4a, w: 0.03, full: 1.1 } });
+    HA(b, G(sph(0.1, 14, 10), violet, [0, 0.18, -0.02], undefined, [0.95, 0.9, 1.12]));
+  }
+  // Violet mohawk ridge over the shaved sides.
+  for (let i = 0; i < 7; i++) HA(b, G(new THREE.ConeGeometry(0.022, 0.1 + (i % 2) * 0.03, 5), violet, [0, 0.275 - i * 0.014, 0.075 - i * 0.033], [-0.35 - i * 0.24, 0, 0], undefined, false));
+  // Glowing throat amplifier collar.
+  b.attach('spine', G(torus(0.075, 0.02), steel, [0, 0.31, 0.0], [Math.PI / 2 - 0.2, 0, 0], [1, 1, 1], false));
+  b.attach('spine', G(torus(0.078, 0.008), acid, [0, 0.315, 0.0], [Math.PI / 2 - 0.2, 0, 0], undefined, false));
+  b.attach('spine', G(cyl(0.022, 0.022, 0.012, 12), acid, [0, 0.29, 0.08], [Math.PI / 2, 0, 0], undefined, false));
+  // Speaker-cone shoulder pads, a cropped leather jacket with studs, a mic on the belt.
+  for (const [j, sx] of [['lArm', 1], ['rArm', -1]] as const) {
+    b.attach(j, G(new THREE.ConeGeometry(0.11, 0.07, 18, 1, true), cone, [sx * 0.04, 0.06, 0], [0, 0, -sx * 0.9], undefined, false));
+    b.attach(j, G(cyl(0.03, 0.03, 0.02, 12), acid, [sx * 0.07, 0.085, 0], [0, 0, -sx * 0.9], undefined, false));
+    b.attach(j, G(torus(0.11, 0.008), steel, [sx * 0.07, 0.09, 0], [0, 0, -sx * 0.9 + Math.PI / 2], undefined, false));
+  }
+  b.attach('spine', G(cyl(0.17, 0.19, 0.24, 14, true), leather, [0, 0.12, -0.0], undefined, [1.1, 1, 0.85], false));
+  for (let i = 0; i < 6; i++) b.attach('spine', G(sph(0.012, 6, 4), steel, [-0.1 + i * 0.04, 0.22, 0.15], undefined, undefined, false));
+  b.attach('hips', G(cyl(0.015, 0.02, 0.16, 8), steel, [0.17, -0.05, 0.08], [0.2, 0, 0.2]));
+  b.attach('hips', G(sph(0.03, 10, 8), M(0x303034, 0.5, 0.4), [0.19, 0.04, 0.1], undefined, undefined, false));
+  return [acid];
+};
+
+// ------------------------------------------------------------------ WINCH — crane mechanic with a drone
+const winchLook: BodyLook = {
+  height: 1.98, bulk: 1.05, body: 0x3a3a3a, joints: 0x60d0ff, jointGlow: 0, bodyRough: 0.75, bodyMetal: 0.1,
+  kit: {
+    hair: 'buzzed', beard: true, sheen: 0,
+    parts: [
+      { set: 'ranger', piece: 'Feet_Boots', color: 0x4a3420, amount: 0.75 },
+      { set: 'ranger', piece: 'Body_Belt_1', color: 0x6a4420, amount: 0.6 },
+      { set: 'ranger', piece: 'Arms_Bracer', color: 0x3a3a3a, amount: 0.8 },
+    ],
+    hide: ['foot'],
+  },
+  paint: {
+    skin: 0xc89878, hair: 0x8a3a18, hairline: 0.72, top: 0x3a3a3a, chest: 0xe8c020, upper: 0x3a3a3a, sleeve: 0xc89878, hands: 0x2a2a2a,
+    belt: 0x5a3a1a, pants: 0xe8c020, calf: 0xd0a818, boots: 0x3a2a1a, stripe: 0x202020,
+    detail: { kind: 'cloth', amount: 0.25 },
+  },
+};
+const winchAdorn: Adorn = (b) => {
+  const steel = M(0x8a929a, 0.35, 0.8), yellow = M(0xe8c020, 0.55, 0.1), lens = M(0x60d0ff, 0.05, 0.3, 0x30a0e0, 1.2);
+  const dark = M(0x202020, 0.6, 0.3);
+  if (!b.isKit) {
+    face2(b, { eyes: { iris: 0x4a6a8a, w: 0.019, h: 0.011 }, brows: { color: 0x7a3418, angle: 0.05, thick: 0.009 }, nose: { color: 0xb88868, size: 1.1 }, lips: { color: 0x9a5a48, w: 0.028, full: 0.9 } });
+    HA(b, G(sph(0.06, 12, 8), M(0x8a3a18, 0.8), [0, 0.04, 0.07], undefined, [1.2, 0.8, 0.6]));
+  }
+  // Welding goggles on the forehead.
+  HA(b, G(torus(0.112, 0.009), dark, [0, 0.215, -0.005], [Math.PI / 2 - 0.2, 0, 0], [1, 1.12, 1], false));
+  for (const sx of [-1, 1]) HA(b, G(cyl(0.026, 0.03, 0.03, 12), lens, [sx * 0.037, 0.235, 0.09], [Math.PI / 2 - 0.4, 0, 0], undefined, false));
+  // Overall straps, a big wrench on the belt, knee pads.
+  for (const sx of [-1, 1]) b.attach('spine', G(boxG(0.04, 0.42, 0.012), yellow, [sx * 0.08, 0.06, 0.145], [0.05, 0, 0]));
+  if (!b.isKit) b.attach('hips', G(boxG(0.42, 0.07, 0.3), M(0x5a3a1a, 0.8), [0, 0.04, 0]));
+  for (const x of [-0.16, 0.14]) b.attach('hips', G(boxG(0.07, 0.09, 0.05), M(0x5a3a1a, 0.8), [x, -0.03, 0.14]));
+  b.attach('hips', G(boxG(0.03, 0.3, 0.02), steel, [0.2, -0.12, 0.08], [0, 0, 0.15]));
+  for (const j of ['lShin', 'rShin'] as const) b.attach(j, G(boxG(0.1, 0.1, 0.05), dark, [0, 0.0, 0.07]));
+  // The hover drone: hovers above the right shoulder (a body with four rotors and an eye).
+  const drone = new THREE.Group();
+  drone.add(G(sph(0.08, 12, 8), yellow, [0, 0, 0], undefined, [1.2, 0.6, 1.2]));
+  drone.add(G(cyl(0.03, 0.03, 0.02, 12), lens, [0, -0.01, 0.08], [Math.PI / 2, 0, 0], undefined, false));
+  for (const [x, z] of [[0.12, 0.12], [-0.12, 0.12], [0.12, -0.12], [-0.12, -0.12]]) {
+    drone.add(G(boxG(0.12, 0.012, 0.012), steel, [x / 2, 0, z / 2], [0, Math.atan2(x, z) + Math.PI / 2, 0], undefined, false));
+    drone.add(G(cyl(0.05, 0.05, 0.006, 16), M(0x303030, 0.4, 0.2, 0, 0, THREE.DoubleSide), [x, 0.015, z], undefined, undefined, false));
+  }
+  drone.position.set(-0.32, 0.5, -0.15);
+  b.attach('spine', drone);
+  return [lens];
+};
+
+// ------------------------------------------------------------------ LUMEN — courier of light
+const lumenLook: BodyLook = {
+  female: true, height: 1.86, bulk: 0.92, body: 0xf8f4ea, joints: 0xffd870, jointGlow: 1.2, bodyRough: 0.25, bodyMetal: 0.3,
+  eyeGlow: 0xffe8a0,
+  kit: { hair: 'buns', sheen: 0.8, parts: [{ set: 'ranger', piece: 'Feet', color: 0xc8a040, amount: 0.9, glow: 0.3 }], hide: ['foot'] },
+  paint: {
+    skin: 0xe8c4a4, hair: 0xffe8a8, top: 0xf4f0e6, chest: 0xffe8a8, upper: 0xf4f0e6, sleeve: 0xf4f0e6, hands: 0xd8c8a0,
+    belt: 0xc8a040, pants: 0xece6d8, calf: 0xe0d8c4, boots: 0xc8a040, stripe: 0xffd870,
+    detail: { kind: 'cloth', amount: 0.06 },
+    pattern: { kind: 'web', color: 0xffd870, amount: 0.4, scale: 5, glow: 0.8, regions: ['torso', 'thigh', 'upper'] },
+  },
+};
+const lumenAdorn: Adorn = (b) => {
+  const gold = M(0xffd870, 0.2, 0.6, 0xffc040, 0.9), light = M(0xfff4d0, 0.1, 0, 0xffe8a0, 2.2);
+  if (!b.isKit) face2(b, { eyes: { iris: 0xffe8a0, glow: 0.8, w: 0.02, h: 0.011 }, brows: { color: 0xd8b870, angle: 0.15, thick: 0.006 }, nose: { color: 0xd0a888, size: 0.85 }, lips: { color: 0xc07a6a, w: 0.026, full: 1.0 } });
+  // A halo ring floating behind the head, gold bracers.
+  HA(b, G(torus(0.075, 0.006), light, [0, 0.2, -0.17], [0, 0, 0], undefined, false));
+  for (const j of ['lFore', 'rFore'] as const) b.attach(j, G(cyl(0.055, 0.05, 0.12, 12), gold, [0, -0.22, 0]));
+  // Light-trail ribbons from the shoulders and a glowing sash.
+  for (const sx of [-1, 1]) {
+    const rib = [0, 1, 2, 3].map(() => new THREE.Mesh(boxG(0.05, 0.12, 0.006), light));
+    const rc = swayChain(rib, 0.11, { base: [1.6, 0, sx * 0.3], amp: 0.3, speed: 6, droop: 0.4, side: sx });
+    rc.position.set(sx * 0.14, 0.22, -0.08);
+    b.attach('spine', rc);
+  }
+  b.attach('hips', G(torus(0.2, 0.015), light, [0, 0.03, 0], [Math.PI / 2 + 0.15, 0, 0], [1, 0.8, 1], false));
+  b.attach('spine', G(new THREE.OctahedronGeometry(0.035), light, [0, 0.16, 0.15], undefined, [1, 1.4, 0.6], false));
+  return [light, gold];
+};
+
+export const NEW_LOOKS: Record<string, { look: BodyLook; adorn: Adorn; name: string; title: string; color: string; female: boolean }> = {
+  rime: { look: rimeLook, adorn: rimeAdorn, name: 'RIME', title: 'The Cold Front', color: '#9fe8ff', female: true },
+  hackle: { look: hackleLook, adorn: hackleAdorn, name: 'HACKLE', title: 'The Old Wound', color: '#ff5a20', female: false },
+  wren: { look: wrenLook, adorn: wrenAdorn, name: 'WREN', title: 'Rooftop Glider', color: '#f0c040', female: true },
+  quanta: { look: quantaLook, adorn: quantaAdorn, name: 'QUANTA', title: 'Full Scale', color: '#20e0d0', female: false },
+  coil: { look: coilLook, adorn: coilAdorn, name: 'COIL', title: 'The Long Reach', color: '#ff7a1a', female: false },
+  decibel: { look: decibelLook, adorn: decibelAdorn, name: 'DECIBEL', title: 'The Wall of Sound', color: '#b0ff40', female: true },
+  winch: { look: winchLook, adorn: winchAdorn, name: 'WINCH', title: 'The Tinkerer', color: '#e8c020', female: false },
+  lumen: { look: lumenLook, adorn: lumenAdorn, name: 'LUMEN', title: 'The Afterimage', color: '#ffd870', female: true },
+};
 
 export const LOOKS: Record<string, { look: BodyLook; adorn: Adorn }> = {
   basalt: { look: basaltLook, adorn: withMouth('basalt', basaltAdorn) },

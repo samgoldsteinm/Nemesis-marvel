@@ -2487,7 +2487,7 @@ const hooks = {
 
 showScreen('start'); // the loading state right away (no blank page, no title menu without pictures)
 // Load the rigged body model, then open the menu. Falls back to procedural bodies if it fails.
-Promise.all([loadBodyModels('./models'), loadPropModels('./models/props', PROP_MODELS), loadCityKit('./models/city/megakit.glb').then(() => { if (hasCityKit()) arena.setLayout(arena.layout); })])
+Promise.all([loadBodyModels('./models', ROSTER.map((c) => c.look)), loadPropModels('./models/props', PROP_MODELS), loadCityKit('./models/city/megakit.glb').then(() => { if (hasCityKit()) arena.setLayout(arena.layout); })])
   .catch((e) => console.warn('Rigged body model unavailable, using procedural bodies:', e))
   .finally(() => {
     try { renderPortraits(renderer); } catch (e) { console.warn('portraits failed', e); }
