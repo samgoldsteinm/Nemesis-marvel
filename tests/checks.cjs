@@ -1428,6 +1428,52 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `old retained: ${old.join(' / ')} · fresh: ${live.join(' / ')} · signed off: ${gone.join(' / ')} · after restart: ${kept} · ${never} · ${days}` };
   });
 
+  await check('Fighter trials: all ten can be cleared for every fighter (chain, perfect guard, throw, each special landing on the dummy, both finishers); progress saves and unlocks Master colours', async () => {
+    const TR = await import('/src/trials.ts');
+    const PR = await import('/src/progress.ts');
+    const G = T.G;
+    TR.resetTrials();
+    const r = (down, mx = 0, my = 0) => { const x = G.emptyRaw(); for (const k of down) x.down[k] = true; x.mx = mx; x.my = my; return x; };
+    const out = [];
+    let pass = true;
+    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
+      const failed = [];
+      for (let i = 0; i < 10; i++) {
+        G.act('trials'); G.act('trial-fighter', id); G.act('trial-go', String(i)); G.setManual(true);
+        const tr = G.trials, m = G.match, [p, d] = m.fighters, t = tr.trial;
+        const step = (n, inp) => { for (let k = 0; k < n; k++) { G.forced[0] = typeof inp === 'function' ? inp(k) : inp ?? r([]); G.forced[1] = null; G.step(1); if (TR.trialsDone(id).includes(t.id)) return true; } return false; };
+        let ok = false;
+        if (t.id === 'chain') ok = step(120, (k) => r(k % 12 < 2 ? ['attack'] : []));
+        else if (t.id === 'guard') {
+          for (let k = 0; k < 900 && !ok; k++) {
+            const soon = d.state === 'attack' && d.move && d.t >= d.move.startup - 3;
+            ok = step(1, r(soon && !p.input.b.guard.down ? ['guard'] : soon ? ['guard'] : []));
+          }
+        } else if (t.id === 'throw') ok = step(10, r(['grab'])) || step(20) || step(4, r(['grab'])) || step(60);
+        else if (t.id === 'finish' || t.id === 'alt') {
+          const away = p.pos.clone().sub(d.pos).setY(0).normalize(), cb = m.camBasis;
+          ok = step(1, t.id === 'alt' ? r(['power', 'grab'], away.dot(cb.right), away.dot(cb.fwd)) : r(['power', 'grab'])) || step(300);
+        } else {
+          const mv = { power: p.def.moves.power, run: p.def.moves.runAttack, dash: p.def.moves.dashPower, charge: p.def.moves.chargePower, mob: p.def.moves.mobilityAtk }[t.id];
+          for (const gap of [1.6, 1.0, 2.4]) {
+            if (ok) break;
+            p.pos.set(d.pos.x - gap, 0, d.pos.z); p.yaw = Math.PI / 2; d.yaw = -Math.PI / 2; p.setState('ground'); p.move = null; p.energy = 100;
+            p.startMove(mv);
+            ok = step(150);
+          }
+        }
+        if (!ok) failed.push(t.id);
+      }
+      G.forced[0] = null; G.forced[1] = null; G.setManual(false);
+      const done = TR.trialsDone(id).length, master = PR.isUnlocked(id, 'master');
+      if (failed.length || done !== 10 || !master) pass = false;
+      out.push(`${id}:${done}/10${master ? ' master' : ''}${failed.length ? ' FAILED ' + failed.join(',') : ''}`);
+    }
+    G.act('title');
+    TR.resetTrials();
+    return { pass, info: out.join(' ; ') };
+  });
+
   await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {
     const np = await import('/src/netplay.ts');
     const G = T.G;

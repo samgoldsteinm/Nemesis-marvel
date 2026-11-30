@@ -32,6 +32,7 @@ import { loadCityKit, hasCityKit } from './citykit';
 import { PROP_MODELS } from './arena';
 import { Training, renderTrainingMenu } from './training';
 import { Tutorial } from './tutorial';
+import { Trials, renderTrialsScreen } from './trials';
 // Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
 import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
 import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked } from './progress';
@@ -394,6 +395,9 @@ hud.show(false);
 const trainer = new Training(vcam);
 const tutorial = new Tutorial(trainer);
 tutorial.onComplete = () => { paused = true; showScreen('tutdone'); };
+const trials = new Trials(trainer);
+/** Fighter trials: the fighter whose trials the screen shows, and the trial to start. */
+let trialFighter = 'tether', trialIdx = 0;
 const keysHint = document.createElement('div');
 keysHint.className = 'keys';
 document.getElementById('hud')!.appendChild(keysHint);
@@ -442,7 +446,7 @@ function goLandscape() {
 }
 
 // ============================================================ app state
-type Mode = 'cpu' | 'versus' | 'online' | 'training' | 'tutorial';
+type Mode = 'cpu' | 'versus' | 'online' | 'training' | 'tutorial' | 'trials';
 interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human: boolean; arena: LayoutId; lives: number; alts: [string, string]; mods: Mods }
 const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1, alts: ['', ''], mods: {} };
 try { const m = JSON.parse(localStorage.getItem('bl.mods') || '{}'); for (const [k] of MOD_LIST) if (m[k]) setup.mods[k] = true; } catch { /* storage optional */ }
@@ -453,7 +457,7 @@ let match: Match | null = null;
 let cpus: (CPU | null)[] = [null, null];
 const trackers = [new EdgeTracker(), new EdgeTracker()];
 let paused = false;
-type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'arcade' | 'vscard' | 'rewards' | 'none';
+type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
 let screen: Screen = 'title' as Screen;
 /** Test/automation override: when set, replaces a player's raw input each tick. */
 const forced: (RawState | null)[] = [null, null];
@@ -530,9 +534,9 @@ let breakCine: BreakCine | null = null;
 function startMatch(withIntro = true, seed?: number) {
   endIntro();
   gfxForMatch();
-  const practice = setup.mode === 'training' || setup.mode === 'tutorial';
+  const practice = setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials';
   if (practice) withIntro = false;
-  trainer.end(); tutorial.end();
+  trainer.end(); tutorial.end(); trials.end();
   sceneWarm = true;
   if (match) match.dispose();
   if (setup.mode === 'online' && online.session) { const os = online.session; setup.alts[online.side] = validAlt(os.me.alt); setup.alts[1 - online.side] = validAlt(os.them.alt); } // colours from the lobby picks
@@ -557,8 +561,8 @@ function startMatch(withIntro = true, seed?: number) {
   cpus = [null, setup.mode === 'cpu' ? new CPU(match.fighters[1], match, setup.diff) : null];
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
-  if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); }
-  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
+  if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); if (setup.mode === 'trials') trials.begin(match, trialIdx); }
+  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : setup.mode === 'trials' ? 'TRIALS' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
   hud.show(true);
   keysHint.innerHTML = keysLine(0) + (setup.mode === 'versus' ? '<br>P2: ' + keysLine(1) : '');
   if (connectedPads().length) noteInput('pad');
@@ -1222,6 +1226,7 @@ function render(s: Screen): string {
   if (s === 'friends') return renderFriends();
   if (s === 'training') return renderTrainingMenu(tutorial.done, charById(setup.p1).name);
   if (s === 'tutdone') return tutorial.renderDone();
+  if (s === 'trials') return renderTrialsScreen(ROSTER, trialFighter, (c) => (faceOf(c) ? `<img class="mini" src="${faceOf(c)}" alt="">` : por(c, 'mini')));
   if (s === 'rewards') return renderRewards();
   if (s === 'arcade' && arcade.run) return renderLadder();
   if (s === 'vscard' && arcade.run) return renderVersusCard();
@@ -1244,9 +1249,9 @@ function render(s: Screen): string {
   if (s === 'pause') return `
     <div class="screen pause-screen${trainer.active ? ' tr-pause' : ''}">
       <div class="card">
-        <h2 class="paused-h">${tutorial.active ? 'Tutorial' : trainer.active ? 'Training' : 'Paused'}</h2>
+        <h2 class="paused-h">${tutorial.active ? 'Tutorial' : trials.active ? 'Trials' : trainer.active ? 'Training' : 'Paused'}</h2>
         <button class="btn2 primary wide" data-nav data-act="resume">▶ Resume</button>
-        ${tutorial.active ? tutorial.pauseHtml() : trainer.active ? trainer.pauseHtml() : online.active ? `<p class="note">${online.phase === 'fight' ? 'Online: the match is paused for both players.' : 'Online: the intro keeps running.'}</p><button class="btn2 wide" data-nav data-act="netlobby">Change fighters</button>` : '<button class="btn2 wide" data-nav data-act="rematch">↻ Restart bout</button>'}
+        ${tutorial.active ? tutorial.pauseHtml() : trials.active ? trials.pauseHtml() : trainer.active ? trainer.pauseHtml() : online.active ? `<p class="note">${online.phase === 'fight' ? 'Online: the match is paused for both players.' : 'Online: the intro keeps running.'}</p><button class="btn2 wide" data-nav data-act="netlobby">Change fighters</button>` : '<button class="btn2 wide" data-nav data-act="rematch">↻ Restart bout</button>'}
         <button class="btn2 wide" data-nav data-act="moves">? How to play</button>
         <button class="btn2 wide" data-nav data-act="settings">⚙ Settings</button>
         <button class="btn2 wide" data-nav data-act="title">${online.active ? 'Leave match' : 'Quit to menu'}</button>
@@ -1338,6 +1343,12 @@ function act(a: string, arg?: string) {
     case 'tut-offer-no': if (tutorial.offerReady) { tutorial.closeOffer(); rerender(); } break;
     case 'tut-start': tutorial.closeOffer(); setup.mode = 'tutorial'; setup.p2 = 'basalt'; setup.arena = 'foundry'; setup.lives = 1; goLandscape(); startMatch(false); break;
     case 'tut-skip': tutorial.skip(); act('resume'); break;
+    case 'trials': endIntro(); trainer.end(); tutorial.end(); trials.end(); if (match) { match.dispose(); match = null; } hud.show(false); if (setup.mode === 'trials') setup.mode = 'cpu'; startMusic('menu'); touchRoot.classList.add('off'); paused = false; showScreen('trials'); break;
+    case 'trial-fighter': trialFighter = arg ?? trialFighter; rerender(); break;
+    case 'trial-go': trialIdx = Number(arg) || 0; setup.mode = 'trials'; setup.p1 = trialFighter; setup.alts = [lastAlt(trialFighter), '']; setup.p2 = trialFighter === 'tether' ? 'shunt' : 'tether'; setup.arena = 'foundry'; setup.lives = 1; goLandscape(); startMatch(false); break;
+    case 'trial-next': trials.go(trials.idx + 1); act('resume'); break;
+    case 'trial-prev': trials.go(trials.idx - 1); act('resume'); break;
+    case 'trial-retry': trials.retry(); act('resume'); break;
     case 'tut-retry': tutorial.restartLesson(); act('resume'); break;
     case 'start': startPressed(); break;
     case 'online': online.error = ''; showScreen('online'); break;
@@ -1427,8 +1438,8 @@ function act(a: string, arg?: string) {
     case 'mod': { const k = arg as keyof Mods; if (setup.mods[k]) delete setup.mods[k]; else setup.mods[k] = true; try { localStorage.setItem('bl.mods', JSON.stringify(setup.mods)); } catch { /* */ } rerender(); break; }
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
-    case 'title': arcadeEnd(); titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'training' || setup.mode === 'tutorial') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
-    case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); if (setup.mode === 'tutorial') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
+    case 'title': arcadeEnd(); titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
+    case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
     case 'resume': paused = false; showScreen('none'); break;
@@ -1936,7 +1947,7 @@ function frame(now: number) {
   }
 
   if (!match) arena.setCutaway(null);
-  trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame();
+  trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame(); trials.frame();
   updateControlOverlay();
   updateNetStat();
   feel.online = online.active;
@@ -2030,6 +2041,7 @@ const hooks = {
   gfx: () => ({ mode: gfxMode, level: gfxLevel, max: GFX_MAX, bloom: bloomOn, blur: fx.blurAllowed, fxq: fx.quality, shadows: renderer.shadowMap.enabled, ratio: pixelRatio, frames: fightFrames.length, work95: fightWork.length ? +[...fightWork].sort((a, b) => a - b)[Math.floor(fightWork.length * 0.95)].toFixed(1) : 0 }),
   training: trainer,
   tutorial,
+  trials,
   arcade,
   get progress() { return progress; },
   resetProgress,

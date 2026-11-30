@@ -66,6 +66,7 @@ export function saveProgress() { try { localStorage.setItem(KEY, JSON.stringify(
 /** Tests: wipe everything. */
 export function resetProgress() { progress = blank(); saveProgress(); }
 
+import { trialsMastered } from './trials';
 // ------------------------------------------------------------------ challenges and unlocks
 export interface Challenge { id: string; name: string; desc: string; goal: number; cur: () => number; reward: string; alt: string; fighter?: string }
 export const CHALLENGES: Challenge[] = [
@@ -81,13 +82,14 @@ export function unlockedAlts(fighter: string): string[] {
   if (progress.cleared.standard.includes(fighter) || progress.cleared.hard.includes(fighter)) out.push('arcade');
   if (progress.cleared.hard.includes(fighter)) out.push('elite');
   for (const c of CHALLENGES) if (challengeDone(c)) out.push(c.alt);
+  if (trialsMastered(fighter)) out.push('master');
   return ALT_IDS.filter((a) => out.includes(a));
 }
 export function isUnlocked(fighter: string, alt: string) { return unlockedAlts(fighter).includes(alt); }
 /** Every unlock as a stable id + label (for "NEW" notices). */
 function allUnlocks(): { id: string; label: string }[] {
   const l: { id: string; label: string }[] = [];
-  for (const c of ROSTER) for (const a of unlockedAlts(c.id)) if (a === 'arcade' || a === 'elite') l.push({ id: `${c.id}:${a}`, label: `${c.name}: ${altName(c.id, a)} colours` });
+  for (const c of ROSTER) for (const a of unlockedAlts(c.id)) if (a === 'arcade' || a === 'elite' || a === 'master') l.push({ id: `${c.id}:${a}`, label: `${c.name}: ${altName(c.id, a)} colours` });
   for (const c of CHALLENGES) if (challengeDone(c)) l.push({ id: `ch:${c.id}`, label: `${c.name} complete: ${c.reward}` });
   return l;
 }

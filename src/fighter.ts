@@ -121,6 +121,10 @@ export class Fighter {
   /** Perfect-guard counter in progress (both fighters hold the same run; `with` = the other one). */
   counterRun: (PairRun & { with: Fighter; end: number }) | null = null;
   countersDone = 0;
+  /** The last move this fighter started, and the move behind its last landed hit (+ a serial): trials read these. */
+  lastStarted = '';
+  landedMove = '';
+  landedSerial = 0;
   /** CPU only: whether its current guard press may count as a perfect guard (players: always). */
   perfectGuardOk = true;
   /** Finisher clips: their clock (seconds, follows the attacker's tick smoothly) and, after a finisher K.O., the clip the
@@ -993,6 +997,7 @@ export class Fighter {
 
   // ======================================================================== attacks
   startMove(m: MoveDef, fromFlight = false) {
+    this.lastStarted = m.id;
     this.move = m;
     this.moveHitDone = false;
     this.moveWallDone.clear();
@@ -2097,7 +2102,7 @@ export class Fighter {
     this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul / Math.sqrt(this.def.durability), spec.health * vuln * rageMul);
     att.rage = Math.min(100, att.rage + (spec.stamina + spec.health * 2) * TUNING.rageGain);
     this.rage = Math.min(100, this.rage + spec.stamina * 0.3);
-    if (credit) { att.stats.hits++; att.stats.dmg += hpBefore - this.health; }
+    if (credit) { att.stats.hits++; att.stats.dmg += hpBefore - this.health; att.landedMove = att.move?.id ?? att.lastStarted; att.landedSerial++; }
     this.lastAttacker = att;
     this.move = null;
     this.hitFlash = 8;

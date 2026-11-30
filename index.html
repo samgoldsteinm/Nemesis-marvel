@@ -203,6 +203,16 @@
   .fd-close { flex: none; }
   .fc-hint { margin: 0 0 8px; }
   @media (max-width: 700px), (orientation: landscape) and (max-height: 560px) { .fstats { flex-basis: 130px; } .fd-head p { display: none; } }
+  /* Fighter trials: fighter tabs (same cards as the Fighters page) and the ten trials. */
+  .trial-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; margin-bottom: 8px; }
+  .trial-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+  .trial-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; color: inherit; cursor: pointer; border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid var(--c); border-radius: 3px; background: rgba(255,255,255,0.05); }
+  .trial-row:hover { background: rgba(255,255,255,0.1); }
+  .trial-row .tn { font: 700 14px var(--cond, sans-serif); color: var(--dim); width: 18px; }
+  .trial-row b { flex: 1; font-family: var(--cond, sans-serif); letter-spacing: .04em; }
+  .trial-row .tick { color: var(--dim); }
+  .trial-row.done .tick { color: #7fe3a0; }
+  .tut-txt .tr-key { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,0.12); font-weight: 700; }
   /* Move list: name, energy cost tag, one-line description. */
   .mlist .mname { font-weight: 700; }
   .mlist .mcost { display: inline-block; font-size: 11px; padding: 0 6px; margin-left: 4px; border-radius: 3px; background: rgba(255,255,255,.08); color: #ffd890; white-space: nowrap; }

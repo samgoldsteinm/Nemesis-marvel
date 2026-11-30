@@ -215,6 +215,12 @@ export class VersusCamera {
   }
 
   update(fs: Fighter[], dt: number, shake: number, snap = false) {
+    // Safety net: a camera that went non-finite (any NaN upstream) re-frames from scratch instead of poisoning the
+    // renderer's uniforms for the rest of the session.
+    const cp = this.cam.position;
+    if (!Number.isFinite(cp.x + cp.y + cp.z + this.cam.fov + this.aD + this.aFov + this.aFv.v + this.aDv.v)) {
+      this.aFv.v = 0; this.aDv.v = 0; this.aD = 12; this.aFov = FOV; this.cam.fov = FOV; cp.set(0, 8, 14); snap = true;
+    }
     const pts: THREE.Vector3[] = [];
     for (const f of fs) {
       if (f.state === 'out') continue;
@@ -483,7 +489,9 @@ export class VersusCamera {
       const f0 = this.aFov;
       this.aFov = damp(this.aFov, fovWant, this.aFv, fovWant > this.aFov ? 0.04 : 0.35, dt);
       const maxStep = 230 * dt; // zoom rate cap (°/s): a widening must read as a quick zoom, not a jump
-      if (Math.abs(this.aFov - f0) > maxStep) { this.aFov = f0 + Math.sign(this.aFov - f0) * maxStep; this.aFv.v = (this.aFov - f0) / dt; }
+      // dt can be 0 (two frames on one timestamp): 0/0 here made the zoom velocity NaN, then the camera, then the
+      // clipping planes ("firstElem.toArray is not a function" in three's uniform upload).
+      if (dt > 0 && Math.abs(this.aFov - f0) > maxStep) { this.aFov = f0 + Math.sign(this.aFov - f0) * maxStep; this.aFv.v = (this.aFov - f0) / dt; }
     }
     if (Math.abs(this.cam.fov - this.aFov) > 0.01) this.cam.fov = this.aFov;
     this.fovNow = this.aFov;

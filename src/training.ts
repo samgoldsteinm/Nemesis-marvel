@@ -326,6 +326,7 @@ export function renderTrainingMenu(tutDone: boolean, fighter: string): string {
       <div class="net-body">
         <div class="net-cards">
           <div class="net-card"><h3>Tutorial ${tutDone ? '<small class="tr-done">✓ done</small>' : ''}</h3><p>Short lessons, one move at a time: move, attack, guard, grab, throw, specials, recovery, Rage and finishers. Playing as <b>${fighter}</b>.</p><button class="btn2 primary" data-nav data-act="tut-start">${tutDone ? 'Play again' : 'Start tutorial'}</button></div>
+          <div class="net-card"><h3>Fighter trials</h3><p>Ten trials per fighter: their chain, perfect guard, throw, every special and both finishers. Clear all ten to unlock their Master colours.</p><button class="btn2 primary" data-nav data-act="trials">Choose a fighter</button></div>
           <div class="net-card"><h3>Practice room</h3><p>Your fighter against a dummy. Set the dummy to stand, block, jump, attack or random; infinite health, refills, input display and damage readout.</p><button class="btn2 primary" data-nav data-act="tr-room">Pick fighters</button></div>
         </div>
         <p class="note">In the room, pause (❚❚ · Start · Esc) for the training options.</p>

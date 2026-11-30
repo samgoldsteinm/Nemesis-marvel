@@ -11,7 +11,7 @@ online pieces settled.
 
 ---
 
-## 5. Fighter challenges (training room)
+## 5. Fighter challenges (training room) — DONE ("Fighter trials", see HANDOVER)
 
 **Goal:** about 10 trials per fighter that teach their kit and reward skill.
 

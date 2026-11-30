@@ -30,9 +30,9 @@ interface Authored {
 type Transform = (c: THREE.Color, role: 'cloth' | 'glow') => void;
 interface Universal { name: string; fn: Transform; tex: number; css: string; swatch: [string, string] }
 
-export const ALT_KIND: Record<string, 'arcade' | 'elite' | 'universal'> = { arcade: 'arcade', elite: 'elite', gilded: 'universal', noir: 'universal', spectre: 'universal', molten: 'universal' };
+export const ALT_KIND: Record<string, 'arcade' | 'elite' | 'universal'> = { arcade: 'arcade', elite: 'elite', gilded: 'universal', noir: 'universal', spectre: 'universal', molten: 'universal', master: 'universal' };
 /** Every alt id, in menu order ('' = the fighter's classic colours). */
-export const ALT_IDS = ['', 'arcade', 'elite', 'gilded', 'noir', 'spectre', 'molten'];
+export const ALT_IDS = ['', 'arcade', 'elite', 'gilded', 'noir', 'spectre', 'molten', 'master'];
 export function validAlt(v: unknown): string { const s = String(v ?? ''); return ALT_IDS.includes(s) ? s : ''; }
 
 const AUTHORED: Record<string, { arcade: Authored; elite: Authored }> = {
@@ -98,6 +98,15 @@ const UNIVERSAL: Record<string, Universal> = {
       c.getHSL(hsl);
       if (role === 'glow') { c.setHSL(0.5, 0.95, Math.max(0.55, hsl.l)); return; }
       c.setHSL(0.5, hsl.s * 0.35 + 0.06, Math.min(0.85, 0.3 + hsl.l * 0.65));
+    },
+  },
+  // Clear all ten fighter trials with a fighter (trials.ts): polished chrome, their own glow burning brighter.
+  master: {
+    name: 'Master', tex: 0xc8ccd4, css: 'grayscale(.65) brightness(1.18) contrast(1.12)', swatch: ['#d8dde6', '#ffffff'],
+    fn: (c, role) => {
+      c.getHSL(hsl);
+      if (role === 'glow') { c.setHSL(hsl.h, 1, Math.max(0.62, hsl.l)); return; }
+      c.setHSL(hsl.h, hsl.s * 0.12, Math.min(0.82, 0.34 + hsl.l * 0.55));
     },
   },
   molten: {
