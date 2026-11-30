@@ -841,6 +841,14 @@
   #ffahud .fh em { font: 600 11px var(--cond, sans-serif); color: #ffd76a; font-style: normal; letter-spacing: .08em; }
   #ffahud .fh.out { opacity: .4; }
   #hud.ffa .hud-p { display: none; }
+  /* 2v2 Tag (tag.ts): the benched partner under each side's bars. */
+  .hud-p .tagp { display: flex; align-items: center; gap: 6px; margin-top: 3px; font: 600 11px var(--cond, sans-serif); letter-spacing: .05em; }
+  .hud-p.p1 .tagp { flex-direction: row-reverse; }
+  .hud-p .tagp .tg-n { white-space: nowrap; }
+  .hud-p .tagp .tg-h { position: relative; flex: 1; max-width: 90px; height: 5px; background: rgba(255,255,255,0.15); border-radius: 2px; overflow: hidden; }
+  .hud-p .tagp .tg-h s { position: absolute; left: 0; top: 0; bottom: 0; background: #7fe3a0; }
+  .hud-p .tagp em { font-style: normal; color: var(--dim, #999); }
+  .hud-p .tagp em.rdy { color: #ffd76a; }
   .ffa-result { margin: 0 auto; max-width: 560px; }
   .ffa-order { list-style: none; padding: 0; margin: 8px 0 14px; display: grid; gap: 6px; }
   .ffa-order li { display: flex; gap: 10px; align-items: baseline; border-left: 3px solid var(--c); padding: 5px 10px; background: rgba(255,255,255,0.05); }

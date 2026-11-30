@@ -1,6 +1,7 @@
 # Regenerate fighter voice lines: python3 -m venv venv && venv/bin/pip install piper-tts numpy scipy librosa soundfile;
 # download the Piper models listed in PERSONA into ./models (rhasspy/piper-voices), then
-# MODE=all|intro|follow|break venv/bin/python gen.py [fighterIds...]   (follow = victory follow-ups, break = breakthrough lines)
+# MODE=all|intro|follow|break|story venv/bin/python gen.py [fighterIds...]   (follow = victory follow-ups, break = breakthrough
+# lines, story = the Arcade story ladder in src/story.ts; OUT=dir writes the clips + a merged manifest elsewhere)
 # Run it from the folder holding ./models; the repo is found from this script's location (or ROOT=...).
 # Generates every intro line for every fighter with a persona voice treatment.
 # Output: public/voices/<id>/<key>.mp3 + public/voices/manifest.json (file, duration, 30 fps mouth envelope).

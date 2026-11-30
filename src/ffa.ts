@@ -27,12 +27,12 @@ export class FfaHud {
     root.appendChild(this.el);
   }
   show(on: boolean) { this.el.classList.toggle('on', on); document.getElementById('hud')?.classList.toggle('ffa', on); }
-  update(m: Match | null) {
-    if (!m || !m.multi) { if (this.el.classList.contains('on')) this.show(false); return; }
+  update(m: Match | null, seats: string[] = ['P1', 'CPU', 'CPU', 'CPU']) {
+    if (!m || !m.multi || m.tag) { if (this.el.classList.contains('on')) this.show(false); return; }
     if (!this.el.classList.contains('on')) this.show(true);
     const parts = m.fighters.map((f, i) => {
       const out = m.lives[i] <= 0;
-      return `<div class="fh ${out ? 'out' : ''}" style="--c:${f.def.color}"><b>${i === 0 ? 'YOU · ' : ''}${f.def.name}</b>`
+      return `<div class="fh ${out ? 'out' : ''}" style="--c:${f.def.color}"><b>${seats[i] === 'CPU' ? '' : seats.filter((s) => s !== 'CPU').length > 1 ? seats[i] + ' · ' : 'YOU · '}${f.def.name}</b>`
         + `<i class="h"><s style="width:${Math.max(0, f.health).toFixed(0)}%"></s><u style="width:${Math.max(0, Math.min(f.health, f.stamina)).toFixed(0)}%"></u></i>`
         + `<em>${out ? 'OUT' : '♥'.repeat(m.lives[i])}${m.knocked[i] && !out ? ' · down' : ''}</em></div>`;
     }).join('');
@@ -43,7 +43,9 @@ export class FfaHud {
 }
 
 /** Results: winner and the order everyone else went out in. */
-export function renderFfaResult(m: Match): string {
+export function renderFfaResult(m: Match, seats: string[] = ['P1', 'CPU', 'CPU', 'CPU']): string {
+  const many = seats.filter((s) => s !== 'CPU').length > 1;
+  const who = (i: number) => (seats[i] === 'CPU' ? '' : many ? seats[i] + ' · ' : 'You · ');
   const w = m.ended!.winner;
   const order = [w.idx, ...[...m.eliminated].reverse().filter((i) => i !== w.idx)];
   const place = ['1st', '2nd', '3rd', '4th'];
@@ -51,8 +53,8 @@ export function renderFfaResult(m: Match): string {
     <div class="screen result-screen ar-result" style="--c:${w.def.color}">
       <div class="result-body ffa-result">
         <p class="kicker">Free-for-all</p>
-        <h1 class="result-big">${w.idx === 0 ? 'You win!' : `${w.def.name} wins`}</h1>
-        <ol class="ffa-order">${order.map((i, k) => { const f = m.fighters[i]; return `<li style="--c:${f.def.color}"><span>${place[k] ?? ''}</span><b>${i === 0 ? 'You · ' : ''}${f.def.name}</b><small>${f.stats.hits} hits · ${Math.round(f.stats.dmg)} dmg</small></li>`; }).join('')}</ol>
+        <h1 class="result-big">${w.idx === 0 && !many ? 'You win!' : many && seats[w.idx] !== 'CPU' ? `${seats[w.idx]} wins!` : `${w.def.name} wins`}</h1>
+        <ol class="ffa-order">${order.map((i, k) => { const f = m.fighters[i]; return `<li style="--c:${f.def.color}"><span>${place[k] ?? ''}</span><b>${who(i)}${f.def.name}</b><small>${f.stats.hits} hits · ${Math.round(f.stats.dmg)} dmg</small></li>`; }).join('')}</ol>
         <div class="row-btns"><button class="btn2 primary" data-nav data-act="ffa-again">↻ Rematch</button><button class="btn2" data-nav data-act="ffa">New lineup</button><button class="btn2" data-nav data-act="title">Main menu</button></div>
       </div>
     </div>`;

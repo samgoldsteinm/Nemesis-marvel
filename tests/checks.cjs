@@ -1534,6 +1534,60 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `map ${onMap} setup ${setupOk} spawns inside ${inside} · bout: winner ${r1.winner} (${r1.wl} lives left), ${r1.out} out, ${r1.respawned} respawns, ${r1.ticks} ticks · replay same ${r1.hs === r2.hs}` };
   });
 
+  await check('2v2 Tag: two fighters a side, Guard + Jump tags the partner in (invulnerable dive-in), the benched fighter recovers, a K.O. brings the partner in, a side loses when both are out; CPU bouts finish and replay identically', async () => {
+    const np = await import('/src/netplay.ts');
+    const G = T.G, raw = (down = []) => { const r = G.emptyRaw(); for (const k of down) r.down[k] = true; return r; };
+    G.act('tag'); G.act('pick', 'tether'); G.act('confirm'); G.act('pick', 'shunt'); G.act('confirm');
+    const onMap = G.screen === 'map';
+    G.act('tagvs', 'cpu'); G.act('partner', '0'); G.act('arena', 'archive'); G.act('fight');
+    const m = G.match;
+    const setupOk = m.tag && m.fighters.length === 4 && m.fighters[0].def.id === 'tether' && m.fighters[1].def.id === 'shunt' && m.teams.join() === '0,1,0,1'
+      && m.fighters[2].state === 'out' && m.fighters[3].state === 'out' && m.point.join() === '0,1' && m.lives.every((l) => l === 1);
+    // Manual tag: P1 holds guard, then presses jump.
+    G.setManual(true); G.disableCPU(); m.introT = 0;
+    G.forced[0] = raw(); G.forced[1] = raw(); G.forced[2] = raw(); G.forced[3] = raw(); G.step(5);
+    m.fighters[0].health = 40;
+    G.forced[0] = raw(['guard']); G.step(2); G.forced[0] = raw(['guard', 'jump']); G.step(1); G.forced[0] = raw(); G.step(1);
+    const tagged = m.point[0] === 2 && m.fighters[0].state === 'out' && m.fighters[2].state !== 'out' && m.fighters[2].invuln > 20;
+    const cd = m.tagCd[0] > 0;
+    G.forced[0] = raw(['guard']); G.step(2); G.forced[0] = raw(['guard', 'jump']); G.step(1); G.forced[0] = raw();
+    const noSpam = m.point[0] === 2; // cooldown holds
+    G.setManual(false); await new Promise((r) => { let n = 3; const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); G.setManual(true);
+    const strip = document.querySelector('#hud .tagp');
+    const hudOk = !!strip && /TAG/.test(strip.textContent) && document.querySelector('#hud .hud-p.p0 .nm').textContent === m.fighters[2].def.name;
+    G.step(600);
+    const healed = m.fighters[0].health > 40 && m.fighters[0].health <= 40 + 18 + 0.01;
+    // K.O. of the fighter on the floor: the partner comes in after the pause; the side is still alive.
+    const ko = m.fighters[2];
+    ko.health = 0; m.declare(m.fighters[1], ko, 'ko');
+    G.step(200);
+    const swapIn = m.point[0] === 0 && m.fighters[0].state !== 'out' && !m.ended;
+    m.fighters[0].health = 0; m.declare(m.fighters[1], m.fighters[0], 'ko');
+    G.step(5);
+    const lost = !!m.ended && m.teams[m.ended.winner.idx] === 1;
+    // CPU-vs-CPU tag bouts end with a winner and replay identically.
+    const run = () => {
+      G.act('tag-again'); const n = G.match; G.setManual(true); n.restart(4242); n.introT = 0; G.allCpus('hard');
+      for (let i = 0; i < 4; i++) G.forced[i] = null;
+      const hs = []; let tags = 0, prev = n.point.join();
+      for (let t = 0; t < 30000 && !n.ended; t++) { G.step(1); if (n.point.join() !== prev) { tags++; prev = n.point.join(); } if (t % 120 === 0) hs.push(np.checksum(n)); }
+      G.setManual(false);
+      return { ended: !!n.ended, winner: n.ended ? n.ended.winner.def.id : '-', tags, ticks: n.tick, hs: hs.join(',') };
+    };
+    const r1 = run(), r2 = run();
+    G.act('title');
+    const pass = onMap && setupOk && tagged && cd && noSpam && healed && swapIn && lost && r1.ended && r1.tags >= 1 && r1.hs === r2.hs && hudOk;
+    return { pass, info: `map ${onMap} setup ${setupOk} · tag ${tagged} cooldown ${cd}/${noSpam} · bench heal ${healed} · K.O. → partner ${swapIn} · both out → lost ${lost} · CPU bout: ${r1.winner} in ${r1.ticks} ticks, ${r1.tags} swaps, replay same ${r1.hs === r2.hs} · HUD strip ${hudOk}` };
+  });
+
+  await check('Free-for-all with more players: a connected pad 2–4 takes its seat instead of a CPU', async () => {
+    const G = T.G;
+    const seats = G.ffaSeats([0, 2]);
+    const seats4 = G.ffaSeats([0, 1, 2, 3]);
+    const pass = seats.join() === 'P1,CPU,P2,CPU' && seats4.join() === 'P1,P2,P3,P4';
+    return { pass, info: `pads 1+3 → ${seats.join(' ')} · pads 1–4 → ${seats4.join(' ')}` };
+  });
+
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {
     const I = await import('/src/intro.ts');
     const man = await (await fetch('/voices/manifest.json')).json();

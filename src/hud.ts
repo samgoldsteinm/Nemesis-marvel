@@ -1,3 +1,4 @@
+import { tagStrip } from './tag';
 import type { Match } from './match';
 import type { Fighter } from './fighter';
 import { TUNING } from './fighter';
@@ -128,8 +129,10 @@ export class HUD {
   }
 
   setNames(m: Match, controllers: string[]) {
-    // Two panels (a free-for-all uses its own HUD, ffa.ts).
-    m.fighters.slice(0, 2).forEach((f, i) => {
+    // Two panels (a free-for-all uses its own HUD, ffa.ts; 2v2 Tag shows the fighters on the floor).
+    this.ctl = controllers;
+    this.shownKey = m.shown().map((f) => f.idx).join();
+    m.shown().forEach((f, i) => {
       const p = this.panels[i];
       (p.querySelector('.nm') as HTMLElement).textContent = f.def.name;
       (p.querySelector('.nm') as HTMLElement).style.color = f.def.color;
@@ -152,8 +155,20 @@ export class HUD {
     this.el.style.display = on ? '' : 'none';
   }
 
+  private ctl: string[] = ['', ''];
+  private shownKey = '';
+  private tagKeys = ['', ''];
   update(m: Match, time: number) {
-    m.fighters.slice(0, 2).forEach((f, i) => this.updatePanel(this.panels[i], f, time));
+    if (m.tag && m.shown().map((f) => f.idx).join() !== this.shownKey) this.setNames(m, this.ctl);
+    m.shown().forEach((f, i) => this.updatePanel(this.panels[i], f, time));
+    // 2v2 Tag: the partner on the bench under each side's bars.
+    this.panels.forEach((p, i) => {
+      let el = p.querySelector('.tagp') as HTMLElement | null;
+      if (!m.tag) { if (el) el.remove(); this.tagKeys[i] = ''; return; }
+      if (!el) { el = document.createElement('div'); el.className = 'tagp'; p.querySelector('.meters')?.appendChild(el); }
+      const h = tagStrip(m, i);
+      if (h !== this.tagKeys[i]) { this.tagKeys[i] = h; el.innerHTML = h; }
+    });
     for (const i of [0, 1]) this.updateCombo(i, m);
     let big = '', sub = '';
     if (m.introT > 45) { big = m.livesMax > 1 ? `ROUND ${m.round}` : 'READY'; if (m.livesMax > 1) sub = `${m.lives[0]} ♥  vs  ${m.lives[1]} ♥`; }

@@ -56,6 +56,7 @@ export const MOD_LIST: [keyof Mods, string, string][] = [
 
 import { BREAKTHROUGH, BREAKTHROUGH_MIN_HEALTH, BT_SWAP, BT_UP } from './breakthrough';
 import type { LayoutId } from './arena';
+import { TAG_COOLDOWN, TAG_RECOVER, TAG_HEAL_RATE, partnerIdx } from './tag';
 
 export class Match {
   fighters: Fighter[] = [];
@@ -93,6 +94,84 @@ export class Match {
   /** Fighter indices in the order they were eliminated (first out first). */
   eliminated: number[] = [];
   get multi() { return this.fighters.length > 2; }
+  // ---- 2v2 Tag (tag.ts): fighters 0/1 start on the floor, 2/3 are their partners on the bench.
+  tag = false;
+  /** The fighter on the floor for each side. */
+  point: number[] = [0, 1];
+  /** Ticks until each side can tag again. */
+  tagCd: number[] = [0, 0];
+  /** Health a benched fighter recovers up to. */
+  benchCap: number[] = [];
+  /** Turn this 4-fighter match into a tag match (teams 0/1/0/1) and restart it. */
+  setTag(on: boolean) {
+    this.tag = on && this.fighters.length === 4;
+    this.teams = this.tag ? [0, 1, 0, 1] : this.fighters.map((_, i) => i);
+    this.restart();
+  }
+  /** The two fighters the one-on-one HUD and the camera follow. */
+  shown(): [Fighter, Fighter] { return this.tag ? [this.fighters[this.point[0]], this.fighters[this.point[1]]] : [this.fighters[0], this.fighters[1]]; }
+  benched(f: Fighter) { return this.tag && this.point[this.teams[f.idx]] !== f.idx; }
+  /** Side `team` may tag now (cooldown over, partner still in, the point fighter free to act). */
+  canTag(team: number) {
+    if (!this.tag || this.ended || this.breakthrough || this.introT > 0 || this.tagCd[team] > 0) return false;
+    const cur = this.fighters[this.point[team]], nxt = this.fighters[partnerIdx(cur.idx)];
+    return this.lives[nxt.idx] > 0 && !this.knocked[cur.idx] && ['ground', 'air', 'guard'].includes(cur.state) && !cur.grabbed && !cur.heldProp;
+  }
+  tryTag(team: number) {
+    if (!this.canTag(team)) return false;
+    const cur = this.fighters[this.point[team]], nxt = this.fighters[partnerIdx(cur.idx)];
+    this.benchCap[cur.idx] = Math.min(100, Math.max(cur.health, 0) + TAG_RECOVER);
+    this.swapIn(team, nxt, cur.pos, cur.yaw);
+    this.bench(cur);
+    this.tagCd[team] = TAG_COOLDOWN;
+    this.log(`TAG ${cur.def.id} -> ${nxt.def.id}`);
+    return true;
+  }
+  /** Take a fighter off the floor (hidden, out of the sim). */
+  private bench(f: Fighter) {
+    f.move = null;
+    f.setState('out');
+    f.rig.root.visible = false;
+    f.vel.set(0, 0, 0);
+    f.pos.set(0, -50, 0);
+  }
+  /** Bring `f` in for `team`: drops in just behind `at` with an invulnerable diving attack at the opponent. */
+  private swapIn(team: number, f: Fighter, at: THREE.Vector3, yaw: number) {
+    const o = this.fighters[this.point[1 - team]];
+    const to = new THREE.Vector3(o.pos.x - at.x, 0, o.pos.z - at.z);
+    if (to.lengthSq() < 1e-4) to.set(Math.sin(yaw), 0, Math.cos(yaw));
+    to.normalize();
+    const p = at.clone().addScaledVector(to, -1.6);
+    this.arena.pushOut(p, f.def.radius, 2);
+    const g = this.arena.groundAt(p.x, p.z, at.y + 3);
+    p.y = (Number.isFinite(g) ? g : at.y) + 2.2;
+    f.pos.copy(p);
+    f.yaw = Math.atan2(to.x, to.z);
+    f.vel.set(to.x * 6, 3, to.z * 6);
+    f.rig.root.visible = true;
+    f.onGround = false;
+    f.setState('air');
+    f.invuln = 40;
+    f.startMove(f.def.moves.airDive, true);
+    this.point[team] = f.idx;
+    this.knocked[f.idx] = false;
+    this.fx.ring(p.clone().setY(p.y - 2), 1.8, new THREE.Color(f.def.color).getHex(), 0.35);
+    sfx.whiff(0.8);
+  }
+  /** Each tick: tag requests (Guard held + Jump pressed), cooldowns, bench recovery. */
+  private tagTick(dt: number) {
+    for (const team of [0, 1]) {
+      if (this.tagCd[team] > 0) this.tagCd[team]--;
+      const f = this.fighters[this.point[team]];
+      if (f.input.b.jump.pressed && f.input.b.guard.down) this.tryTag(team);
+    }
+    for (const f of this.fighters) {
+      if (!this.benched(f) || this.lives[f.idx] <= 0) continue;
+      f.health = Math.min(this.benchCap[f.idx] ?? f.health, f.health + TAG_HEAL_RATE * dt);
+      f.stamina = Math.min(100, f.stamina + 30 * dt);
+      f.energy = Math.min(100, f.energy + 8 * dt);
+    }
+  }
   events: string[] = [];
   /** Stats of each finished life (round) of this match, for the results screen. The current life is in fighter.stats. */
   lifeStats: { round: number; loser: number; how: string; stats: [Fighter['stats'], Fighter['stats']] }[] = [];
@@ -158,6 +237,10 @@ export class Match {
     this.mines = [];
     this.projectiles = [];
     for (const f of this.fighters) { const s = this.spawnFor(f.idx); f.reset(s.p, s.yaw); }
+    this.point = [0, 1];
+    this.tagCd = [0, 0];
+    this.benchCap = this.fighters.map(() => 100);
+    if (this.tag) for (const i of [2, 3]) this.bench(this.fighters[i]);
     this.camera.cinematic = null;
     this.camera.yaw = 0;
     this.camera.snapTo(this.fighters);
@@ -165,7 +248,8 @@ export class Match {
 
   /** Where fighter `i` starts (and respawns in a free-for-all): the arena's two spawns, or around the deck. */
   spawnFor(i: number): { p: THREE.Vector3; yaw: number } {
-    if (!this.multi) { const s = this.arena.spawns[i] ?? this.arena.spawns[0]; return { p: s.clone(), yaw: i === 0 ? Math.PI / 2 : -Math.PI / 2 }; }
+    if (this.tag) i %= 2;
+    if (!this.multi || this.tag) { const s = this.arena.spawns[i] ?? this.arena.spawns[0]; return { p: s.clone(), yaw: i === 0 ? Math.PI / 2 : -Math.PI / 2 }; }
     const n = this.fighters.length, r = Math.min(BOUNDS.hw, BOUNDS.hd) * 0.55;
     const a = Math.PI / 4 + (i / n) * Math.PI * 2;
     const p = new THREE.Vector3(Math.sin(a) * r * (BOUNDS.hw / Math.min(BOUNDS.hw, BOUNDS.hd)) * 0.8, 0, Math.cos(a) * r);
@@ -178,7 +262,7 @@ export class Match {
     if (!this.multi) return this.fighters[1 - f.idx];
     return this.targets[f.idx] ?? this.fighters[(f.idx + 1) % this.fighters.length];
   }
-  private active(g: Fighter) { return this.lives[g.idx] > 0 && !this.knocked[g.idx] && g.state !== 'out'; }
+  private active(g: Fighter) { return this.lives[g.idx] > 0 && !this.knocked[g.idx] && g.state !== 'out' && !this.benched(g); }
   private pickTargets() {
     for (const f of this.fighters) {
       let best: Fighter | null = null, bd = Infinity;
@@ -206,7 +290,7 @@ export class Match {
     const final = teamsLeft.size <= 1;
     if (how !== 'finisher') this.emitFeel({ kind: how, victim: loser, by, final });
     if (final) {
-      const w = left[0] ?? by;
+      const w = (this.tag ? left.find((f) => this.point[this.teams[f.idx]] === f.idx) : null) ?? left[0] ?? by;
       this.ended = { winner: w, loser, how, tick: this.tick };
       this.log(`END ${how} winner=${w.def.id}`);
     }
@@ -217,6 +301,12 @@ export class Match {
       const at = this.respawnAt[f.idx];
       if (!at || this.tick < at || this.ended) continue;
       this.respawnAt[f.idx] = 0;
+      if (this.tag) {
+        const team = this.teams[f.idx], nxt = this.fighters[partnerIdx(f.idx)];
+        this.bench(f);
+        if (this.lives[nxt.idx] > 0 && this.point[team] === f.idx) { this.swapIn(team, nxt, this.spawnFor(team).p, this.spawnFor(team).yaw); this.tagCd[team] = TAG_COOLDOWN / 2; }
+        continue;
+      }
       if (this.lives[f.idx] > 0) {
         const s = this.spawnFor(f.idx), stats = f.stats;
         f.reset(s.p, s.yaw);
@@ -600,8 +690,9 @@ export class Match {
     this.tick++;
     if (this.breakthrough && this.stepBreakthrough()) return;
     if (this.introT > 0) this.introT--;
+    if (this.tag) this.tagTick(dt);
     if (this.multi) this.pickTargets();
-    for (const f of this.fighters) f.update(dt);
+    for (const f of this.fighters) if (!this.benched(f)) f.update(dt);
     if (this.multi) this.respawns();
     for (const c of this.combo) c.tick();
     // Body separation (every pair; two fighters: the one pair).

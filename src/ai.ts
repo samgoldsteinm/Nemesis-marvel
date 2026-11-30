@@ -61,6 +61,8 @@ export class CPU {
   /** Aerin: stay on foot until this tick after a flight (flights are short raids, not a way to hide). */
   private groundUntil = 0;
   private dashPending = 0;
+  /** Ticks left of the tag chord (2v2 Tag). */
+  private tagSeq = 0;
   private lastHits = 0;
   private sinceHit = 0;
   private noPropsUntil = 0;
@@ -94,6 +96,8 @@ export class CPU {
       return out;
     }
     this.wasGrabbed = false;
+    // 2v2 Tag: hold Guard one tick, then Guard + Jump (the tag chord).
+    if (this.tagSeq > 0) { out.down.guard = true; if (--this.tagSeq === 0) out.down.jump = true; return out; }
     // Reflexes that don't wait for the think cycle (still gated by reaction time via `react` chance).
     const reflex = this.reflex(out);
     if (reflex) return out;
@@ -246,6 +250,12 @@ export class CPU {
     const rnd = srand();
     const toward = () => o.pos.clone().sub(f.pos);
     if (!f.alive || !o.alive) { this.plan = null; return; }
+    // 2v2 Tag: hurt and out of the danger zone, with a fresher partner waiting: tag out (seeded roll).
+    const m = this.match;
+    if (m.tag && m.canTag(m.teams[f.idx]) && f.state === 'ground') {
+      const pt = m.fighters[(f.idx + 2) % 4];
+      if (f.health < 45 && pt.health > f.health + 15 && dist > 3 && rnd < 0.5) { this.tagSeq = 2; this.plan = null; return; }
+    }
     if (f.state === 'guard' && !(o.state === 'attack')) { this.set('drop-guard', 5, {}); return; }
 
     // 1. Finisher when available.

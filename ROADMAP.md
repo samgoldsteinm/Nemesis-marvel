@@ -41,7 +41,7 @@ online pieces settled.
 - **Tests:** wave advance, carry-over health, boss rung, determinism of a seeded run.
 - **Size:** small–medium (about 1 session). **Risk:** low.
 
-## 7. 2v2 tag team and 4-player free-for-all (local first) — free-for-all DONE (you + 3 CPUs); next: 2v2 tag, more local humans (pads 3–4), online
+## 7. 2v2 tag team and 4-player free-for-all (local first) — free-for-all DONE, 2v2 tag DONE, pads 2–4 in free-for-all DONE; online free-for-all still to do
 
 **Goal:** more players on one screen.
 
