@@ -41,7 +41,7 @@ import { QuickMatch } from './quickmatch';
 import { a11y } from './a11y';
 import { MOVE_DESC, moveCost } from './movedesc';
 import { Pacer } from './pacing';
-import { FinisherCine } from './finishers';
+import { FinisherCine, ALT_FINISHER } from './finishers';
 
 // ============================================================ renderer & scene
 const container = document.getElementById('app')!;
@@ -1702,7 +1702,7 @@ function fighterCards() {
           <div class="fd-head">${por(c, 'mini')}<div><b>${c.name}</b><span>${c.title}</span><p>${c.blurb}</p></div>
             <div class="fstats">${bar('Speed', c.speed, s0, s1)}${bar('Weight', c.weight, w0, w1)}${bar('Toughness', c.durability, d0, d1)}</div>
             <button class="pill fd-close" data-nav data-act="fsheet" data-arg="${c.id}" aria-label="Close">✕</button></div>
-          <table class="mlist">${c.sheet.moves.map(([kk, v]) => { const d = MOVE_DESC[c.id]?.[kk], cost = moveCost(c, kk); return `<tr><td>${layoutText(kk)}</td><td><b class="mname">${layoutText(v)}</b>${cost ? ` <span class="mcost">${cost}</span>` : ''}${d ? `<small class="mdesc">${layoutText(d)}</small>` : ''}</td></tr>`; }).join('')}${TRAITS[c.id] ? `<tr><td>Trait</td><td><b>${TRAITS[c.id].name}:</b> ${TRAITS[c.id].desc}</td></tr>` : ''}<tr><td>Finisher</td><td>${c.sheet.finisher}</td></tr><tr><td>Weakness</td><td>${c.sheet.weakness}</td></tr></table>
+          <table class="mlist">${c.sheet.moves.map(([kk, v]) => { const d = MOVE_DESC[c.id]?.[kk], cost = moveCost(c, kk); return `<tr><td>${layoutText(kk)}</td><td><b class="mname">${layoutText(v)}</b>${cost ? ` <span class="mcost">${cost}</span>` : ''}${d ? `<small class="mdesc">${layoutText(d)}</small>` : ''}</td></tr>`; }).join('')}${TRAITS[c.id] ? `<tr><td>Trait</td><td><b>${TRAITS[c.id].name}:</b> ${TRAITS[c.id].desc}</td></tr>` : ''}<tr><td>Finisher</td><td>${c.sheet.finisher}</td></tr>${ALT_FINISHER[c.id] ? `<tr><td>Finisher 2</td><td><b>${ALT_FINISHER[c.id].name}</b> — ${ALT_FINISHER[c.id].desc} <small class="mdesc">Hold the stick away from them as you finish.</small></td></tr>` : ''}<tr><td>Weakness</td><td>${c.sheet.weakness}</td></tr></table>
         </div>`;
   return `<p class="note fc-hint">Tap a fighter for their moves, trait and weakness.</p><div class="fgrid">${ROSTER.map((c) => {
     const open = openFighter === c.id;

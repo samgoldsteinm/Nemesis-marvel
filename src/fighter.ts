@@ -10,7 +10,7 @@ import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
 import { REELING } from './combo';
-import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, FINISHER_IMPACT, PAIR_OF, finisherLen, victimClip, stopFinFx, runPair, COUNTERS, COUNTER_CUT, counterBlows, type FinFx, type PairRun } from './finishers';
+import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, finPair, finisherImpact, finisherLen, victimClip, stopFinFx, runPair, COUNTERS, COUNTER_CUT, counterBlows, type FinFx, type PairRun } from './finishers';
 import { a11y } from './a11y';
 
 export type FState =
@@ -113,7 +113,9 @@ export class Fighter {
   shadowBlob: THREE.Mesh;
   line: THREE.Line;
   private lineGeo: THREE.BufferGeometry;
-  finisherData: { start: THREE.Vector3; yaw0: number } | null = null;
+  finisherData: { start: THREE.Vector3; yaw0: number; alt?: boolean } | null = null;
+  /** Tether's line-pull finisher starts on arrival: the alternative chosen at the press. */
+  pendingFinisherAlt = false;
   /** Cosmetic finisher effects (beams); never in snapshots (netplay FIGHTER_SKIP). */
   finFx: FinFx | null = null;
   /** Perfect-guard counter in progress (both fighters hold the same run; `with` = the other one). */
@@ -1666,13 +1668,17 @@ export class Fighter {
       return;
     }
     if (canFinish) {
+      // Stick held away from the opponent: the alternative finisher.
+      const toO = o.pos.clone().sub(this.pos).setY(0).normalize();
+      const alt = this.stickMag() > 0.5 && this.wishDir().normalize().dot(toO) < -0.3;
       if (tgt!.kind === 'line-fighter') {
         this.setState('lineGrab');
         this.lineTarget = { kind: 'fighter', f: o, point: this.center };
         this.pendingFinisher = true;
+        this.pendingFinisherAlt = alt;
         return;
       }
-      this.beginFinisher(o);
+      this.beginFinisher(o, alt);
       return;
     }
     if (!this.hasEnergy(TUNING.superThrowCost)) { this.noPower(); if (tgt!.kind === 'fighter') this.grabFighter(o, false); return; }
@@ -1726,7 +1732,7 @@ export class Fighter {
         const o = lt.f;
         o.setState('grabbed');
         this.lineTarget = null;
-        if (this.pendingFinisher) { this.pendingFinisher = false; this.beginFinisher(o); return; }
+        if (this.pendingFinisher) { this.pendingFinisher = false; this.beginFinisher(o, this.pendingFinisherAlt); return; }
         this.grabFighter(o, this.superGrabbing);
         return;
       }
@@ -1825,7 +1831,7 @@ export class Fighter {
       case 'getup': return once('LayToIdle', 40, 'gu' + this.lastHitSerial, undefined, 0.12);
       case 'victory': return loop(st.victory, 1, 0.3);
       case 'finisher': {
-        const pr = PAIR_OF[this.def.id];
+        const pr = finPair(this);
         if (pr && hasClip('PA_' + pr)) return { name: 'PA_' + pr, loop: false, speed: 0, key: 'pair:' + pr, fade: 0.12, at: this.pairClock };
         // Per-phase clips of this fighter's finisher (finishers.ts); a phase without a clip uses the procedural pose.
         const segs = FINISHER_CLIPS[this.def.id] ?? [];
@@ -1840,12 +1846,12 @@ export class Fighter {
         return r && hasClip(nm) ? { name: nm, loop: false, speed: 0, key: 'ctr:' + r.pair, fade: 0.1, at: this.pairClock + r.off / 60 } : null;
       }
       case 'finished': {
-        const pr = this.grabbedBy ? PAIR_OF[this.grabbedBy.def.id] : undefined;
+        const pr = this.grabbedBy ? finPair(this.grabbedBy) : null;
         if (pr && hasClip('PV_' + pr)) return { name: 'PV_' + pr, loop: false, speed: 0, key: 'pair:' + pr, fade: 0.12, at: this.pairClock };
         // Procedural finishers: a reaction track in step with the attacker's beats.
         const vc = this.grabbedBy ? victimClip(this.grabbedBy.def.id, this.pairClock * 60) : null;
         if (vc && hasClip(vc.name)) return { name: vc.name, loop: false, speed: 0, key: 'vic:' + vc.seg, fade: 0.1, at: vc.loop ? vc.at % this.skinned!.clipDuration(vc.name) : vc.at };
-        return this.t < (FINISHER_IMPACT[this.grabbedBy?.def.id ?? ''] ?? 90) ? loop(FINISHED_CLIP, 0.7, 0.15) : null;
+        return this.t < (this.grabbedBy ? finisherImpact(this.grabbedBy) : 90) ? loop(FINISHED_CLIP, 0.7, 0.15) : null;
       }
       case 'ko': { const k = this.koHold; return k && hasClip(k.clip) ? { name: k.clip, loop: false, speed: 0, key: 'ko:' + k.clip, fade: 0.08, at: k.at0 + Math.max(0, this.pairClock - k.c0) * k.speed } : null; }
       case 'attack': {
@@ -2307,7 +2313,7 @@ export class Fighter {
   }
 
   // ======================================================================== finisher
-  beginFinisher(o: Fighter) {
+  beginFinisher(o: Fighter, alt = false) {
     this.spend(TUNING.finisherCost);
     if (o.heldProp) o.dropProp();
     o.move = null;
@@ -2316,7 +2322,7 @@ export class Fighter {
     this.grabbed = o;
     this.faceOpp(20);
     this.setState('finisher');
-    this.finisherData = { start: this.pos.clone(), yaw0: this.yaw };
+    this.finisherData = { start: this.pos.clone(), yaw0: this.yaw, alt };
     this.match.startCinematic(this, o);
     sfx.finisher();
     sfx.special(this.def.id);
@@ -2337,10 +2343,11 @@ export class Fighter {
     void fx; void front;
     o.vel.set(0, 0, 0);
     // Presentation beat (slow-mo, flash, rumble) on each finisher's big impact frame.
-    if (t === (FINISHER_IMPACT[id] ?? 100)) this.match.emitFeel({ kind: 'finisher', victim: o, by: this, final: this.match.lives[o.idx] <= 1 });
-    if (t === finisherLen(id)) {
+    if (t === finisherImpact(this)) this.match.emitFeel({ kind: 'finisher', victim: o, by: this, final: this.match.lives[o.idx] <= 1 });
+    if (t === finisherLen(this)) {
       // The victim's clip keeps running through the K.O. (cosmetic).
-      const vc = PAIR_OF[id] ? { name: 'PV_' + PAIR_OF[id], at: t / 60, speed: 1, loop: false } : victimClip(id, t);
+      const fp = finPair(this);
+      const vc = fp ? { name: 'PV_' + fp, at: t / 60, speed: 1, loop: false } : victimClip(id, t);
       o.koHold = vc && !vc.loop ? { clip: vc.name, at0: vc.at, c0: t / 60, speed: vc.speed } : null;
       stopFinFx(this);
       this.rig.root.visible = true;

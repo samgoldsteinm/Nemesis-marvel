@@ -188,25 +188,29 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass: started === 'finisher' && m.ended?.how === 'finisher' && m.ended.winner === a && a.energy < 15, info: `start=${started} end=${m.ended?.how} energy=${a.energy.toFixed(1)}` };
   });
 
-  await check('Every fighter\'s finisher plays to a K.O., cleans up its effects, and replays tick-for-tick identically (online-safe)', () => {
+  await check('Every fighter\'s finisher (and alternative finisher) plays to a K.O., cleans up its effects, and replays tick-for-tick identically (online-safe)', () => {
     const out = [];
     let pass = true;
     for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
-      const run = () => {
+      const run = (alt) => {
         const m = T.setup(id, id === 'tether' ? 'magna' : 'tether');
         const [a, b] = m.fighters;
         T.faceEachOther(m, 1.6);
         a.energy = 100; b.health = 20; b.stamina = 5;
-        T.hold(0, ['power', 'grab'], 1);
-        const started = a.state === 'finisher';
+        // Alternative finisher: stick held away from the opponent (camera-relative, like a player would).
+        const away = a.pos.clone().sub(b.pos).setY(0).normalize(), cb = m.camBasis;
+        T.hold(0, ['power', 'grab'], 1, alt ? [away.dot(cb.right), away.dot(cb.fwd)] : undefined);
+        const started = a.state === 'finisher' && !!a.finisherData && !!a.finisherData.alt === alt;
         const trace = [];
-        for (let i = 0; i < 185; i++) { T.idle(1); trace.push(a.pos.x.toFixed(3), a.pos.y.toFixed(3), b.pos.x.toFixed(3), b.pos.y.toFixed(3), b.pos.z.toFixed(3)); }
+        for (let i = 0; i < 215; i++) { T.idle(1); trace.push(a.pos.x.toFixed(3), a.pos.y.toFixed(3), b.pos.x.toFixed(3), b.pos.y.toFixed(3), b.pos.z.toFixed(3)); }
         return { started, how: m.ended?.how, vic: b.state, vis: a.rig.root.visible, fx: a.finFx === null, trace: trace.join(',') };
       };
-      const r1 = run(), r2 = run();
-      const ok = r1.started && r1.how === 'finisher' && r1.vic === 'ko' && r1.vis && r1.fx && r1.trace === r2.trace;
-      if (!ok) pass = false;
-      out.push(`${id}:${ok ? 'ok' : JSON.stringify({ ...r1, trace: undefined, same: r1.trace === r2.trace })}`);
+      for (const alt of [false, true]) {
+        const r1 = run(alt), r2 = run(alt);
+        const ok = r1.started && r1.how === 'finisher' && r1.vic === 'ko' && r1.vis && r1.fx && r1.trace === r2.trace;
+        if (!ok) pass = false;
+        out.push(`${id}${alt ? '(alt)' : ''}:${ok ? 'ok' : JSON.stringify({ ...r1, trace: undefined, same: r1.trace === r2.trace })}`);
+      }
     }
     return { pass, info: out.join(' ') };
   });

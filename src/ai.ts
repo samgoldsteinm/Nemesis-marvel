@@ -251,7 +251,8 @@ export class CPU {
     // 1. Finisher when available.
     if (o.danger && f.hasEnergy(TUNING.finisherCost) && rnd < p.finisher) {
       const reach = f.def.recovery === 'swing' ? 9 : f.def.radius + o.def.radius + 0.8;
-      if (dist < reach && Math.abs(dy) < 1.5) { f.yaw = Math.atan2(toO.x, toO.z); this.set('finisher', 6, { hold: ['power'], press: ['grab'] }); return; }
+      // Mix in the alternative finisher (stick held away) now and then.
+      if (dist < reach && Math.abs(dy) < 1.5) { f.yaw = Math.atan2(toO.x, toO.z); this.set('finisher', 6, { hold: ['power'], press: ['grab'], ...(srand() < 0.4 ? { move: () => toward().negate() } : {}) }); return; }
       this.set('close-for-finisher', 20, { move: toward }); return;
     }
     // 2. Rage when ready and close.

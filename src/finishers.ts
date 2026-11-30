@@ -24,8 +24,36 @@ export const FINISHER_IMPACT: Record<string, number> = { basalt: 112, tether: 90
 
 /** Fighters whose finisher is a paired mocap sequence: attacker clip PA_<pair>, victim PV_<pair>. */
 export const PAIR_OF: Record<string, string> = { basalt: 'F11', ember: 'F12', vanta: 'F7' };
-/** Sim ticks a fighter's finisher lasts; the K.O. lands on the last one. */
-export function finisherLen(id: string) { const p = PAIR_OF[id]; return p ? Math.round(PAIRS[p].len * 60) - 4 : 105; }
+/**
+ * Second finisher per fighter (hold the stick away from the opponent when finishing): a paired sequence with the
+ * fighter's power on its blows (`altPower`).
+ */
+export type AltPower = 'rock' | 'web' | 'bolt' | 'blink' | 'claw' | 'field' | 'fire' | 'gate';
+export const ALT_FINISHER: Record<string, { pair: string; name: string; desc: string; power: AltPower }> = {
+  basalt: { pair: 'F14', name: 'Landslide Suplex', desc: 'Clinches from behind and dumps them over his head; the deck cracks open.', power: 'rock' },
+  tether: { pair: 'F13', name: 'Line Lift', desc: 'Lines snare their legs, hoist them upside down and slam them flat.', power: 'web' },
+  aerin: { pair: 'F1', name: 'Thunder Kick', desc: 'A charged knee, then a head kick that calls down a lightning strike.', power: 'bolt' },
+  shunt: { pair: 'F3', name: 'Blink Stomp', desc: 'Catches their kick, blinks behind and stamps them into the floor.', power: 'blink' },
+  vanta: { pair: 'F15', name: 'Pounce', desc: 'Parries, rakes them with a kick and pounces on them as they fall.', power: 'claw' },
+  magna: { pair: 'F6', name: 'Polarity Pin', desc: 'Pulls them into a clinch, then pins them to the floor with the field.', power: 'field' },
+  ember: { pair: 'F9', name: 'Ash Drop', desc: 'Hoists them up and drives them face-first into a burst of embers.', power: 'fire' },
+  rift: { pair: 'F4', name: 'Gate Sweep', desc: 'Slips the punch, kicks the legs out and flips them through a gate.', power: 'gate' },
+};
+/** The pair a finisher in progress plays (signature or alternative), or null for a procedural one. */
+export function finPair(a: Fighter): string | null {
+  const d = a.finisherData;
+  return d?.alt ? ALT_FINISHER[a.def.id]?.pair ?? null : PAIR_OF[a.def.id] ?? null;
+}
+/** The decisive contact of a paired sequence: its last body-on-floor, else its strongest blow. */
+function pairImpact(pair: string) {
+  const h = PAIRS[pair].hits, slams = h.filter((x) => x[5] === 1);
+  if (slams.length) return slams[slams.length - 1][0];
+  return h.reduce((b, x) => (x[4] > b[4] ? x : b), h[0])[0];
+}
+/** Tick of a finisher's big impact (slow-mo beat). */
+export function finisherImpact(a: Fighter) { return a.finisherData?.alt && ALT_FINISHER[a.def.id] ? pairImpact(ALT_FINISHER[a.def.id].pair) : FINISHER_IMPACT[a.def.id] ?? 100; }
+/** Sim ticks a finisher lasts; the K.O. lands on the last one. */
+export function finisherLen(a: Fighter) { const p = finPair(a); return p ? Math.round(PAIRS[p].len * 60) - 4 : 105; }
 
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 /** Linear sample of a 30 fps table (`stride` numbers per frame) at sim tick `t`. */
@@ -42,7 +70,7 @@ function sample(arr: number[], stride: number, t: number, k = 0) {
 /** Which pair runs, from where: start point and facing of the attacker, and the pair tick it starts on (counters skip
  *  the recorded wind-up: the real attack is already in flight). */
 export interface PairRun { pair: string; start: THREE.Vector3; yaw0: number; off: number }
-const finRun = (a: Fighter): PairRun => ({ pair: PAIR_OF[a.def.id], start: a.finisherData!.start, yaw0: a.finisherData!.yaw0, off: 0 });
+const finRun = (a: Fighter): PairRun => ({ pair: finPair(a)!, start: a.finisherData!.start, yaw0: a.finisherData!.yaw0, off: 0 });
 function pairFrame(a: Fighter, o: Fighter, t: number, run: PairRun = finRun(a)) {
   const P = PAIRS[run.pair], d = run;
   const hA = a.def.height, hV = o.def.height;
@@ -127,7 +155,7 @@ export function runFinisher(a: Fighter, o: Fighter, t: number) {
   const hands = () => a.pos.clone().addScaledVector(a.forward, 0.45).add(V(0, a.def.height * 0.62, 0));
   const lerp = (p: THREE.Vector3, k: number) => o.pos.lerp(p, k);
   const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-  if (PAIR_OF[a.def.id]) { runPair(a, o, t); pairPower(a, o, t); o.vel.set(0, 0, 0); return; }
+  if (finPair(a)) { runPair(a, o, t); if (a.finisherData!.alt) altPower(a, o, t); else pairPower(a, o, t); o.vel.set(0, 0, 0); return; }
   switch (a.def.id) {
     // ---------------------------------------------------------------- TETHER: Cocoon Spin
     case 'tether': {
@@ -295,6 +323,48 @@ export function runFinisher(a: Fighter, o: Fighter, t: number) {
     }
   }
   o.vel.set(0, 0, 0);
+}
+
+/** Alternative finishers: the fighter's power on each recorded contact, and its signature burst on the decisive one. */
+function altPower(a: Fighter, o: Fighter, t: number) {
+  const alt = ALT_FINISHER[a.def.id], P = PAIRS[alt.pair];
+  const fx = a.match.fx, vfx = fx.vfx, col = a.tpColor, run = finRun(a);
+  const imp = pairImpact(alt.pair);
+  const rnd = (k: number) => (Math.random() - 0.5) * k;
+  // Power gathering in the hands until the decisive blow.
+  if (t < imp && t % 3 === 0) fx.trail(bone(a, t % 6 ? 'hand_r' : 'hand_l'), col, 0.1, 0.3);
+  if (t === 4) { vfx?.cast(a.pos.clone().setY(a.pos.y + 0.05), col, undefined, 1.0); sfx.special(a.def.id); }
+  for (const h of P.hits) {
+    if (h[0] !== t || t === imp) continue;
+    const p = hitAt(a, o, h, run);
+    switch (alt.power) {
+      case 'rock': fx.burstDebris(p, 8, 0x6a6a72, 5, 0.12); break;
+      case 'web': vfx?.zap(bone(a, 'hand_r'), p, 0xeaffff, 0.06, 0.15); break;
+      case 'bolt': vfx?.zap(p.clone().add(V(rnd(1), 3, rnd(1))), p, 0xc9a8ff, 0.1, 0.2); break;
+      case 'blink': vfx?.cast(p, col, undefined, 0.6); fx.flash(p, 0.4, col, 0.1); break;
+      case 'claw': { const off = V(rnd(0.6), 0.3, rnd(0.6)); const sl = beam(a, p.clone().add(off), p.clone().sub(off), GOLD, 0.05); setTimeout(() => sl?.stop(), 150); fx.sparksAt(p, 10, GOLD, 6); break; }
+      case 'field': fx.ring(p, 1.2, col, 0.3); vfx?.electricBall(p, col, 0.6, 0.3); break;
+      case 'fire': for (let i = 0; i < 3; i++) vfx?.flameLick(p.clone().add(V(rnd(0.4), rnd(0.4), rnd(0.4))), 0.8); break;
+      default: vfx?.cast(p, col, V(0, -1, 0), 0.8);
+    }
+  }
+  if (t === imp) {
+    const h = P.hits.find((x) => x[0] === imp)!;
+    const p = hitAt(a, o, h, run), g = p.clone().setY(run.start.y);
+    vfx?.bigImpact(p.clone().setY(Math.max(p.y, run.start.y + 0.5)), col, 1.2); vfx?.groundImpact(g, col, 5); fx.ring(g, 6, col, 0.6);
+    fx.shake = 1.3; fx.screenFlash = 0.2; sfx.explosion(1.2);
+    switch (alt.power) {
+      case 'rock': fx.burstDebris(g.clone().setY(g.y + 0.3), 40, 0x6a6a72, 10, 0.22); vfx?.explosion(g.clone().setY(g.y + 0.3), 1.4, true); sfx.wallBreak(); break;
+      case 'web': vfx?.shatter(g.clone(), 0xeaffff, 1.6); for (let i = 0; i < 6; i++) { const an = (i / 6) * Math.PI * 2; vfx?.zap(g.clone().setY(g.y + 0.2), g.clone().add(V(Math.cos(an) * 3, 0.1, Math.sin(an) * 3)), 0xeaffff, 0.08, 0.3); } break;
+      case 'bolt': { const b = beam(a, g.clone().add(V(0, 30, 0)), g.clone(), 0xc9a8ff, 1.0); setTimeout(() => b?.stop(), 320); sfx.zap(); break; }
+      case 'blink': vfx?.cast(g.clone().setY(g.y + 0.05), col, undefined, 2.4); sfx.teleport(); break;
+      case 'claw': vfx?.shatter(g.clone(), GOLD, 2); fx.sparksAt(p, 50, GOLD, 9); break;
+      case 'field': vfx?.explosion(p, 1.2, false); vfx?.electricBall(p, col, 1.6, 0.5); sfx.zap(); break;
+      case 'fire': fx.fireball(g.clone().setY(g.y + 0.4), 1.8); for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; vfx?.flameLick(g.clone().add(V(Math.cos(an) * 2, 0.2, Math.sin(an) * 2)), 0.9); } break;
+      default: vfx?.cast(g.clone().setY(g.y + 0.05), col, undefined, 3); vfx?.cast(g.clone().add(V(0, 4, 0)), col, V(0, -1, 0), 1.6); sfx.teleport();
+    }
+  }
+  if (t > imp && t < imp + 40 && t % 3 === 0) fx.wisp(o.pos.clone().add(V(rnd(2), 0.3, rnd(2))), new THREE.Color(col).multiplyScalar(0.6), 1.0);
 }
 
 /** Each paired finisher's signature: the fighter's power, timed to the recorded contacts of its sequence. */
@@ -509,6 +579,17 @@ export const FINISHER_SHOTS: Record<string, Shot[]> = {
  * Presentation of a finisher: letterbox bars, a title card in the fighter's colour, and the shot list driving the
  * camera. Purely cosmetic (never touches the sim), so it can't affect online play.
  */
+/** Shots for an alternative finisher, timed around its decisive contact. */
+function altShots(f: Fighter): Shot[] {
+  const imp = finisherImpact(f);
+  return [
+    { at: 0, yaw: 1.1, dist: 4.6, h: 0.5, focus: 'mid', orbit: 0.12, fov: 55 },
+    { at: Math.max(20, imp - 40), yaw: -0.7, dist: 4.4, h: -0.6, focus: 'mid', orbit: -0.12, fov: 66 },
+    { at: Math.max(30, imp - 8), yaw: Math.PI / 2, dist: 4.8, h: 0.6, focus: 'mid', fov: 58 },
+    { at: imp + 14, yaw: 1.0, dist: 6, h: 2.2, focus: 'vic', orbit: 0.25, fov: 60 },
+  ];
+}
+
 export class FinisherCine {
   private el: HTMLElement;
   private by: Fighter | null = null;
@@ -545,7 +626,7 @@ export class FinisherCine {
     this.ctr = null;
     if (f !== this.by) this.begin(f);
     const t = f.t, d = f.finisherData!;
-    const shots = FINISHER_SHOTS[f.def.id] ?? FINISHER_SHOTS.basalt;
+    const shots = d.alt && ALT_FINISHER[f.def.id] ? altShots(f) : FINISHER_SHOTS[f.def.id] ?? FINISHER_SHOTS.basalt;
     let i = 0; while (i + 1 < shots.length && shots[i + 1].at <= t) i++;
     const s = shots[i];
     const o = f.opp;
@@ -560,7 +641,7 @@ export class FinisherCine {
   private begin(f: Fighter) {
     this.by = f; this.shot = -1;
     this.el.style.setProperty('--c', f.def.color);
-    (this.el.querySelector('.fc-name') as HTMLElement).textContent = finisherTitle(f.def.sheet.finisher);
+    (this.el.querySelector('.fc-name') as HTMLElement).textContent = f.finisherData?.alt && ALT_FINISHER[f.def.id] ? ALT_FINISHER[f.def.id].name.toUpperCase() : finisherTitle(f.def.sheet.finisher);
     this.el.classList.add('on');
     document.getElementById('hud')?.classList.add('cine-fin'); // fighters' bars step aside for the shot
   }
