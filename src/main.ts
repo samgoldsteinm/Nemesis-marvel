@@ -467,7 +467,11 @@ function makeCpus(m: Match): (CPU | null)[] {
 }
 let paused = false;
 type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
-let screen: Screen = 'title' as Screen;
+// Boot on Press Start (loading): anything that redraws the current screen before the models and portraits are in
+// (a resize or phone rotation, a pad connecting) used to draw the title menu with blank pictures first.
+let screen: Screen = 'start' as Screen;
+/** Models, props and portraits are loaded (Press Start works). */
+let assetsReady = false;
 /** Test/automation override: when set, replaces a player's raw input each tick. */
 const forced: (RawState | null)[] = [null, null];
 let simSpeed = 1;
@@ -1026,10 +1030,10 @@ let titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)];
 function renderStart() {
   const prof = profileOf('shunt') || profileOf('rift');
   return `
-    <div class="screen start-screen" data-act="start">
+    <div class="screen start-screen${assetsReady ? '' : ' loading'}" data-act="start">
       <div class="band"><i class="smoke s1"></i><i class="smoke s2"></i><i class="smoke s3"></i>${prof ? `<img class="prof" src="${prof}" alt="">` : ''}</div>
       <div class="logo-wrap"><h1 class="chrome"><b class="ch-sh" aria-hidden="true">BREAKLINE</b><b class="ch-tx">BREAK<span>LINE</span></b></h1><div class="chrome-sub">ROOFTOP · OVERPASS · NO WAY DOWN</div></div>
-      <div class="press">${pressLabel()}</div>
+      <div class="press">${assetsReady ? pressLabel() : 'Loading…'}</div>
       <div class="copy">© 2026 BREAKLINE</div>
     </div>`;
 }
@@ -1606,7 +1610,7 @@ function refreshLayoutLabels() {
 // ------------------------------------------------------------ Press Start
 /** Leaves the Press Start screen: unlocks audio, starts the menu music, opens the title menu. */
 function startPressed() {
-  if (screen !== 'start') return;
+  if (screen !== 'start' || !assetsReady) return;
   navCooldown = 300; // the press that left Press Start must not also pick the first title item
   initAudio();
   startMusic('menu');
@@ -1664,7 +1668,8 @@ function menuInput(dtMs: number) {
   if (screen === 'padsetup') { hidePadCursor(); pollPadSetup(); }
   // The pad cursor is only for screens with things laid out in 2D (fighter select, arena select, settings, online);
   // list menus (title, pause, results) use highlighted items stepped with the stick / D-pad.
-  const cursorScreen = screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade';
+  // The pad cursor on screens with many buttons (pause: the training/trials/tutorial options; trials list).
+  const cursorScreen = screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade' || (screen === 'pause' && trainer.active) || screen === 'trials' || screen === 'training';
   let padUsed = false;
   if (cursorScreen) padUsed = updatePadCursor(menu, screen, dtMs, () => { if (navCooldown <= 0) { navCooldown = 180; sfx.menu(); menuBack(); } });
   else if (screen !== 'padsetup') {
@@ -2037,7 +2042,7 @@ function frame(now: number) {
   keyLight.target.position.copy(vcam.target);
   // Sun shadow frustum centred on the action, snapped to texels to stop shimmer.
   {
-    const c = match ? vcam.target : new THREE.Vector3(0, 0, 0);
+    const c = match && Number.isFinite(vcam.target.x + vcam.target.z) ? vcam.target : new THREE.Vector3(0, 0, 0); // NaN here poisons the shadow matrices
     const texel = (SHADOW_HALF * 2) / sun.shadow.mapSize.x;
     const tx = Math.round(c.x / texel) * texel, tz = Math.round(c.z / texel) * texel;
     sun.target.position.set(tx, 0, tz);
@@ -2118,6 +2123,7 @@ const hooks = {
   circle: () => SHAPE.circle,
 };
 
+showScreen('start'); // the loading state right away (no blank page, no title menu without pictures)
 // Load the rigged body model, then open the menu. Falls back to procedural bodies if it fails.
 Promise.all([loadBodyModels('./models'), loadPropModels('./models/props', PROP_MODELS), loadCityKit('./models/city/megakit.glb').then(() => { if (hasCityKit()) arena.setLayout(arena.layout); })])
   .catch((e) => console.warn('Rigged body model unavailable, using procedural bodies:', e))
@@ -2126,5 +2132,6 @@ Promise.all([loadBodyModels('./models'), loadPropModels('./models/props', PROP_M
     hud.portraits = (id: string) => portraitOf(charById(id));
     (window as any).__game = hooks;
     startMusic('menu'); // begins as soon as audio is unlocked by the first tap/key
+    assetsReady = true;
     showScreen('start');
   });

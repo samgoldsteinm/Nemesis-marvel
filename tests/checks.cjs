@@ -9,7 +9,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message + (process.env.ONLY ? ' @ ' + (e.stack || '').split(String.fromCharCode(10)).slice(1, 6).join(' | ') : '')));
+  let current = 'page load';
+  page.on('pageerror', (e) => errors.push(e.message + ' @ ' + (e.stack || '').split(String.fromCharCode(10)).slice(1, 7).join(' | ') + ' [during: ' + (current || '?') + ']'));
   await page.goto(URL, { timeout: 240000 });
   await page.waitForFunction(() => !!window.__game, null, { timeout: 240000 });
 
@@ -49,6 +50,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   const results = [];
   // ONLY=<text> runs just the checks whose name contains it (quick iteration; the full run is the gate).
   async function check(name, fn) {
+    current = name.slice(0, 60);
     if (process.env.ONLY && !name.toLowerCase().includes(process.env.ONLY.toLowerCase())) return;
     try {
       const r = await page.evaluate(fn);
@@ -77,7 +79,9 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       const seen = new Set();
       const t0 = performance.now();
       while (performance.now() - t0 < 2500) { seen.add(G.screen); await sleep(50); }
-      set(false); await sleep(800); set(true);
+      // Release long enough for the game to see it: a few drawn frames, not wall time (slow headless frames can
+      // swallow a fixed 800 ms release between two frames, so the next press never looked fresh).
+      set(false); { const d0 = G.pacing().drawn; await until(() => G.pacing().drawn >= d0 + 4, 20000); } await sleep(100); set(true);
       const fresh = await until(() => G.screen !== 'title', 15000);
       const after = G.screen;
       set(false);

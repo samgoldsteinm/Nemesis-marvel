@@ -218,7 +218,9 @@ export class VersusCamera {
     // Safety net: a camera that went non-finite (any NaN upstream) re-frames from scratch instead of poisoning the
     // renderer's uniforms for the rest of the session.
     const cp = this.cam.position;
-    if (!Number.isFinite(cp.x + cp.y + cp.z + this.cam.fov + this.aD + this.aFov + this.aFv.v + this.aDv.v)) {
+    const tg = this.target;
+    if (!Number.isFinite(cp.x + cp.y + cp.z + this.cam.fov + this.aD + this.aFov + this.aFv.v + this.aDv.v + tg.x + tg.y + tg.z)) {
+      if (!Number.isFinite(tg.x + tg.y + tg.z)) tg.set(0, 1, 0);
       this.aFv.v = 0; this.aDv.v = 0; this.aD = 12; this.aFov = FOV; this.cam.fov = FOV; cp.set(0, 8, 14); snap = true;
     }
     const pts: THREE.Vector3[] = [];
@@ -274,6 +276,7 @@ export class VersusCamera {
       const c = this.cinematic;
       c.t += dt;
       focus = c.focus();
+      if (!Number.isFinite(focus.x + focus.y + focus.z)) focus = this.target.clone(); // never aim at NaN
       wantYaw = c.yaw + c.t * (c.orbit ?? 0.35);
       wantDist = c.dist;
       wantH = c.h;
