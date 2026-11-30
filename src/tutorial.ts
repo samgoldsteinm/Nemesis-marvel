@@ -335,7 +335,7 @@ export class Tutorial {
         <p class="kicker">Tutorial complete</p>
         <h2 class="paused-h">You're ready</h2>
         <p class="note">${n} of ${this.lessons.length} lessons done${sk ? ` · ${sk} skipped` : ''}. Practise anything in the training room, or take on the CPU.</p>
-        <button class="btn2 primary wide" data-nav data-act="mode" data-arg="cpu">Fight the CPU</button>
+        <button class="btn2 primary wide" data-nav data-act="vs">Versus</button>
         <button class="btn2 wide" data-nav data-act="tr-room">Practice room</button>
         <button class="btn2 wide" data-nav data-act="tut-start">Play the tutorial again</button>
         <button class="btn2 wide" data-nav data-act="title">Main menu</button>

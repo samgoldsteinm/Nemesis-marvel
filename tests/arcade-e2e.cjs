@@ -169,7 +169,7 @@ async function arcadeRun(b) {
   await screenIs(p, 'result');
   await click(p, '[data-act="arc-quit"]');
   await screenIs(p, 'title');
-  await click(p, '.hm-item[data-act="mode"]');
+  await click(p, '.hm-item[data-act="vs"]');
   await screenIs(p, 'select');
   await click(p, '.th[data-arg="tether"]');
   const sws = await p.evaluate(() => [...document.querySelectorAll('.half.h0 .alt-sw')].map((e) => e.dataset.arg));

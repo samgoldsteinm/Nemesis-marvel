@@ -1643,6 +1643,27 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const pass = eloOk && done && voidOk && seasonOk && lbOk && devOk;
     return { pass, info: `elo ${eloOk} · two reports → done ${done} (forged id refused) · mismatch → void ${voidOk} · seasons/tiers/band ${seasonOk} · leaderboard ${lbOk} · dev service ${devOk}` };
   });
+  await check('Versus: one menu entry; the CPU by default, Player 2 when a second controller is connected (switches live while picking), the Opponent toggle overrides', async () => {
+    const G = T.G;
+    const real = navigator.getGamepads;
+    const pad = (i) => ({ index: i, connected: true, id: 'test pad', buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0], mapping: 'standard' });
+    let pads = [];
+    navigator.getGamepads = () => pads;
+    try {
+      const menu = [...document.querySelectorAll('.hm-item')].map((e) => e.dataset.act);
+      G.act('title');
+      const one = [...document.querySelectorAll('.hm-item')].filter((e) => e.dataset.act === 'vs').length === 1 && !document.querySelector('.hm-item[data-act="mode"]');
+      pads = [pad(0)]; G.act('vs'); const cpu = G.setup.mode === 'cpu';
+      pads = [pad(0), pad(1)]; window.dispatchEvent(new Event('gamepadconnected')); const p2 = G.setup.mode === 'versus';
+      pads = [pad(0)]; window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: { index: 1 } })); const back = G.setup.mode === 'cpu';
+      pads = [pad(0), pad(1)]; G.act('title'); G.act('vs'); const p2start = G.setup.mode === 'versus';
+      G.act('vsopp', 'cpu'); window.dispatchEvent(new Event('gamepadconnected')); const override = G.setup.mode === 'cpu';
+      G.act('title');
+      const pass = one && cpu && p2 && back && p2start && override;
+      return { pass, info: `one entry ${one} · 1 pad → CPU ${cpu} · pad 2 connects → P2 ${p2} · leaves → CPU ${back} · 2 pads at start → P2 ${p2start} · toggle overrides ${override}` };
+    } finally { navigator.getGamepads = real; }
+  });
+
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {
     const I = await import('/src/intro.ts');
     const man = await (await fetch('/voices/manifest.json')).json();

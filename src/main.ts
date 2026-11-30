@@ -465,6 +465,18 @@ function tagPartners(): [string, string] {
 }
 try { const m = JSON.parse(localStorage.getItem('bl.mods') || '{}'); for (const [k] of MOD_LIST) if (m[k]) setup.mods[k] = true; } catch { /* storage optional */ }
 /** Party modifiers apply to local versus / CPU matches only (not arcade, online, training or the tutorial). */
+/** Versus picks its opponent from the controllers: Player 2 when a second pad is connected, the CPU otherwise. */
+let vsAuto = false;
+const vsAutoMode = (): Mode => (connectedPads().length >= 2 ? 'versus' : 'cpu');
+/** While picking a Versus match (and not overridden), follow pads connecting / leaving. True if it switched. */
+function vsAutoSwitch() {
+  if (!vsAuto || match || (setup.mode !== 'cpu' && setup.mode !== 'versus') || arcade.picking || survival.picking) return false;
+  const m = vsAutoMode();
+  if (m === setup.mode) return false;
+  setup.mode = m;
+  toast(m === 'versus' ? 'Second controller: Player 2 picks the other fighter' : 'Back to the CPU');
+  return true;
+}
 /** Free-for-all: fighter select is picking the player's fighter (the other three seats are CPUs). */
 let ffaPicking = false;
 const modsAllowed = () => (setup.mode === 'cpu' || setup.mode === 'versus' || setup.mode === 'ffa' || setup.mode === 'tag') && !arcade.run && !arcade.picking && !survival.run && !survival.picking;
@@ -1089,8 +1101,7 @@ function renderStart() {
 const TITLE_ITEMS: [string, string, string, string][] = [
   ['arcade', '', 'Arcade', 'Climb a ladder of 7 fights · beat the boss'],
   ['survival', '', 'Survival', 'Endless waves · how far can you go?'],
-  ['mode', 'cpu', 'Fight the CPU', 'Single player against the computer'],
-  ['mode', 'versus', '2 Players', 'Same screen · two pads, or pad + keyboard'],
+  ['vs', '', 'Versus', 'One on one · vs the CPU, or Player 2 when a second controller is connected'],
   ['ffa', '', 'Free-for-all', 'Four fighters, one floor · last one standing'],
   ['tag', '', '2v2 Tag', 'Two fighters a side · Guard + Jump tags your partner in'],
   ['online', '', 'Play Online', '1v1 with a friend · room code'],
@@ -1242,6 +1253,7 @@ function renderMap() {
         </div>
       </div>
       <div class="options map-opts">
+        ${(setup.mode === 'cpu' || setup.mode === 'versus') && !arcade.run && !survival.run && !online.active ? `<div class="opt"><span class="opt-label">Opponent</span><div class="seg">${(['cpu', 'versus'] as const).map((v) => `<button class="segbtn ${setup.mode === v ? 'on' : ''}" data-nav data-act="vsopp" data-arg="${v}">${v === 'cpu' ? 'CPU' : 'Player 2'}</button>`).join('')}</div></div>` : ''}
         ${setup.mode === 'tag' ? tagOpts() : setup.mode === 'training' ? '<span class="sel-next">Training room · dummy options in the pause menu</span>' : `<div class="opt"><span class="opt-label">Lives</span><div class="seg">${[1, 2, 3, 5].map((n) => `<button class="segbtn ${setup.lives === n ? 'on' : ''}" ${nav}data-act="lives" data-arg="${n}" ${host ? '' : 'disabled'}>${n} ♥</button>`).join('')}</div></div>`}
         ${modsAllowed() ? `<div class="opt opt-mods"><span class="opt-label">Modifiers</span><div class="seg seg-wrap">${MOD_LIST.map(([k, n, d]) => `<button class="segbtn ${setup.mods[k] ? 'on' : ''}" data-nav data-act="mod" data-arg="${k}" title="${d}" aria-pressed="${!!setup.mods[k]}">${n}</button>`).join('')}</div></div>` : ''}
         ${setup.mode === 'cpu' || setup.mode === 'ffa' || (setup.mode === 'tag' && setup.tagVs === 'cpu') ? `<div class="opt"><span class="opt-label">CPU level</span><div class="seg">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="segbtn ${setup.diff === d ? 'on' : ''}" data-nav data-act="diff" data-arg="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}</div></div>` : ''}
@@ -1452,7 +1464,11 @@ function act(a: string, arg?: string) {
     case 'online-copy': try { void navigator.clipboard.writeText(online.shareUrl); toast('Link copied'); } catch { toast(online.shareUrl); } break;
     case 'online-leave': break;
     case 'title-raw': act('title'); break;
-    case 'mode': if (match) act('title'); arcadeEnd(); survivalEnd(); ffaPicking = false; setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
+    // Versus (one menu entry for CPU and 2-player): the CPU unless a second controller is connected; a pad
+    // connecting or leaving while picking switches it, and the arena screen's Opponent toggle overrides it.
+    case 'vs': vsAuto = true; act('mode', vsAutoMode()); vsAuto = true; break;
+    case 'vsopp': vsAuto = false; if (setup.mode === 'cpu' || setup.mode === 'versus') { setup.mode = arg === 'versus' ? 'versus' : 'cpu'; rerender(); } break;
+    case 'mode': vsAuto = false; if (match) act('title'); arcadeEnd(); survivalEnd(); ffaPicking = false; setup.mode = arg as Mode; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
     case 'side': if (arcade.picking || survival.picking || ffaPicking) break; selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
     // ---- Arcade (arcade.ts) / Rewards (rewards.ts)
     // ---- Survival (survival.ts): pick a fighter, then waves until you fall
@@ -1777,10 +1793,11 @@ function menuInput(dtMs: number) {
   endInputRead();
 }
 
-window.addEventListener('gamepadconnected', (e) => { toast(`Controller ${((e as GamepadEvent).gamepad?.index ?? 0) + 1} connected`); if (screen === 'title' || screen === 'start' || screen === 'select') rerender(); });
+window.addEventListener('gamepadconnected', (e) => { toast(`Controller ${((e as GamepadEvent).gamepad?.index ?? 0) + 1} connected`); vsAutoSwitch(); if (screen === 'title' || screen === 'start' || screen === 'select' || screen === 'map') rerender(); });
 window.addEventListener('gamepaddisconnected', (e) => {
   const idx = (e as GamepadEvent).gamepad.index;
   toast(`Controller ${idx + 1} disconnected`);
+  if (vsAutoSwitch() && (screen === 'select' || screen === 'map')) rerender();
   // A human player's pad dropped mid-bout: pause so nobody loses to a dead controller.
   if (match && !paused && !match.ended && (idx === 0 || (idx === 1 && setup.mode === 'versus'))) { paused = true; showScreen('pause'); }
 });
