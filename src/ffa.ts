@@ -48,6 +48,7 @@ export function renderFfaResult(m: Match, seats: string[] = ['P1', 'CPU', 'CPU',
   const who = (i: number) => (seats[i] === 'CPU' ? '' : many ? seats[i] + ' · ' : 'You · ');
   const w = m.ended!.winner;
   const order = [w.idx, ...[...m.eliminated].reverse().filter((i) => i !== w.idx)];
+  for (const f of m.fighters) if (!order.includes(f.idx)) order.splice(1, 0, f.idx);
   const place = ['1st', '2nd', '3rd', '4th'];
   return `
     <div class="screen result-screen ar-result" style="--c:${w.def.color}">

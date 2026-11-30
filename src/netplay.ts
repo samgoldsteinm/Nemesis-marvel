@@ -144,7 +144,7 @@ export function snapshot(m: Match) {
   return {
     tick: m.tick,
     rng: simRng.state,
-    match: { layout: m.arena.layout, btRound: m.btRound, bt: m.breakthrough ? { t: m.breakthrough.t, from: m.breakthrough.from, to: m.breakthrough.to, v: m.breakthrough.victim.idx, vel: m.breakthrough.vel.toArray(), exit: m.breakthrough.exit.toArray() } : null, introT: m.introT, lives: [...m.lives], round: m.round, ended: m.ended ? { w: m.ended.winner.idx, l: m.ended.loser.idx, how: m.ended.how, tick: m.ended.tick } : null },
+    match: { layout: m.arena.layout, btRound: m.btRound, bt: m.breakthrough ? { t: m.breakthrough.t, from: m.breakthrough.from, to: m.breakthrough.to, v: m.breakthrough.victim.idx, vel: m.breakthrough.vel.toArray(), exit: m.breakthrough.exit.toArray() } : null, introT: m.introT, lives: [...m.lives], round: m.round, multi: { knocked: [...m.knocked], respawnAt: [...m.respawnAt], eliminated: [...m.eliminated], point: [...m.point], tagCd: [...m.tagCd], benchCap: [...m.benchCap] }, ended: m.ended ? { w: m.ended.winner.idx, l: m.ended.loser.idx, how: m.ended.how, tick: m.ended.tick } : null },
     fighters: m.fighters.map((f) => encObject(f, c, FIGHTER_SKIP)),
     props: m.arena.props.map((p) => encObject(p, c, new Set(['mesh', 'solid', 'hitIds', 'half', 'kind', 'cls', 'explosive']))),
     walls: m.arena.walls.map((w) => ({ hp: w.hp, broken: w.broken })),
@@ -162,7 +162,10 @@ export function applySnapshot(m: Match, s: Snapshot) {
   m.tick = s.tick;
   simRng.state = s.rng;
   m.introT = s.match.introT;
-  m.lives = [s.match.lives[0], s.match.lives[1]];
+  m.lives = [...s.match.lives];
+  // Free-for-all / Tag state (party rooms).
+  const mu = s.match.multi;
+  if (mu) { m.knocked = [...mu.knocked]; m.respawnAt = [...mu.respawnAt]; m.eliminated = [...mu.eliminated]; m.point = [...mu.point]; m.tagCd = [...mu.tagCd]; m.benchCap = [...mu.benchCap]; }
   m.round = s.match.round;
   m.ended = s.match.ended ? { winner: m.fighters[s.match.ended.w], loser: m.fighters[s.match.ended.l], how: s.match.ended.how, tick: s.match.ended.tick } : null;
   s.fighters.forEach((d, i) => applyObject(m.fighters[i] as unknown as Record<string, unknown>, d, c, m.fighters[i]));

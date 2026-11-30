@@ -1664,6 +1664,22 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     } finally { navigator.getGamepads = real; }
   });
 
+  await check('Party rooms: line-ups (free-for-all with/without CPU seats; Tag: empty seats played by the teammate or a CPU) and 6-letter codes', async () => {
+    const P = await import('/src/party.ts');
+    const mem = (pick, name) => ({ name, pick, locked: true, alt: '', fid: '' });
+    const ffa = P.lineup([mem('ember', 'A'), null, mem('tether', 'C'), null], 'ffa', true, 7);
+    const ffaOk = ffa.fighters.length === 4 && ffa.owners.join() === '0,-1,2,-1' && new Set(ffa.fighters).size === 4 && ffa.fighters[0] === 'ember' && ffa.fighters[2] === 'tether';
+    const ffa2 = P.lineup([mem('ember', 'A'), mem('rift', 'B'), null, null], 'ffa', false, 7);
+    const ffa2Ok = ffa2.fighters.join() === 'ember,rift' && ffa2.owners.join() === '0,1';
+    const tag = P.lineup([mem('basalt', 'A'), mem('shunt', 'B'), null, null], 'tag', true, 3);
+    const tagOk = tag.fighters.length === 4 && tag.owners.join() === '0,1,0,1' && new Set(tag.fighters).size === 4;
+    const coop = P.lineup([mem('basalt', 'A'), null, mem('vanta', 'C'), null], 'tag', true, 3);
+    const coopOk = coop.owners.join() === '0,-1,2,-1';
+    const codeOk = P.isPartyCode(P.newPartyCode()) && !P.isPartyCode('ABCDE');
+    const pass = ffaOk && ffa2Ok && tagOk && coopOk && codeOk;
+    return { pass, info: `ffa+CPU ${ffaOk} (${ffa.fighters} / ${ffa.owners}) · ffa no CPU ${ffa2Ok} · tag 2 players ${tagOk} (${tag.owners}) · tag co-op vs CPUs ${coopOk} · codes ${codeOk}` };
+  });
+
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {
     const I = await import('/src/intro.ts');
     const man = await (await fetch('/voices/manifest.json')).json();

@@ -34,6 +34,7 @@ import { Training, renderTrainingMenu } from './training';
 import { Tutorial } from './tutorial';
 import { Trials, renderTrialsScreen } from './trials';
 import { FfaHud, ffaLineup, renderFfaResult } from './ffa';
+import { Party, isPartyCode, type PartyCfg, type PartyMode } from './party';
 import { ranked, fetchMe, reportResult, rankBadge, rankResultLine, RANK_LIVES, TIERS } from './ranked';
 import { checksum } from './netplay';
 import { StoryTalk, fightLines, endingOf } from './story';
@@ -493,12 +494,13 @@ function ffaSeatsFor(pads: number[]): string[] {
   return [0, 1, 2, 3].map((i) => (i === 0 ? 'P1' : pads.includes(i) ? `P${++n}` : 'CPU'));
 }
 function makeCpus(m: Match): (CPU | null)[] {
+  if (partyCfg) return m.fighters.map((f, i) => ((partyCfg!.owners[i] ?? -1) < 0 ? new CPU(f, m, partyCfg!.diff) : null));
   if (m.tag) return m.fighters.map((f) => (m.teams[f.idx] === 1 && setup.tagVs === 'cpu' ? new CPU(f, m, setup.diff) : null));
   if (m.multi) return m.fighters.map((f, i) => (i === 0 || ffaHuman[i] ? null : new CPU(f, m, setup.diff)));
   return [null, setup.mode === 'cpu' ? new CPU(m.fighters[1], m, setup.diff) : null];
 }
 let paused = false;
-type Screen = 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
+type Screen = 'party' | 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
 // Boot on Press Start (loading): anything that redraws the current screen before the models and portraits are in
 // (a resize or phone rotation, a pad connecting) used to draw the title menu with blank pictures first.
 let screen: Screen = 'start' as Screen;
@@ -506,6 +508,9 @@ let screen: Screen = 'start' as Screen;
 let assetsReady = false;
 /** Test/automation override: when set, replaces a player's raw input each tick. */
 const forced: (RawState | null)[] = [null, null];
+/** Online party match (party.ts) being played: who drives each fighter, names, rules. */
+let partyCfg: PartyCfg | null = null;
+let partySeat = -1;
 let simSpeed = 1;
 let manualStep = false;
 /** Presentation-only combat feel: finisher/K.O. slow-mo (offline only), white flash, boom, rumble (feel.ts). */
@@ -556,7 +561,7 @@ function prewarmZone() {
  * every move of a fighter's best sequence reads. Online play keeps real time (both sides tick in lockstep).
  */
 const FINISHER_PACE = 0.72;
-function finisherPace() { return match && !online.active && match.fighters.some((f) => f.state === 'finisher') ? FINISHER_PACE : 1; }
+function finisherPace() { return match && !online.active && !partyCfg && match.fighters.some((f) => f.state === 'finisher') ? FINISHER_PACE : 1; }
 function arenaView(id: LayoutId) {
   applyPalette(id);
   vcam.zLimit = id === 'overpass' ? 5.8 : Infinity;
@@ -589,12 +594,14 @@ function startMatch(withIntro = true, seed?: number) {
   if (setup.mode === 'online' && online.session) { const os = online.session; setup.alts[online.side] = validAlt(os.me.alt); setup.alts[1 - online.side] = validAlt(os.them.alt); } // colours from the lobby picks
   if (setup.mode !== 'cpu') { arcadeEnd(); survivalEnd(); }
   // Alt colours are visual only (skinDef keeps every gameplay field); Arcade's last rung is the boss.
-  const d: CharacterDef[] = setup.mode === 'ffa'
+  const d: CharacterDef[] = partyCfg ? partyCfg.fighters.map((id, i) => skinDef(charById(id), partyCfg!.alts[i] ?? ''))
+    : setup.mode === 'ffa'
     ? ffaLineup(setup.p1).map((id, i) => skinDef(charById(id), i === 0 ? setup.alts[0] : ''))
     : setup.mode === 'tag' ? [skinDef(charById(setup.p1), setup.alts[0]), skinDef(charById(setup.p2), setup.alts[1]), ...tagPartners().map((id) => charById(id))]
     : [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? survivalOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
   if (setup.mode === 'ffa' || setup.mode === 'tag') withIntro = false; // the fight intro is a one-on-one
-  if (setup.mode === 'ffa') { const pads = connectedPads(); ffaHuman = [0, 1, 2, 3].map((i) => i === 0 || pads.includes(i)); }
+  if (partyCfg) ffaHuman = [0, 1, 2, 3].map((i) => (partyCfg!.owners[i] ?? -1) >= 0);
+  else if (setup.mode === 'ffa') { const pads = connectedPads(); ffaHuman = [0, 1, 2, 3].map((i) => i === 0 || pads.includes(i)); }
   if (arena.layout !== setup.arena) arena.setLayout(setup.arena);
   arenaView(setup.arena);
   // Camera collision against this arena's buildings and solids (built once per layout, cached by the arena;
@@ -609,14 +616,14 @@ function startMatch(withIntro = true, seed?: number) {
   feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
   match.setLives(arcade.run ? ARCADE_LIVES : survival.run || match.tag ? 1 : setup.lives);
-  match.mods = modsAllowed() ? { ...setup.mods } : {};
+  match.mods = modsAllowed() && !partyCfg ? { ...setup.mods } : {};
   showModTag();
   cpus = makeCpus(match);
   if (match.multi) match.breakthroughs = false;
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
   if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); if (setup.mode === 'trials') trials.begin(match, trialIdx); }
-  hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : setup.mode === 'trials' ? 'TRIALS' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : survival.run ? survivalCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : setup.mode === 'tag' && setup.tagVs === 'cpu' ? [me, `CPU · ${setup.diff}`] : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
+  if (partyCfg) hud.setNames(match, [partyCfg.names[0] ?? 'P1', partyCfg.names[1] ?? 'P2']); else hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : setup.mode === 'trials' ? 'TRIALS' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : survival.run ? survivalCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : setup.mode === 'tag' && setup.tagVs === 'cpu' ? [me, `CPU · ${setup.diff}`] : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
   hud.show(true);
   keysHint.innerHTML = keysLine(0) + (setup.mode === 'versus' || (setup.mode === 'tag' && setup.tagVs === 'versus') ? '<br>P2: ' + keysLine(1) : '') + (setup.mode === 'tag' ? '<br>Tag: hold Guard + press Jump' : '');
   if (connectedPads().length) noteInput('pad');
@@ -696,6 +703,113 @@ const qm = new QuickMatch({
   onChange: () => { if (screen === 'online') rerender(); },
 });
 ranked.onChange = () => { if (screen === 'online' || screen === 'result' || screen === 'profile') rerender(); };
+// ------------------------------------------------------------ party rooms (party.ts): online free-for-all / 2v2 Tag
+let partyPausePrev = false;
+const party = new Party({
+  show: (s) => showScreen(s as Screen),
+  rerender: () => { if (screen === 'party' || screen === 'result') rerender(); },
+  toast: (m) => toast(m),
+  startMatch: (cfg, seat) => {
+    partyCfg = cfg; partySeat = seat;
+    setup.mode = cfg.mode; setup.arena = layoutOr(cfg.arena); setup.diff = cfg.diff; setup.lives = cfg.lives;
+    goLandscape();
+    startMatch(false, cfg.seed);
+    sceneWarm = false;
+    if (match) match.introT = 100000; // everyone holds still until all are loaded
+    showScreen('none');
+  },
+  warmup: async () => {
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    try { await renderer.compileAsync(scene, vcam.cam); } catch (e) { console.warn('compileAsync failed', e); }
+    sceneWarm = true;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
+    while (!vcam.collider) await new Promise((r) => requestAnimationFrame(() => r(null)));
+  },
+  match: () => match,
+  simulate: (raws) => {
+    const c = partyCfg;
+    if (!c || !match) return;
+    for (let i = 0; i < match.fighters.length; i++) forced[i] = (c.owners[i] ?? -1) >= 0 ? raws[c.owners[i]] : null;
+    simTick();
+    for (let i = 0; i < forced.length; i++) forced[i] = null;
+  },
+  sample: () => {
+    if (!match) return emptyRaw();
+    const raw = readDevices({ keyboard: [0, 1], gamepad: 0, touch: true });
+    // Pause opens this player's menu only; the match keeps running for everyone (this player stands still).
+    const pz = raw.pause && !partyPausePrev; partyPausePrev = raw.pause;
+    if (pz && screen === 'none' && !match.ended) { showScreen('pause'); return emptyRaw(); }
+    if (screen !== 'none') return emptyRaw();
+    return toCanonical(raw, vcam.fwd, vcam.right);
+  },
+  onFight: () => { trackers.forEach((t) => t.reset()); paused = false; if (screen !== 'none' && screen !== 'pause') showScreen('none'); },
+  leave: () => { endIntro(); sceneWarm = true; if (match) { match.dispose(); match = null; } hud.show(false); touchRoot.classList.add('off'); paused = false; partyCfg = null; startMusic('menu'); },
+  me: () => ({ name: playerName, fid: friends.id }),
+});
+// Closing the page leaves the party room at once (tells the others), instead of timing out.
+window.addEventListener('pagehide', () => { if (party.active) party.close(); });
+/** Free-for-all HUD / results labels in a party: YOU, the other players' names, CPU. */
+function partySeatLabels() {
+  const c = partyCfg;
+  if (!c) return ['P1', 'CPU', 'CPU', 'CPU'];
+  return c.owners.map((o, i) => (o < 0 ? 'CPU' : o === partySeat && c.mode === 'ffa' ? 'YOU' : c.names[i] || `P${o + 1}`));
+}
+function partyResult() {
+  if (!match) return '';
+  const html = match.tag ? renderTagResult(match, [partyCfg?.owners.some((o, i) => o >= 0 && match!.teams[i] === 0) ?? true, partyCfg?.owners.some((o, i) => o >= 0 && match!.teams[i] === 1) ?? true]) : renderFfaResult(match, partySeatLabels());
+  const btns = party.isHost
+    ? '<div class="row-btns"><button class="btn2 primary" data-nav data-act="party-again">↻ Rematch</button><button class="btn2" data-nav data-act="party-lobby">Back to the room</button><button class="btn2" data-nav data-act="party-leave">Close the room</button></div>'
+    : '<div class="row-btns"><span class="note">Waiting for the host: rematch or back to the room…</span><button class="btn2" data-nav data-act="party-leave">Leave</button></div>';
+  return html.replace(/<div class="row-btns">[\s\S]*?<\/div>/, btns);
+}
+/** The party room: seats, rules (the host sets them), your fighter, ready, start. */
+function renderParty() {
+  const p = party;
+  if (p.phase === 'connecting' || p.seat < 0) return `
+    <div class="screen online-screen">
+      <div class="topbar"><button class="pill" data-nav data-act="party-leave">← Leave</button><h2>Party room</h2><span></span></div>
+      <div class="net-body"><p class="note">Party code</p><div class="net-code">${p.code}</div>
+        <p class="net-status"><span class="dot"></span>Joining the party…</p></div>
+    </div>`;
+  const host = p.isHost, tag = p.mode === 'tag';
+  const me = p.members[p.seat];
+  const seatName = (s: number) => (tag ? `${s % 2 === 0 ? 'Side A' : 'Side B'} · P${s + 1}` : `P${s + 1}`);
+  const seats = [0, 1, 2, 3].map((s) => {
+    const m = p.members[s];
+    const c = m ? charById(m.pick) : null;
+    const mate = p.members[(s + 2) % 4];
+    const empty = tag ? (mate ? `${mate.name || `P${((s + 2) % 4) + 1}`}'s partner` : 'CPU') : p.cpuFill ? 'CPU' : 'Open';
+    return `<div class="pt-seat ${m ? '' : 'open'} ${s === p.seat ? 'me' : ''} ${tag ? (s % 2 === 0 ? 'ta' : 'tb') : ''}" style="--c:${c?.color ?? '#555'}">
+      <span class="pt-n">${seatName(s)}${s === 0 ? ' · host' : ''}</span>
+      ${c && faceOf(c) ? `<img class="pt-face" src="${faceOf(c)}" alt="">` : `<b class="pt-face ini">${c ? c.name[0] : '?'}</b>`}
+      <span class="pt-who">${m ? (s === p.seat ? (m.name ? `${m.name} (you)` : 'You') : m.name || `Player ${s + 1}`) : empty}</span>
+      <span class="pt-pick">${c ? c.name : ''}</span>
+      <em class="${m?.locked ? 'ok' : ''}">${m ? (m.locked ? 'READY ✓' : 'picking…') : ''}</em></div>`;
+  }).join('');
+  const seg = (act: string, cur: string, opts: [string, string][]) => `<div class="seg">${opts.map(([v, l]) => `<button class="segbtn ${cur === v ? 'on' : ''}" data-nav data-act="${act}" data-arg="${v}" ${host ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
+  const arenaName = LAYOUTS.find((l) => l.id === p.arena)?.name ?? p.arena;
+  return `
+    <div class="screen online-screen party-screen">
+      <div class="topbar"><button class="pill" data-nav data-act="party-leave">← ${host ? 'Close room' : 'Leave'}</button><h2>Party room <small>${p.code}</small></h2><span class="note">${p.ping ? p.ping + ' ms' : ''}</span></div>
+      <div class="net-body">
+        ${host ? `<div class="net-link"><input readonly value="${p.shareUrl}"><button class="pill" data-nav data-act="party-copy">Copy link</button></div>` : ''}
+        <div class="pt-seats">${seats}</div>
+        <div class="options pt-rules">
+          <div class="opt"><span class="opt-label">Mode</span>${seg('party-mode', p.mode, [['ffa', 'Free-for-all'], ['tag', '2v2 Tag']])}</div>
+          <div class="opt"><span class="opt-label">Arena</span><div class="seg"><button class="segbtn on" data-nav data-act="party-arena" ${host ? '' : 'disabled'}>${arenaName} ▸</button></div></div>
+          ${tag ? '' : `<div class="opt"><span class="opt-label">Lives</span>${seg('party-lives', String(p.lives), [['1', '1 ♥'], ['2', '2 ♥'], ['3', '3 ♥']])}</div>
+          <div class="opt"><span class="opt-label">Empty seats</span>${seg('party-cpu', p.cpuFill ? '1' : '0', [['1', 'CPU'], ['0', 'Empty']])}</div>`}
+          <div class="opt"><span class="opt-label">CPU level</span>${seg('party-diff', p.diff, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']])}</div>
+        </div>
+        <div class="strip pt-strip">${ROSTER.map((c) => `<button class="th ${me?.pick === c.id ? 'pick1' : ''}" data-nav data-act="party-pick" data-arg="${c.id}" style="--c:${c.color}" title="${c.name}"><span class="thi">${faceOf(c) ? `<img src="${faceOf(c)}" alt="${c.name}">` : `<b>${c.name[0]}</b>`}</span><span class="thn">${c.name}</span></button>`).join('')}</div>
+        <div class="row-btns pt-go">
+          <button class="btn2 ${me?.locked ? '' : 'primary'}" data-nav data-act="party-ready">${me?.locked ? 'Change fighter' : `✓ Ready · ${me ? charById(me.pick).name : ''}`}</button>
+          ${host ? `<button class="fight" data-nav data-act="party-start" ${p.canStart ? '' : 'disabled'}>START ▶</button>` : ''}
+        </div>
+        <p class="note">${host ? (p.humans < 2 ? 'Waiting for players: share the code or the link.' : p.canStart ? 'Everyone is ready.' : 'Waiting for everyone to be ready.') : 'The host sets the rules and starts the match.'}${tag ? ' Tag: hold Guard and press Jump to tag your partner in.' : ''}</p>
+      </div>
+    </div>`;
+}
 // ------------------------------------------------------------ friends (see friends.ts)
 const friends = new Friends();
 online.fid = friends.id;
@@ -780,7 +894,7 @@ function onlineLeaveAsk() {
 }
 /** A ?room=CODE link joins that room after Press Start. */
 let pendingRoom = '';
-try { pendingRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase(); } catch { /* */ }
+try { const q = new URLSearchParams(location.search); pendingRoom = (q.get('room') || q.get('party') || '').toUpperCase(); } catch { /* */ }
 function syncOnlineSelect() {
   const s = online.session;
   if (!s) return;
@@ -850,8 +964,9 @@ function renderOnline() {
         <div class="net-cards">
           <div class="net-card"><h3>Quick match</h3><p>Play the next person who's also searching. No code needed.</p><button class="btn2 primary" data-nav data-act="qm-start">Find opponent</button></div>
           <div class="net-card rk-card"><h3>Ranked</h3>${ranked.status === 'off' ? '<p>Ranked play is unavailable right now (the ranked service can\'t be reached).</p><button class="btn2" disabled>Unavailable</button>' : `<p>Rated 1v1 against players near your level · ${RANK_LIVES} lives · season ${ranked.me?.season ?? '…'}.</p><p>${ranked.me ? rankBadge(ranked.me) : 'Loading your rating…'}</p><button class="btn2 primary" data-nav data-act="rk-start" ${ranked.me ? '' : 'disabled'}>Find ranked match</button>`}</div>
+          <div class="net-card pt-card"><h3>Party room</h3><p>Up to 4 players: free-for-all or 2v2 Tag. Friends join with the 6-letter code.</p><button class="btn2 primary" data-nav data-act="party-host">Host a party</button></div>
           <div class="net-card"><h3>Host a match</h3><p>Get a room code and send it (or the link) to a friend.</p><button class="btn2 primary" data-nav data-act="online-host">Host</button></div>
-          <div class="net-card"><h3>Join a match</h3><p>Enter the code your friend gave you.</p>
+          <div class="net-card"><h3>Join a match</h3><p>Enter the code your friend gave you (5 letters for 1v1, 6 for a party).</p>
             <input id="roomCode" class="net-code-in" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
             <button class="btn2 primary" data-nav data-act="online-join">Join</button></div>
         </div>
@@ -1273,6 +1388,7 @@ function renderResult() {
   const e = match.ended;
   const how = e.how === 'ko' ? 'K.O.' : e.how === 'ringout' ? 'Ring out' : 'Finisher';
   if (match.tag) return renderTagResult(match, [true, setup.tagVs === 'versus']);
+  if (party.active) return partyResult();
   if (match.multi) return renderFfaResult(match, ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i])));
   if (arcade.run && !online.active) return renderArcadeResult(how);
   if (survival.run && !online.active) return renderSurvivalResult(how);
@@ -1326,6 +1442,7 @@ function render(s: Screen): string {
   if (s === 'start') return renderStart();
   if (s === 'title') return renderTitle();
   if (s === 'online') return renderOnline();
+  if (s === 'party') return renderParty();
   if (s === 'friends') return renderFriends();
   if (s === 'training') return renderTrainingMenu(tutorial.done, charById(setup.p1).name);
   if (s === 'tutdone') return tutorial.renderDone();
@@ -1460,7 +1577,21 @@ function act(a: string, arg?: string) {
     case 'rk-start': if (!ranked.me) break; if (online.active) online.close(); online.error = ''; ranked.result = null; qm.start({ rating: ranked.me.rating }); showScreen('online'); break;
     case 'qm-cancel': qm.stop(false); online.close(); online.error = ''; showScreen('online'); break;
     case 'online-host': online.host(); break;
-    case 'online-join': { const el = document.getElementById('roomCode') as HTMLInputElement | null; online.join(el?.value ?? ''); break; }
+    case 'online-join': { const el = document.getElementById('roomCode') as HTMLInputElement | null; const v = (el?.value ?? '').trim().toUpperCase(); if (isPartyCode(v)) { online.close(); party.join(v); } else online.join(v); break; }
+    // ---- Party rooms (party.ts): online free-for-all / 2v2 Tag for up to 4
+    case 'party-host': qm.stop(false); online.close(); online.error = ''; party.host(); break;
+    case 'party-leave': party.close(); partyCfg = null; if (match) { match.dispose(); match = null; hud.show(false); touchRoot.classList.add('off'); } endIntro(); setup.mode = 'cpu'; startMusic('menu'); showScreen('online'); break;
+    case 'party-pick': { const me = party.members[party.seat]; if (me && arg) party.setPick(arg, false, me.pick === arg ? me.alt : lastAlt(arg)); break; }
+    case 'party-ready': { const me = party.members[party.seat]; if (me) party.setPick(me.pick, !me.locked, me.alt); break; }
+    case 'party-mode': party.setRules({ mode: arg as PartyMode }); break;
+    case 'party-arena': { const i = LAYOUTS.findIndex((l) => l.id === party.arena); party.setRules({ arena: LAYOUTS[(i + 1) % LAYOUTS.length].id }); break; }
+    case 'party-lives': party.setRules({ lives: Number(arg) }); break;
+    case 'party-cpu': party.setRules({ cpuFill: arg === '1' }); break;
+    case 'party-diff': party.setRules({ diff: arg as Difficulty }); break;
+    case 'party-start': party.start(); break;
+    case 'party-again': party.rematch(); break;
+    case 'party-lobby': party.toLobby(); break;
+    case 'party-copy': try { void navigator.clipboard.writeText(party.shareUrl); toast('Link copied'); } catch { /* */ } break;
     case 'online-copy': try { void navigator.clipboard.writeText(online.shareUrl); toast('Link copied'); } catch { toast(online.shareUrl); } break;
     case 'online-leave': break;
     case 'title-raw': act('title'); break;
@@ -1573,7 +1704,7 @@ function act(a: string, arg?: string) {
     case 'mod': { const k = arg as keyof Mods; if (setup.mods[k]) delete setup.mods[k]; else setup.mods[k] = true; try { localStorage.setItem('bl.mods', JSON.stringify(setup.mods)); } catch { /* */ } rerender(); break; }
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
-    case 'title': arcadeEnd(); survivalEnd(); ffaPicking = false; if (setup.mode === 'ffa' || setup.mode === 'tag') setup.mode = 'cpu'; titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
+    case 'title': if (party.active) { party.close(); partyCfg = null; } arcadeEnd(); survivalEnd(); ffaPicking = false; if (setup.mode === 'ffa' || setup.mode === 'tag') setup.mode = 'cpu'; titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
     case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
@@ -1711,7 +1842,7 @@ function startPressed() {
   friends.record = recordLine();
   if (!presenceOff) friends.start(playerName);
   if (pendingFriend) { const err = friends.add(pendingFriend); toast(err || 'Friend added'); pendingFriend = ''; }
-  if (pendingRoom) { const r = pendingRoom; pendingRoom = ''; online.join(r); }
+  if (pendingRoom) { const r = pendingRoom; pendingRoom = ''; if (isPartyCode(r)) party.join(r); else online.join(r); }
 }
 let startPadPrev = true; // ignore a button already held when the screen appears
 function pollStartPads() {
@@ -1723,6 +1854,7 @@ function pollStartPads() {
 document.addEventListener('keydown', (e) => { if (screen === 'start' && !e.repeat && !['F3', 'F5', 'F12'].includes(e.code)) { e.preventDefault(); startPressed(); } });
 
 function menuBack() {
+  if (screen === 'party') { act('party-leave'); return; }
   if (screen === 'select' && online.active) {
     const s = online.session;
     if (s?.me.locked) s.setPick(s.me.pick, false); else onlineLeaveAsk();
@@ -1761,7 +1893,7 @@ function menuInput(dtMs: number) {
   // The pad cursor is only for screens with things laid out in 2D (fighter select, arena select, settings, online);
   // list menus (title, pause, results) use highlighted items stepped with the stick / D-pad.
   // The pad cursor on screens with many buttons (pause: the training/trials/tutorial options; trials list).
-  const cursorScreen = screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade' || (screen === 'pause' && trainer.active) || screen === 'trials' || screen === 'training';
+  const cursorScreen = screen === 'party' || screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade' || (screen === 'pause' && trainer.active) || screen === 'trials' || screen === 'training';
   let padUsed = false;
   if (cursorScreen) padUsed = updatePadCursor(menu, screen, dtMs, () => { if (navCooldown <= 0) { navCooldown = 180; sfx.menu(); menuBack(); } });
   else if (screen !== 'padsetup') {
@@ -1840,8 +1972,8 @@ function simTick() {
   }
   endInputRead();
   // Online the stick arrives already in a fixed world frame (identical on both machines).
-  match.camBasis.fwd = setup.mode === 'online' ? CANON.fwd : vcam.fwd;
-  match.camBasis.right = setup.mode === 'online' ? CANON.right : vcam.right;
+  match.camBasis.fwd = setup.mode === 'online' || partyCfg ? CANON.fwd : vcam.fwd;
+  match.camBasis.right = setup.mode === 'online' || partyCfg ? CANON.right : vcam.right;
   trainer.beforeSim();
   beforeTick(match);
   survivalBeforeTick(match);
@@ -2073,6 +2205,10 @@ function frame(now: number) {
     if (online.paused && screen === 'none' && match) { const r = readDevices(bindings()[0]); if (r.pause && !onlinePausePrev) { paused = true; showScreen('pause'); endInputRead(); navCooldown = 250; } onlinePausePrev = r.pause; }
     if (fx.hitstop > 0 && !online.paused) fx.hitstop = Math.max(0, fx.hitstop - rawDt);
     online.pump(rawDt * 1000);
+  } else if (party.active) {
+    // Party room: the group lockstep runs the match; menus (pause included) never stop it.
+    if (fx.hitstop > 0) fx.hitstop = Math.max(0, fx.hitstop - rawDt);
+    party.pump(rawDt * 1000);
   } else if (match && !paused && screen === 'none' && !manualStep) {
     if (fx.hitstop > 0) fx.hitstop -= rawDt; // brief impact emphasis: sim holds, rendering continues
     else {
@@ -2093,14 +2229,14 @@ function frame(now: number) {
   trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame(); trials.frame();
   updateControlOverlay();
   updateNetStat();
-  feel.online = online.active;
+  feel.online = online.active || party.active;
   const feelDt = rawDt * feel.timeScale * finisherPace();
   feel.update(rawDt);
   if (match) {
     for (const f of match.fighters) f.animate(feelDt, time);
     vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
     finCine.update(match.fighters, vcam);
-    ffaHud.update(match, ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i])));
+    ffaHud.update(match, partyCfg ? partySeatLabels() : ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i])));
     // Breakthrough cinematic (follow the crash, cut to the new zone, the attacker's line).
     if (match.breakthrough && !breakCine) breakCine = new BreakCine(match, vcam, introEl, voicesOn, match.breakthrough.by, LAYOUTS.find((l) => l.id === match!.breakthrough!.to)?.name ?? '');
     if (breakCine && !breakCine.update(rawDt)) breakCine = null;
@@ -2207,6 +2343,8 @@ const hooks = {
   getCPUs() { return cpus; },
   /** Tests: a CPU in every seat (free-for-all bouts). */
   ffaSeats: (pads: number[]) => ffaSeatsFor(pads),
+  partyRoom: () => party,
+  netLog: () => netLogLines.slice(-30).join(' / '),
   allCpus(diff: Difficulty = 'hard') { if (match) cpus = match.fighters.map((f) => new CPU(f, match!, diff)); },
   enableCPUs(diff: Difficulty = 'normal') { if (match) cpus = [new CPU(match.fighters[0], match, diff), new CPU(match.fighters[1], match, diff)]; },
   perfStats,
