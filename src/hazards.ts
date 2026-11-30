@@ -28,7 +28,7 @@ interface HazardDef {
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const flat = (f: Fighter, s: Spot) => Math.hypot(f.pos.x - s.x, f.pos.z - s.z);
 const away = (f: Fighter, s: Spot) => { const d = V(f.pos.x - s.x, 0, f.pos.z - s.z); if (d.lengthSq() < 1e-4) d.set(0, 0, 1); return d.normalize(); };
-const exposed = (f: Fighter) => f.alive && !['out', 'finished', 'teleport', 'grabbed', 'yanked'].includes(f.state);
+const exposed = (f: Fighter) => f.alive && !['out', 'finished', 'teleport', 'grabbed', 'yanked', 'counter', 'countered'].includes(f.state);
 
 const DEFS: Partial<Record<LayoutId, HazardDef>> = {
   // Steam geysers from the street vents: a column that launches whoever stands on the grate.

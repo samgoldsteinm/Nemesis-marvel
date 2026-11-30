@@ -8,7 +8,7 @@ import type { Fighter, FState } from './fighter';
 // of checksum() or snapshot(), so it can't affect online play.
 
 /** Victim states that keep a combo alive: a hit landing in one of these extends the chain. */
-export const REELING: ReadonlySet<FState> = new Set<FState>(['hitstun', 'launched', 'stunned', 'grabbed', 'yanked', 'down', 'finished']);
+export const REELING: ReadonlySet<FState> = new Set<FState>(['hitstun', 'launched', 'stunned', 'grabbed', 'yanked', 'down', 'finished', 'countered']);
 /** Ticks the final count stays on screen after the chain ends. */
 export const COMBO_LINGER = 80;
 /** Ticks a chain step may follow the previous counted hit and still continue the combo. */

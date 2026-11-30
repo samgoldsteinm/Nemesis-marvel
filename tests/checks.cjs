@@ -47,7 +47,9 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   await page.addScriptTag({ path: require('path').join(__dirname, 'camsweep.js') });
 
   const results = [];
+  // ONLY=<text> runs just the checks whose name contains it (quick iteration; the full run is the gate).
   async function check(name, fn) {
+    if (process.env.ONLY && !name.toLowerCase().includes(process.env.ONLY.toLowerCase())) return;
     try {
       const r = await page.evaluate(fn);
       results.push({ name, pass: !!r.pass, info: r.info });
@@ -207,6 +209,34 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       out.push(`${id}:${ok ? 'ok' : JSON.stringify({ ...r1, trace: undefined, same: r1.trace === r2.trace })}`);
     }
     return { pass, info: out.join(' ') };
+  });
+
+  await check('Perfect guard: guard tapped just before a punch lands plays a paired counter (in sync, attacker left staggered); held guard still blocks; replays identically', () => {
+    const G = T.G;
+    const r = (down) => { const x = G.emptyRaw(); for (const k of down) x.down[k] = true; return x; };
+    const run = (perfect, ids = ['shunt', 'basalt']) => {
+      const m = T.setup(ids[0], ids[1]);
+      const [a, b] = m.fighters;
+      T.faceEachOther(m, 1.5);
+      if (!perfect) { G.forced[1] = r(['guard']); G.step(20); }
+      const st0 = a.stamina, blocks0 = b.blockSerial;
+      G.forced[0] = r(['attack']); G.forced[1] = r(perfect ? [] : ['guard']); G.step(1);
+      G.forced[0] = r([]); G.forced[1] = r(['guard']);
+      const seen = new Set(), trace = [];
+      let clipSync = true;
+      for (let i = 0; i < 160; i++) {
+        G.step(1);
+        seen.add(a.state + '/' + b.state);
+        if (b.state === 'counter' && a.state === 'countered' && b.counterRun.pair !== a.counterRun.pair) clipSync = false;
+        trace.push(a.pos.x.toFixed(3), a.pos.z.toFixed(3), b.pos.x.toFixed(3), a.state);
+        if (i === 6) G.forced[1] = r([]);
+      }
+      G.forced[0] = null; G.forced[1] = null;
+      return { countered: seen.has('countered/counter'), after: [...seen].some((x) => x.startsWith('hitstun/')), dmg: +(st0 - a.stamina).toFixed(1), blocks: b.blockSerial - blocks0, sync: clipSync, end: a.state + '/' + b.state, trace: trace.join(',') };
+    };
+    const p1 = run(true), p2 = run(true), held = run(false), heavy = run(true, ['basalt', 'vanta']);
+    const pass = p1.countered && p1.after && p1.dmg > 5 && p1.sync && p1.trace === p2.trace && !held.countered && held.blocks >= 1 && heavy.countered && !/counter/.test(p1.end);
+    return { pass, info: `perfect ${JSON.stringify({ ...p1, trace: undefined })} same=${p1.trace === p2.trace} held ${JSON.stringify({ ...held, trace: undefined })} vanta ${heavy.countered}` };
   });
 
   await check('Failed finisher with too little energy becomes an ordinary grab', () => {
@@ -942,9 +972,10 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const hard = [];
     let brief = 0, excused = 0;
     const smoothAll = { yawP95: 0, pitchP95: 0, yawMax: 0, pitchMax: 0, fovMax: 0, stepMax: 0, reversals: 0, frames: 0 };
+    const hiddenAt = []; // where long occlusions happened (for diagnosis)
     const tally = (label, r, total) => {
       n += total;
-      for (const f of r.fails) { if (f.kind === 'hidden') hidden++; else hard.push(`${label} ${f.kind} ${f.pose} ${f.detail.slice(0, 90)}`); }
+      for (const f of r.fails) { if (f.kind === 'hidden') { hidden++; if (hiddenAt.length < 12) hiddenAt.push(`${label} ${f.pose ?? ''} ${(f.detail ?? '').slice(0, 70)}`); } else hard.push(`${label} ${f.kind} ${f.pose} ${f.detail.slice(0, 90)}`); }
       out.push(`${label}:${r.fails.length}/${total}`);
     };
     for (const arena of ['rooftop', 'overpass', 'construction', 'market', 'archive', 'foundry', 'lab']) {
@@ -969,7 +1000,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     if (sm.reversals > sm.frames / 1000) jitter.push(`${sm.reversals} direction reversals in ${sm.frames} frames`);
     hard.push(...jitter);
     const pass = hard.length === 0 && hidden / n < 0.02;
-    return { pass, info: `${n} samples · framing/inside/graze/jitter ${hard.length} (must be 0) · hidden ≥1 s ${hidden} (${(100 * hidden / n).toFixed(1)} %), brief ${brief} · teleport-excused frames ${excused} · yaw p95 ${smoothAll.yawP95.toFixed(1)}°/s, max step ${smoothAll.stepMax.toFixed(2)} m, zoom max ${smoothAll.fovMax.toFixed(0)}°/s, reversals ${smoothAll.reversals}/${smoothAll.frames} | ` + out.join(' ') + (hard.length ? ' | ' + hard.slice(0, 4).join(' | ') : '') };
+    return { pass, info: `${n} samples · framing/inside/graze/jitter ${hard.length} (must be 0) · hidden ≥1 s ${hidden} (${(100 * hidden / n).toFixed(1)} %), brief ${brief} · teleport-excused frames ${excused} · yaw p95 ${smoothAll.yawP95.toFixed(1)}°/s, max step ${smoothAll.stepMax.toFixed(2)} m, zoom max ${smoothAll.fovMax.toFixed(0)}°/s, reversals ${smoothAll.reversals}/${smoothAll.frames} | ` + out.join(' ') + (hard.length ? ' | ' + hard.slice(0, 4).join(' | ') : '') + (hidden / n >= 0.015 ? ' | hidden at: ' + hiddenAt.join(' ; ') : '') };
   });
 
   // ---------------------------------------------------------------- training room + tutorial

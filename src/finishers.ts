@@ -39,36 +39,64 @@ function sample(arr: number[], stride: number, t: number, k = 0) {
  * victim's by the pair's mean height, moving to the attacker's own while it is carried (`w`, from the victim's pelvis
  * height): a carried victim is also raised by the height difference so it rests on a taller attacker's shoulders.
  */
-function pairFrame(a: Fighter, o: Fighter, t: number) {
-  const d = a.finisherData!, P = PAIRS[PAIR_OF[a.def.id]];
+/** Which pair runs, from where: start point and facing of the attacker, and the pair tick it starts on (counters skip
+ *  the recorded wind-up: the real attack is already in flight). */
+export interface PairRun { pair: string; start: THREE.Vector3; yaw0: number; off: number }
+const finRun = (a: Fighter): PairRun => ({ pair: PAIR_OF[a.def.id], start: a.finisherData!.start, yaw0: a.finisherData!.yaw0, off: 0 });
+function pairFrame(a: Fighter, o: Fighter, t: number, run: PairRun = finRun(a)) {
+  const P = PAIRS[run.pair], d = run;
   const hA = a.def.height, hV = o.def.height;
   const lift = sample(P.lift, 1, t), w = smooth((lift - 0.5) / 0.25);
   const hv = THREE.MathUtils.lerp((hA + hV) / 2, hA, w), up = w * lift * (hA - hV);
+  // Bulky bodies (Basalt) need a little more room than the mocap actors had, except while carried.
+  const room = Math.max(0, a.def.radius + o.def.radius - 0.8) * (1 - w);
   const cy = Math.cos(d.yaw0), sy = Math.sin(d.yaw0);
-  const W = (x: number, y: number, z: number) => V(d.start.x + x * cy + z * sy, d.start.y + y, d.start.z - x * sy + z * cy);
-  return { P, hA, hv, up, W, d };
+  // Starting mid-pair: the attacker's recorded position at the start tick is its current spot.
+  const bx = run.off ? sample(P.atk, 2, run.off, 0) * hA : 0, bz = run.off ? sample(P.atk, 2, run.off, 1) * hA : 0;
+  const W = (x: number, y: number, z: number) => { x -= bx; z -= bz; return V(d.start.x + x * cy + z * sy, d.start.y + y, d.start.z - x * sy + z * cy); };
+  return { P, hA, hv, up, W, d, room };
 }
 /** Where a recorded contact lands in the world. */
-const hitAt = (a: Fighter, o: Fighter, h: PairHit) => { const f = pairFrame(a, o, h[0]); return f.W(h[1] * f.hv, h[2] * f.hv + f.up, h[3] * f.hv); };
+const hitAt = (a: Fighter, o: Fighter, h: PairHit, run?: PairRun) => { const f = pairFrame(a, o, h[0], run); return f.W(h[1] * f.hv, h[2] * f.hv + f.up, h[3] * f.hv); };
 const turnTo = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
 
-/** Deterministic placement of both fighters for a paired finisher, plus the contact effects every pair shares. */
-function runPair(a: Fighter, o: Fighter, t: number) {
-  const { P, hA, hv, up, W, d } = pairFrame(a, o, t);
+/**
+ * Deterministic placement of both fighters for a paired sequence at pair tick `t`, plus the contact effects every pair
+ * shares; `onBlow` is called on each recorded blow (counters deal their damage there).
+ */
+export function runPair(a: Fighter, o: Fighter, t: number, run: PairRun = finRun(a), onBlow?: (h: PairHit) => void, color = 0xfff0d0) {
+  const { P, hA, hv, up, W, d, room } = pairFrame(a, o, t, run);
   a.pos.copy(W(sample(P.atk, 2, t, 0) * hA, 0, sample(P.atk, 2, t, 1) * hA));
   a.yaw = d.yaw0;
-  const target = W(sample(P.vic, 2, t, 0) * hv, up, sample(P.vic, 2, t, 1) * hv);
-  // Both clips open in a guard stance: ease the victim onto its mark over the first few ticks.
-  if (t < 12) { o.pos.lerp(target, 0.2 + t * 0.066); o.yaw = turnTo(o.yaw, d.yaw0 + Math.PI, 0.35); }
+  const target = W(sample(P.vic, 2, t, 0) * hv, up, sample(P.vic, 2, t, 1) * hv + room);
+  // Ease the victim onto its mark over the first few ticks (it starts wherever it stood).
+  const k = t - run.off;
+  if (k < 12) { o.pos.lerp(target, 0.2 + k * 0.066); o.yaw = turnTo(o.yaw, d.yaw0 + Math.PI, 0.35); }
   else { o.pos.copy(target); o.yaw = d.yaw0 + Math.PI; }
   const fx = a.match.fx, vfx = fx.vfx;
   for (const h of P.hits) {
     if (h[0] !== t) continue;
-    const p = hitAt(a, o, h), s = h[4];
+    const p = hitAt(a, o, h, run), s = h[4];
     if (h[5] === 1) { fx.dust(p, Math.round(5 + s * 1.5), 0.45, 0.8 + s * 0.15); if (s >= 5) vfx?.groundImpact(p, 0xb0a898, 0.8 + s * 0.12); sfx.land(); fx.shake = Math.max(fx.shake, 0.35 + s * 0.08); }
-    else { vfx?.hit(p, p.clone().sub(a.center).setY(0).normalize(), 0xfff0d0, Math.min(0.5, s / 30)); sfx.impact(Math.min(1, 0.35 + s / 25), a.def.id); o.hitFlash = 4; fx.shake = Math.max(fx.shake, 0.25 + s * 0.02); }
+    else { vfx?.hit(p, p.clone().sub(a.center).setY(0).normalize(), color, Math.min(0.5, s / 30)); sfx.impact(Math.min(1, 0.35 + s / 25), a.def.id); o.hitFlash = 4; fx.shake = Math.max(fx.shake, 0.25 + s * 0.02); onBlow?.(h); }
   }
 }
+
+/**
+ * Counters (perfect guard): per fighter, the paired counters it alternates between, and per pair the tick to start on
+ * (just before the parry: the real blow is already coming) and the tick to end on (both back near their stance).
+ */
+export const COUNTERS: Record<string, string[]> = {
+  basalt: ['C4', 'C11'], tether: ['C3', 'C8'], aerin: ['C6', 'C14'], shunt: ['C7', 'C1'],
+  vanta: ['C9', 'C13'], magna: ['C2', 'C12'], ember: ['C5', 'C15'], rift: ['C10', 'C2'],
+};
+export const COUNTER_CUT: Record<string, [number, number]> = {
+  C1: [18, 60], C2: [18, 60], C3: [24, 78], C4: [24, 78], C5: [28, 92], C6: [24, 80], C7: [16, 56], C8: [16, 110],
+  C9: [28, 92], C10: [22, 140], C11: [24, 78], C12: [26, 86], C13: [26, 86], C14: [27, 88], C15: [34, 108],
+};
+/** Blows a counter lands (after its start tick): its damage is shared between them. */
+export const counterBlows = (pair: string) => PAIRS[pair].hits.filter((h) => h[5] === 0 && h[0] >= COUNTER_CUT[pair][0] && h[0] < COUNTER_CUT[pair][1]).length;
+
 /** A bone of the visible body (effects only; falls back to a point on the body). */
 const bone = (f: Fighter, name: string, h = 0.6) => f.skinned?.boneWorld(name) ?? f.pos.clone().add(V(0, f.def.height * h, 0));
 
@@ -492,10 +520,29 @@ export class FinisherCine {
     root.appendChild(this.el);
   }
   get active() { return !!this.by; }
+  /** The counter this class put a shot on (so only our own shot is released). */
+  private ctr: Fighter | null = null;
+  private ctrShot: unknown = null;
+  /** Counters: a quick cut to a side view of the exchange (from the side the camera is already on), then back. */
+  private counterShot(fighters: Fighter[], cam: { cinematic: unknown; cam?: THREE.Camera }) {
+    const f = fighters.find((x) => x.state === 'counter' && x.counterRun) ?? null;
+    if (!f) {
+      if (this.ctr && cam.cinematic === this.ctrShot) cam.cinematic = null;
+      this.ctr = null; this.ctrShot = null;
+      return;
+    }
+    if (f === this.ctr || cam.cinematic) return; // already ours, or another shot (victory, intro) owns the camera
+    const r = f.counterRun!, o = r.with;
+    let yaw = r.yaw0 + Math.PI / 2;
+    if (cam.cam) { const p = cam.cam.position, c = f.center.lerp(o.center, 0.5); const toCam = Math.atan2(p.x - c.x, p.z - c.z); if (Math.cos(toCam - yaw) < 0) yaw += Math.PI; }
+    this.ctr = f;
+    this.ctrShot = cam.cinematic = { focus: () => f.center.lerp(o.center, 0.5), yaw, dist: 3.6 + (f.def.height + o.def.height) * 0.4, h: 0.5, t: 0, orbit: 0.12, fov: 52, snap: true };
+  }
   /** Call every frame with the match's fighters (after the camera's own update has been prepared). */
-  update(fighters: Fighter[], cam: { cinematic: unknown }) {
+  update(fighters: Fighter[], cam: { cinematic: unknown; cam?: THREE.Camera }) {
     const f = fighters.find((x) => x.state === 'finisher' && x.finisherData) ?? null;
-    if (!f) { if (this.by) this.end(); return; }
+    if (!f) { if (this.by) this.end(); this.counterShot(fighters, cam); return; }
+    this.ctr = null;
     if (f !== this.by) this.begin(f);
     const t = f.t, d = f.finisherData!;
     const shots = FINISHER_SHOTS[f.def.id] ?? FINISHER_SHOTS.basalt;

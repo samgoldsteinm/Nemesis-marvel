@@ -10,7 +10,7 @@ import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
 import { REELING } from './combo';
-import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, FINISHER_IMPACT, PAIR_OF, finisherLen, victimClip, stopFinFx, type FinFx } from './finishers';
+import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, FINISHER_IMPACT, PAIR_OF, finisherLen, victimClip, stopFinFx, runPair, COUNTERS, COUNTER_CUT, counterBlows, type FinFx, type PairRun } from './finishers';
 import { a11y } from './a11y';
 
 export type FState =
@@ -18,7 +18,7 @@ export type FState =
   | 'grabbing' | 'grabbed' | 'lift' | 'throw' | 'lineGrab' | 'yanked'
   | 'hitstun' | 'launched' | 'down' | 'getup' | 'stunned'
   | 'swing' | 'cling' | 'fly' | 'teleport' | 'recover'
-  | 'finisher' | 'finished' | 'ko' | 'out' | 'victory' | 'idleLock' | 'powerCharge' | 'pgrapple';
+  | 'finisher' | 'finished' | 'ko' | 'out' | 'victory' | 'idleLock' | 'powerCharge' | 'pgrapple' | 'counter' | 'countered';
 
 /** Finisher tick of each fighter's big impact (presentation cue only). */
 
@@ -51,6 +51,9 @@ export const TUNING = {
   teleportCost: 12,
   rageGain: 0.6, // rage per point of damage dealt (lasting damage counts double)
   catchWindow: 14, // ticks after pressing guard
+  counterWindow: 6, // perfect guard: guard pressed at most this many ticks before a melee blow lands
+  counterStun: 26, // the countered attacker's stagger afterwards
+  counterStamina: 16, // stamina damage a counter deals, shared between its blows
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -113,6 +116,11 @@ export class Fighter {
   finisherData: { start: THREE.Vector3; yaw0: number } | null = null;
   /** Cosmetic finisher effects (beams); never in snapshots (netplay FIGHTER_SKIP). */
   finFx: FinFx | null = null;
+  /** Perfect-guard counter in progress (both fighters hold the same run; `with` = the other one). */
+  counterRun: (PairRun & { with: Fighter; end: number }) | null = null;
+  countersDone = 0;
+  /** CPU only: whether its current guard press may count as a perfect guard (players: always). */
+  perfectGuardOk = true;
   /** Finisher clips: their clock (seconds, follows the attacker's tick smoothly) and, after a finisher K.O., the clip the
    *  fallen victim keeps playing to its end (from `at0` when the clock read `c0`). Presentation only (FIGHTER_SKIP). */
   pairClock = 0;
@@ -272,6 +280,16 @@ export class Fighter {
   setState(s: FState) {
     if (this.state === 'finisher' && s !== 'finisher') { stopFinFx(this); this.rig.root.visible = true; }
     if (this.state === 'ko' && s !== 'ko') this.koHold = null;
+    // Leaving a counter any other way (round over, K.O.): release the other fighter too.
+    if ((this.state === 'counter' || this.state === 'countered') && s !== this.state && this.counterRun) {
+      const o = this.counterRun.with;
+      this.counterRun = null;
+      if (o.counterRun?.with === this) {
+        o.counterRun = null;
+        if (o.state === 'countered') { o.setState('hitstun'); o.stun = TUNING.counterStun; }
+        else if (o.state === 'counter') o.setState(o.onGround ? 'ground' : 'air');
+      }
+    }
     if (s === 'launched') this.recUsed = false;
     this.state = s;
     this.t = 0;
@@ -329,7 +347,8 @@ export class Fighter {
       case 'evade': this.stEvade(dt); break;
       case 'charge': this.stCharge(dt); break;
       case 'grabbing': this.stGrabbing(dt); break;
-      case 'grabbed': case 'finished': break; // positioned by holder
+      case 'grabbed': case 'finished': case 'countered': break; // positioned by holder / counterer
+      case 'counter': this.stCounter(); break;
       case 'yanked':
         // Positioned by the puller's line. If the puller stops pulling (hit, thrown, K.O.) let go, or the victim
         // stayed 'yanked' forever (found by CPU bouts: Magna pulled Ember in, got interrupted -> 150 s stall).
@@ -355,7 +374,7 @@ export class Fighter {
       case 'victory': case 'idleLock': this.friction(dt, 20); break;
     }
 
-    if (!['grabbed', 'finished', 'yanked', 'teleport', 'out', 'finisher', 'cling', 'pgrapple'].includes(this.state)) this.physics(dt);
+    if (!['grabbed', 'finished', 'yanked', 'teleport', 'out', 'finisher', 'cling', 'pgrapple', 'counter', 'countered'].includes(this.state)) this.physics(dt);
     if (this.heldProp) this.positionHeldProp();
     if (this.pos.y < KILL_Y && this.state !== 'out') this.ringOut();
   }
@@ -486,7 +505,7 @@ export class Fighter {
     // Height limit per map (arena.ceiling): nobody flies, swings, jumps or gets launched out of sight. Scripted
     // grapples/finishers that carry a body are exempt (they come straight back down).
     const ceil = this.match.arena.ceiling;
-    if (this.pos.y > ceil && !['pgrapple', 'grabbed', 'finished', 'finisher', 'yanked', 'out'].includes(this.state)) {
+    if (this.pos.y > ceil && !['pgrapple', 'grabbed', 'finished', 'finisher', 'yanked', 'out', 'counter', 'countered'].includes(this.state)) {
       this.pos.y = ceil;
       if (this.vel.y > 0) this.vel.y = 0;
     }
@@ -1119,7 +1138,7 @@ export class Fighter {
     const o = this.opp;
     const fx = this.match.fx;
     const c = this.tpColor;
-    const blocked = !o.alive || o.invuln > 0 || ['teleport', 'grabbed', 'finished', 'yanked', 'out', 'ko'].includes(o.state);
+    const blocked = !o.alive || o.invuln > 0 || ['teleport', 'grabbed', 'finished', 'yanked', 'out', 'ko', 'counter', 'countered'].includes(o.state);
     if (blocked || o.pos.distanceTo(this.pos) > 16) { fx.ring(this.pos.clone(), 1.6, c, 0.3); fx.sparksAt(this.hand(), 8, c, 4); return; }
     fx.ring(this.pos.clone(), 2.2, c, 0.4); fx.ring(o.pos.clone(), 2.2, c, 0.4);
     fx.flash(this.center, 0.6, c, 0.15); fx.flash(o.center, 0.6, c, 0.15);
@@ -1306,7 +1325,7 @@ export class Fighter {
     // Generous on purpose: a grab has to be a real answer to someone jabbing in your face.
     // The grabber's own size adds half its extra radius over a light fighter's (0.45): Basalt +0.15 m, not +0.3.
     const reach = 0.45 + (this.def.radius - 0.45) * 0.5 + o.def.radius + 1.25;
-    const oGrabbable = o.alive && !['launched', 'down', 'getup', 'teleport', 'grabbed', 'finished', 'yanked'].includes(o.state) && o.invuln <= 0 && Math.abs(to.y) < 1.6;
+    const oGrabbable = o.alive && !['launched', 'down', 'getup', 'teleport', 'grabbed', 'finished', 'yanked', 'counter', 'countered'].includes(o.state) && o.invuln <= 0 && Math.abs(to.y) < 1.6;
     // Opponent roughly in front wins; a prop you face comes next; then the opponent at a wider angle (not behind).
     if (oGrabbable && dO < reach && facingO > 0.3) return { kind: 'fighter', f: o };
     let best: Prop | null = null;
@@ -1673,7 +1692,7 @@ export class Fighter {
       if (lt.kind === 'fighter' && lt.f) {
         const o = lt.f;
         const d = o.pos.distanceTo(this.pos);
-        const evading = o.invuln > 0 || ['teleport', 'launched', 'down', 'getup', 'finished', 'grabbed'].includes(o.state);
+        const evading = o.invuln > 0 || ['teleport', 'launched', 'down', 'getup', 'finished', 'grabbed', 'counter', 'countered'].includes(o.state);
         if (d < 13 && !evading) {
           if (o.state === 'sblock') { o.match.fx.sparksAt(o.center, 10, 0xffffff, 5); sfx.superBlock(); this.setState('recover'); this.stun = 20; return; }
           o.move = null;
@@ -1814,6 +1833,11 @@ export class Fighter {
         for (const sg of segs) if (sg[0] <= this.t && this.t < sg[0] + sg[2]) seg = sg;
         if (!seg) return null;
         return seg[4] ? (hasClip(seg[1]) ? loop(seg[1], 1, 0.12) : null) : once(seg[1], seg[2], 'fin' + seg[0], seg[3], 0.08);
+      }
+      case 'counter': case 'countered': {
+        const r = this.counterRun;
+        const nm = r ? (this.state === 'counter' ? 'PA_' : 'PV_') + r.pair : '';
+        return r && hasClip(nm) ? { name: nm, loop: false, speed: 0, key: 'ctr:' + r.pair, fade: 0.1, at: this.pairClock + r.off / 60 } : null;
       }
       case 'finished': {
         const pr = this.grabbedBy ? PAIR_OF[this.grabbedBy.def.id] : undefined;
@@ -2005,6 +2029,10 @@ export class Fighter {
       return 'miss';
     }
     const frontal = this.forward.dot(dir) < -0.1;
+    // Perfect guard: guard tapped just before a melee blow lands turns it into a paired counter.
+    if (!opts.unblockable && frontal && this.state === 'guard' && opts.source === 'melee' && att.state === 'attack' && att.alive && this.perfectGuardOk
+      && this.tick - this.guardPressedAt <= TUNING.counterWindow && this.onGround && att.onGround && !this.heldProp && !att.heldProp
+      && att.pos.distanceTo(this.pos) < this.def.radius + att.def.radius + 2.4) { this.beginCounter(att); return 'miss'; }
     if (!opts.unblockable && frontal && (this.state === 'guard' || this.state === 'sblock')) {
       if (this.state === 'sblock') {
         sfx.superBlock();
@@ -2234,6 +2262,50 @@ export class Fighter {
     this.match.declare(winner, this, 'ringout');
   }
 
+  // ======================================================================== counter (perfect guard)
+  /** Start a paired counter against `att`, whose blow was just perfectly guarded. */
+  beginCounter(att: Fighter) {
+    const list = COUNTERS[this.def.id] ?? ['C1'];
+    const pair = list[this.countersDone++ % list.length];
+    const [off, end] = COUNTER_CUT[pair];
+    att.move = null; att.vel.set(0, 0, 0); this.vel.set(0, 0, 0);
+    if (att.grabbed) att.releaseGrabbed();
+    this.yaw = Math.atan2(att.pos.x - this.pos.x, att.pos.z - this.pos.z);
+    const run = { pair, start: this.pos.clone(), yaw0: this.yaw, off, end };
+    this.counterRun = { ...run, with: att };
+    att.counterRun = { ...run, with: this };
+    this.setState('counter');
+    att.setState('countered');
+    this.match.fx.sparksAt(this.center.lerp(att.center, 0.5), 16, 0xffffff, 6);
+    this.match.fx.flash(this.center.lerp(att.center, 0.5), 0.5, this.tpColor, 0.12);
+    this.match.fx.hitstop = Math.max(this.match.fx.hitstop, 0.07);
+    sfx.superBlock();
+    this.rage = Math.min(100, this.rage + 8);
+    this.say('COUNTER!');
+  }
+
+  private stCounter() {
+    const r = this.counterRun, o = r?.with;
+    if (!r || !o || o.state !== 'countered' || o.counterRun?.with !== this) { this.endCounter(); return; }
+    const t = this.t + r.off;
+    const blows = Math.max(1, counterBlows(r.pair));
+    runPair(this, o, t, r, () => {
+      const dmg = Math.min(TUNING.counterStamina / blows, Math.max(0, o.stamina - 1));
+      o.applyDamage(dmg, 0);
+      this.stats.hits++;
+    }, new THREE.Color(this.tpColor).getHex());
+    o.vel.set(0, 0, 0);
+    if (t >= r.end) this.endCounter();
+  }
+
+  /** Both fighters leave the counter: the counterer free to act, the attacker staggered. */
+  endCounter() {
+    const o = this.counterRun?.with;
+    this.counterRun = null;
+    if (this.state === 'counter') this.setState(this.onGround ? 'ground' : 'air');
+    if (o && o.state === 'countered') { o.counterRun = null; o.setState('hitstun'); o.stun = TUNING.counterStun; }
+  }
+
   // ======================================================================== finisher
   beginFinisher(o: Fighter) {
     this.spend(TUNING.finisherCost);
@@ -2334,18 +2406,19 @@ export class Fighter {
       case 'powerCharge': pose = this.t < 18 ? P.charge(time) : P.clapW(); rate = 14; break;
       case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' ? P.crossS() : P.teleport(); rate = 20; break;
       case 'finished': pose = P.launched(); break;
+      case 'counter': case 'countered': pose = P.guard(time, h); break;
       case 'ko': pose = this.onGround ? P.down() : P.launched(); rate = 10; break;
       case 'victory': pose = P.victory(time); break;
       case 'idleLock': pose = P.guard(time, h); break;
       default: pose = P.guard(time, h);
     }
-    if (this.state === 'grabbed' || this.state === 'finished') { r.root.rotation.y = this.yaw; }
+    if (this.state === 'grabbed' || this.state === 'finished' || this.state === 'countered') { r.root.rotation.y = this.yaw; }
     r.apply(pose, rate, dt);
     // Big launches tumble end over end.
     if ((this.state === 'launched' || this.state === 'ko' && !this.onGround) && this.lastLaunchSpeed > 11) r.body.rotation.x = -0.7 - this.t * 0.22;
     // Finisher clock: advances with the frame (smooth, slow-mo included) but never strays a tick from the sim; after a
     // finisher K.O. it just runs on (the victim's last clip plays out).
-    const pairBy = this.state === 'finisher' ? this : this.state === 'finished' ? this.grabbedBy : null;
+    const pairBy = this.state === 'finisher' || this.state === 'counter' ? this : this.state === 'finished' ? this.grabbedBy : this.state === 'countered' ? this.counterRun?.with ?? null : null;
     if (this.state === 'ko' && this.koHold) this.pairClock += dt;
     else if (pairBy) {
       const want = pairBy.t / 60;

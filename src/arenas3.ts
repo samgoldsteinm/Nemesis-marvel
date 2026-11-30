@@ -376,10 +376,19 @@ export function buildArchive(a: Arena) {
     caps.push(boxG(1.5, 0.5, 1.5, x, 0.25, z), boxG(1.5, 0.6, 1.5, x, GH, z), boxG(1.4, 0.5, 1.4, x, TOP - 0.3, z));
     if (solid) cover(a, x, z, 1.1, 1.1, TOP);
   };
-  for (const [x, z] of [[-9, -5.5], [9, -5.5], [-9, 5.5], [9, 5.5]]) colAt(x, z, true);
+  for (const [x, z] of [[-9, -5.5], [9, -5.5]]) colAt(x, z, true);
   for (const x of [-HW + 0.6, -5, 5, HW - 0.6]) colAt(x, -HD - 0.6, false); // north only: the camera usually sits south
-  merged(s, cols, std({ color: 0x1c1a22, roughness: 0.55, metalness: 0.15 }));
+  const colMat = std({ color: 0x1c1a22, roughness: 0.55, metalness: 0.15 });
+  merged(s, cols, colMat);
   merged(s, caps, stone, false);
+  // The two columns on the camera's side fade while they stand between it and a fighter (a fighter just behind one
+  // was hidden for whole exchanges). Still solid cover for the fight.
+  for (const [x, z] of [[-9, 5.5], [9, 5.5]]) {
+    cols.length = 0; caps.length = 0;
+    colAt(x, z, true);
+    const box = new THREE.Box3(new THREE.Vector3(x - 0.75, 0, z - 0.75), new THREE.Vector3(x + 0.75, TOP, z + 0.75));
+    for (const o of [merged(s, cols, colMat), merged(s, caps, stone, false)]) if (o) { o.userData.fadeBox = box; a.fadeables.push(o); }
+  }
   // Vaulted roof: beams and glowing skylights (doesn't cast shadows, so the key light reaches the floor).
   const roof: THREE.BufferGeometry[] = [];
   for (let x = -HW - 3; x <= HW + 3; x += 4) { roof.push(boxG(0.5, 0.7, HD * 2 + 6, x, TOP, 0)); }

@@ -12,10 +12,10 @@ import { hazardThreat } from './hazards';
 // and reaction time rather than damage.
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
-const PROFILE: Record<Difficulty, { react: number; guard: number; finisher: number; aggression: number; err: number }> = {
-  easy: { react: 26, guard: 0.2, finisher: 0.4, aggression: 0.45, err: 0.35 },
-  normal: { react: 15, guard: 0.45, finisher: 0.8, aggression: 0.65, err: 0.15 },
-  hard: { react: 8, guard: 0.75, finisher: 1, aggression: 0.85, err: 0.04 },
+const PROFILE: Record<Difficulty, { react: number; guard: number; finisher: number; aggression: number; err: number; perfect: number }> = {
+  easy: { react: 26, guard: 0.2, finisher: 0.4, aggression: 0.45, err: 0.35, perfect: 0.05 },
+  normal: { react: 15, guard: 0.45, finisher: 0.8, aggression: 0.65, err: 0.15, perfect: 0.15 },
+  hard: { react: 8, guard: 0.75, finisher: 1, aggression: 0.85, err: 0.04, perfect: 0.35 },
 };
 
 /** How much each difficulty commits to its fighter's personality (the rest of the time it plays generically). */
@@ -82,6 +82,8 @@ export class CPU {
     if (this.projCooldown > 0) this.projCooldown--;
     const out = emptyRaw();
     const f = this.f;
+    // Perfect guards only from the reaction branch below (decided per press by difficulty).
+    if (f.state !== 'guard') f.perfectGuardOk = false;
     if (this.match.inputLocked && f.state !== 'finisher') return out;
 
     // Grab escape: decide once per grab (seeded, so online-safe) whether and when to break free; harder CPUs more
@@ -204,6 +206,8 @@ export class CPU {
     // Incoming melee: guard or evade.
     if (o.state === 'attack' && o.move && o.t < o.move.startup && o.pos.distanceTo(f.pos) < 3.2 && (f.state === 'ground' || f.state === 'guard')) {
       if (f.state === 'guard' || srand() < this.p.guard * 0.25) {
+        // A fresh guard press this close to the blow is a perfect guard (counter) only as often as the difficulty allows.
+        if (f.state !== 'guard') f.perfectGuardOk = srand() < this.p.perfect;
         out.down.guard = true;
         if (f.state === 'guard' && srand() < 0.3 * this.p.guard) {
           const side = new THREE.Vector3(o.pos.z - f.pos.z, 0, -(o.pos.x - f.pos.x)).normalize();

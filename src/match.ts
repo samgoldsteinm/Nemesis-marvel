@@ -492,8 +492,8 @@ export class Match {
     for (const c of this.combo) c.tick();
     // Body separation.
     const [a, b] = this.fighters;
-    const solidA = a.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out'].includes(a.state);
-    const solidB = b.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out'].includes(b.state);
+    const solidA = a.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out', 'counter', 'countered'].includes(a.state);
+    const solidB = b.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out', 'counter', 'countered'].includes(b.state);
     if (solidA && solidB && !a.grabbed && !b.grabbed) {
       const d = new THREE.Vector3(b.pos.x - a.pos.x, 0, b.pos.z - a.pos.z);
       const overlapY = a.pos.y < b.pos.y + b.def.height && b.pos.y < a.pos.y + a.def.height;
