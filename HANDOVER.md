@@ -217,6 +217,7 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 | 11-30 | **Touch TAG button** (2v2 Tag): a contextual ⇄ TAG button (Guard + Jump) appears when a tag is ready; the touch context buttons follow the fighter on the floor. Tests: `tests/ranked-e2e.cjs` (two tabs pair through the ranked queue on the local relay, both report, ratings and profile update) |
 | 11-30 | **Versus** (user: combine Fight the CPU and 2 Players): one title entry, act `vs`. It starts as a CPU match, or Player 2 when a second controller is connected (`vsAutoMode`); a pad connecting or leaving while picking fighters/arena switches it live, with a toast (`vsAutoSwitch`, only while `vsAuto`). The arena screen has an Opponent toggle (CPU / Player 2, act `vsopp`) that overrides the automatic choice, so keyboard-vs-pad 2P still works. Internally the modes stay `cpu` / `versus`. The tutorial's end screen button goes to Versus |
 | 11-30 | **Title menu on phones** (user: descriptions missing in landscape; portrait menu ran under the footer): landscape phones now show the focused entry's description (small, wraps to two lines, items packed tighter: fits 844×390 and 667×375). Portrait: the art band is 30 % of the height (24 % on short phones), the menu gets the rest, items size by height (`3.2vh` / `3vh`), and the menu scrolls rather than running under the name/Settings footer. Checked at 844×390, 667×375, 390×844, 375×667 |
+| 11-30 | **Ranked is live**: Redis (Upstash) connected to the Vercel project by the owner; the production `/api/ranked` reads ratings and stores reports (checked: lookup 200, a report → pending, leaderboard empty). Env vars only reach deployments built after they were added: redeploy if the store is ever reconnected |
 
 ## 5. Problems we hit and how they were fixed (don't repeat these)
 
@@ -511,7 +512,6 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 - Title menu: every entry added makes the portrait/landscape phone menu taller; re-check that the last item clears the footer at 375×667 and 667×375.
 
 ## 6. Open items / ideas
-- **Ranked storage (needs you):** connect a Redis store to the Vercel project (Storage → Upstash for Redis, free tier) so `api/ranked.js` gets `KV_REST_API_URL`/`KV_REST_API_TOKEN`; until then the live game shows Ranked as unavailable (everything else works).
 - Online free-for-all / online tag (roadmap #7, last part): needs a lobby and lockstep for up to 4 peers (host relays inputs).
 - Balance: Basalt still wins ~71–79 % of CPU bouts (target 40–60 %), nearly all from throws (8 a bout); Ember ~61 %. Shunt/Tether ~40 % after their CPU fix (11-30). Next lever: Basalt's throw rate or throw damage. Re-measure with `node tools/balance.cjs --rr 10` + `python tools/balance-report.py`; for damage by move, wrap `Fighter.receiveHit`/`startMove` (see the 11-30 Shunt/Tether row).
 - Commit the faces work once its job finishes; re-run the full test suite.

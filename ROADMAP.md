@@ -72,7 +72,7 @@ online pieces settled.
   completes.
 - **Size:** medium; most of the effort is writing and voicing. **Risk:** low.
 
-## 9. Ranked online — DONE (needs a Redis store connected in Vercel to go live; see HANDOVER)
+## 9. Ranked online — DONE, live (Redis connected)
 
 **Goal:** a reason to keep playing online.
 
