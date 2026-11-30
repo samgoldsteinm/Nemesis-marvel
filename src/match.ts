@@ -78,24 +78,37 @@ export class Match {
   btRound = 0;
   /** Presentation hook: the arena changed mid-match (camera, palette, music). */
   onArenaChange: ((id: LayoutId) => void) | null = null;
-  lives: [number, number] = [1, 1];
+  lives: number[] = [1, 1];
   round = 1;
-  setLives(n: number) { this.livesMax = Math.max(1, Math.round(n)); this.lives = [this.livesMax, this.livesMax]; this.round = 1; }
+  setLives(n: number) { this.livesMax = Math.max(1, Math.round(n)); this.lives = this.fighters.map(() => this.livesMax); this.round = 1; }
+  // ---- More than two fighters (free-for-all; ffa.ts). Two-fighter matches never touch these.
+  /** Team per fighter (free-for-all: everyone their own). */
+  teams: number[] = [0, 1];
+  /** Each fighter's current opponent (nearest active fighter of another team), refreshed every tick. */
+  private targets: (Fighter | null)[] = [];
+  /** Tick a knocked-out fighter comes back (or leaves, out of lives); 0 = none pending. */
+  respawnAt: number[] = [];
+  /** This fighter's current K.O. was already counted. */
+  knocked: boolean[] = [];
+  /** Fighter indices in the order they were eliminated (first out first). */
+  eliminated: number[] = [];
+  get multi() { return this.fighters.length > 2; }
   events: string[] = [];
   /** Stats of each finished life (round) of this match, for the results screen. The current life is in fighter.stats. */
   lifeStats: { round: number; loser: number; how: string; stats: [Fighter['stats'], Fighter['stats']] }[] = [];
   /** Arena hazards (walled arenas) are on; the training room turns them off. Driven only by `tick` (see hazards.ts). */
   hazards = true;
   /** Combo counters per attacker (presentation only: not checksummed, not in snapshots). */
-  combo: [ComboTracker, ComboTracker];
+  combo: ComboTracker[];
   /** Listener for presentation events (set by main). */
   feel: ((e: FeelEvent) => void) | null = null;
   emitFeel(e: FeelEvent) { try { this.feel?.(e); } catch (err) { console.warn('[feel]', err); } }
 
-  constructor(public scene: THREE.Scene, public arena: Arena, public fx: FX, public camera: VersusCamera, defs: [CharacterDef, CharacterDef]) {
+  constructor(public scene: THREE.Scene, public arena: Arena, public fx: FX, public camera: VersusCamera, defs: CharacterDef[]) {
     this.camBasis = { fwd: camera.fwd, right: camera.right };
-    this.fighters = [new Fighter(defs[0], 0, this), new Fighter(defs[1], 1, this)];
-    this.combo = [new ComboTracker(this.fighters[0]), new ComboTracker(this.fighters[1])];
+    this.fighters = defs.map((d, i) => new Fighter(d, i, this));
+    this.teams = this.fighters.map((_, i) => i);
+    this.combo = this.fighters.map((f) => new ComboTracker(f));
     const projGeo = new THREE.SphereGeometry(0.22, 10, 8);
     for (let i = 0; i < 12; i++) {
       const m = new THREE.Mesh(projGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending }));
@@ -131,7 +144,11 @@ export class Match {
     this.resultShown = false;
     this.tick = 0;
     this.introT = 90;
-    this.lives = [this.livesMax, this.livesMax];
+    this.lives = this.fighters.map(() => this.livesMax);
+    this.respawnAt = this.fighters.map(() => 0);
+    this.knocked = this.fighters.map(() => false);
+    this.eliminated = [];
+    this.targets = [];
     this.round = 1;
     this.events = [];
     this.lifeStats = [];
@@ -140,12 +157,81 @@ export class Match {
     for (const m of this.mines) this.scene.remove(m.mesh);
     this.mines = [];
     this.projectiles = [];
-    const [s0, s1] = this.arena.spawns;
-    this.fighters[0].reset(s0, Math.PI / 2);
-    this.fighters[1].reset(s1, -Math.PI / 2);
+    for (const f of this.fighters) { const s = this.spawnFor(f.idx); f.reset(s.p, s.yaw); }
     this.camera.cinematic = null;
     this.camera.yaw = 0;
     this.camera.snapTo(this.fighters);
+  }
+
+  /** Where fighter `i` starts (and respawns in a free-for-all): the arena's two spawns, or around the deck. */
+  spawnFor(i: number): { p: THREE.Vector3; yaw: number } {
+    if (!this.multi) { const s = this.arena.spawns[i] ?? this.arena.spawns[0]; return { p: s.clone(), yaw: i === 0 ? Math.PI / 2 : -Math.PI / 2 }; }
+    const n = this.fighters.length, r = Math.min(BOUNDS.hw, BOUNDS.hd) * 0.55;
+    const a = Math.PI / 4 + (i / n) * Math.PI * 2;
+    const p = new THREE.Vector3(Math.sin(a) * r * (BOUNDS.hw / Math.min(BOUNDS.hw, BOUNDS.hd)) * 0.8, 0, Math.cos(a) * r);
+    this.arena.pushOut(p, 0.7, 2);
+    p.y = this.arena.groundAt(p.x, p.z, 4);
+    return { p, yaw: Math.atan2(-p.x, -p.z) };
+  }
+  /** `f`'s current opponent: the other fighter, or (3+) the nearest active fighter of another team. */
+  target(f: Fighter): Fighter {
+    if (!this.multi) return this.fighters[1 - f.idx];
+    return this.targets[f.idx] ?? this.fighters[(f.idx + 1) % this.fighters.length];
+  }
+  private active(g: Fighter) { return this.lives[g.idx] > 0 && !this.knocked[g.idx] && g.state !== 'out'; }
+  private pickTargets() {
+    for (const f of this.fighters) {
+      let best: Fighter | null = null, bd = Infinity;
+      for (const g of this.fighters) {
+        if (g === f || this.teams[g.idx] === this.teams[f.idx] || !this.active(g)) continue;
+        // Whoever just hit you counts as a little closer (you turn on them).
+        const d = g.pos.distanceTo(f.pos) - (f.lastAttacker === g && f.lastHit < 120 ? 3 : 0);
+        if (d < bd) { bd = d; best = g; }
+      }
+      if (best) this.targets[f.idx] = best;
+    }
+  }
+  /** Free-for-all K.O.: a life lost; back after a moment, or out for good; the last fighter (team) standing wins. */
+  private knockOut(winner: Fighter, loser: Fighter, how: EndHow) {
+    if (this.ended || this.knocked[loser.idx]) return;
+    this.knocked[loser.idx] = true;
+    const by = loser.lastAttacker && loser.lastAttacker !== loser ? loser.lastAttacker : winner;
+    this.lives[loser.idx] = Math.max(0, this.lives[loser.idx] - 1);
+    this.respawnAt[loser.idx] = this.tick + 150;
+    if (this.lives[loser.idx] === 0) this.eliminated.push(loser.idx);
+    this.log(`KO ${how} ${loser.def.id} by ${by.def.id} lives ${this.lives.join('/')}`);
+    if (how === 'ko') sfx.ko();
+    const left = this.fighters.filter((f) => this.lives[f.idx] > 0);
+    const teamsLeft = new Set(left.map((f) => this.teams[f.idx]));
+    const final = teamsLeft.size <= 1;
+    if (how !== 'finisher') this.emitFeel({ kind: how, victim: loser, by, final });
+    if (final) {
+      const w = left[0] ?? by;
+      this.ended = { winner: w, loser, how, tick: this.tick };
+      this.log(`END ${how} winner=${w.def.id}`);
+    }
+  }
+  /** Free-for-all: knocked-out fighters come back at a spawn (or leave the floor when out of lives). */
+  private respawns() {
+    for (const f of this.fighters) {
+      const at = this.respawnAt[f.idx];
+      if (!at || this.tick < at || this.ended) continue;
+      this.respawnAt[f.idx] = 0;
+      if (this.lives[f.idx] > 0) {
+        const s = this.spawnFor(f.idx), stats = f.stats;
+        f.reset(s.p, s.yaw);
+        f.stats = stats; // the results count every life
+        f.setState('ground');
+        f.rig.root.visible = true;
+        f.invuln = 90;
+        this.knocked[f.idx] = false;
+        this.fx.ring(s.p.clone(), 2, 0xffffff, 0.4);
+      } else {
+        f.setState('out');
+        f.rig.root.visible = false;
+        f.pos.set(0, -50, 0);
+      }
+    }
   }
 
   log(e: string) {
@@ -156,6 +242,7 @@ export class Match {
   // ------------------------------------------------------------------ end conditions
   /** First valid end condition wins; simultaneous ones in the same tick are resolved once. */
   declare(winner: Fighter, loser: Fighter, how: EndHow) {
+    if (this.multi) { this.knockOut(winner, loser, how); return; }
     if (this.ended) {
       // Same-tick double ring-out or trade: keep a single winner by remaining health.
       if (this.ended.tick === this.tick && this.ended.loser !== loser) {
@@ -513,13 +600,15 @@ export class Match {
     this.tick++;
     if (this.breakthrough && this.stepBreakthrough()) return;
     if (this.introT > 0) this.introT--;
+    if (this.multi) this.pickTargets();
     for (const f of this.fighters) f.update(dt);
+    if (this.multi) this.respawns();
     for (const c of this.combo) c.tick();
-    // Body separation.
-    const [a, b] = this.fighters;
-    const solidA = a.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out', 'counter', 'countered'].includes(a.state);
-    const solidB = b.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out', 'counter', 'countered'].includes(b.state);
-    if (solidA && solidB && !a.grabbed && !b.grabbed) {
+    // Body separation (every pair; two fighters: the one pair).
+    const solid = (f: Fighter) => f.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out', 'counter', 'countered'].includes(f.state);
+    for (let i = 0; i < this.fighters.length; i++) for (let j = i + 1; j < this.fighters.length; j++) {
+    const a = this.fighters[i], b = this.fighters[j];
+    if (solid(a) && solid(b) && !a.grabbed && !b.grabbed) {
       const d = new THREE.Vector3(b.pos.x - a.pos.x, 0, b.pos.z - a.pos.z);
       const overlapY = a.pos.y < b.pos.y + b.def.height && b.pos.y < a.pos.y + a.def.height;
       const min = a.def.radius + b.def.radius;
@@ -530,6 +619,7 @@ export class Match {
         a.pos.addScaledVector(d, -push);
         b.pos.addScaledVector(d, push);
       }
+    }
     }
     this.arena.update(dt, (p, speed) => {
       // Thrown prop hits the floor.

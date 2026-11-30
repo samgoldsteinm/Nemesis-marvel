@@ -128,7 +128,8 @@ export class HUD {
   }
 
   setNames(m: Match, controllers: string[]) {
-    m.fighters.forEach((f, i) => {
+    // Two panels (a free-for-all uses its own HUD, ffa.ts).
+    m.fighters.slice(0, 2).forEach((f, i) => {
       const p = this.panels[i];
       (p.querySelector('.nm') as HTMLElement).textContent = f.def.name;
       (p.querySelector('.nm') as HTMLElement).style.color = f.def.color;
@@ -152,7 +153,7 @@ export class HUD {
   }
 
   update(m: Match, time: number) {
-    m.fighters.forEach((f, i) => this.updatePanel(this.panels[i], f, time));
+    m.fighters.slice(0, 2).forEach((f, i) => this.updatePanel(this.panels[i], f, time));
     for (const i of [0, 1]) this.updateCombo(i, m);
     let big = '', sub = '';
     if (m.introT > 45) { big = m.livesMax > 1 ? `ROUND ${m.round}` : 'READY'; if (m.livesMax > 1) sub = `${m.lives[0]} ♥  vs  ${m.lives[1]} ♥`; }

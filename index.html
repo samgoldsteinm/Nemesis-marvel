@@ -827,6 +827,26 @@
   #fincine .fc-card i { display: block; height: 5px; margin-top: 8px; width: 0; background: linear-gradient(90deg, var(--c, #fff), transparent); transition: width .5s .15s ease-out; }
   #fincine.card .fc-card i { width: 110%; }
   #hud.cine-fin .hud-p, #hud.cine-fin .hud-center { opacity: 0; transition: opacity .3s; }
+  /* Free-for-all (ffa.ts): four compact panels replace the one-on-one bars. */
+  #ffahud { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; gap: 6px; z-index: 6; pointer-events: none; width: min(96vw, 980px); }
+  #ffahud.on { display: grid; }
+  /* Two panels each side of the centre (the pause button sits there). */
+  #ffahud { grid-template-columns: 1fr 1fr 70px 1fr 1fr; }
+  #ffahud .fh:nth-child(3) { grid-column: 4; } #ffahud .fh:nth-child(4) { grid-column: 5; }
+  #ffahud .fh { background: rgba(0,0,0,0.5); border-left: 3px solid var(--c); padding: 4px 8px 5px; border-radius: 3px; min-width: 0; }
+  #ffahud .fh b { display: block; font: 700 12px var(--cond, sans-serif); color: var(--c); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #ffahud .fh i.h { display: block; position: relative; height: 7px; background: rgba(255,255,255,0.12); margin: 3px 0; border-radius: 2px; overflow: hidden; }
+  #ffahud .fh i.h s { position: absolute; left: 0; top: 0; bottom: 0; background: #e84a5a; }
+  #ffahud .fh i.h u { position: absolute; left: 0; top: 0; bottom: 0; background: #7fe3a0; }
+  #ffahud .fh em { font: 600 11px var(--cond, sans-serif); color: #ffd76a; font-style: normal; letter-spacing: .08em; }
+  #ffahud .fh.out { opacity: .4; }
+  #hud.ffa .hud-p { display: none; }
+  .ffa-result { margin: 0 auto; max-width: 560px; }
+  .ffa-order { list-style: none; padding: 0; margin: 8px 0 14px; display: grid; gap: 6px; }
+  .ffa-order li { display: flex; gap: 10px; align-items: baseline; border-left: 3px solid var(--c); padding: 5px 10px; background: rgba(255,255,255,0.05); }
+  .ffa-order span { font: 700 16px var(--cond, sans-serif); width: 36px; color: #ffd76a; }
+  .ffa-order b { color: var(--c); font-family: var(--cond, sans-serif); letter-spacing: .04em; }
+  .ffa-order small { color: var(--dim); margin-left: auto; }
   #intro { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
   #intro.noskip .iskip { display: none; } /* breakthrough close-up: timed by the fight, not skippable */
   #intro.on { display: block; }

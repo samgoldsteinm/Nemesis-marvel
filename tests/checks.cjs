@@ -1503,6 +1503,32 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `wave1 ${JSON.stringify(w1)} → ${JSON.stringify(after1)} · wave2 ${JSON.stringify(w2)} · wave5 ${JSON.stringify(boss)} · loss ${JSON.stringify(end)}` };
   });
 
+  await check('Free-for-all: four fighters on one floor (you + 3 CPUs), K.O.s cost a life and fighters respawn, the last one standing wins; all-CPU bouts finish and replay identically', async () => {
+    const np = await import('/src/netplay.ts');
+    const G = T.G;
+    G.act('ffa'); G.act('pick', 'vanta'); G.act('confirm');
+    const onMap = G.screen === 'map';
+    G.act('arena', 'archive'); G.act('lives', '2'); G.act('fight');
+    const m0 = G.match;
+    const setupOk = m0.multi && m0.fighters.length === 4 && m0.fighters[0].def.id === 'vanta' && new Set(m0.fighters.map((f) => f.def.id)).size === 4 && m0.lives.every((l) => l === 2) && !m0.breakthroughs;
+    const inside = m0.fighters.every((f) => Math.abs(f.pos.x) < 16 && Math.abs(f.pos.z) < 11);
+    const run = () => {
+      G.act('ffa-again'); const m = G.match; G.setManual(true); m.restart(777); m.introT = 0; G.allCpus('hard');
+      const hs = []; let respawned = 0; const was = [false, false, false, false];
+      for (let t = 0; t < 40000 && !m.ended; t++) {
+        G.step(1);
+        m.fighters.forEach((f, i) => { if (was[i] && !m.knocked[i] && m.lives[i] > 0) respawned++; was[i] = m.knocked[i]; });
+        if (t % 120 === 0) hs.push(np.checksum(m));
+      }
+      G.setManual(false);
+      return { ended: !!m.ended, winner: m.ended ? m.ended.winner.def.id : '-', wl: m.ended ? m.lives[m.ended.winner.idx] : 0, out: m.eliminated.length, respawned, ticks: m.tick, hs: hs.join(',') };
+    };
+    const r1 = run(), r2 = run();
+    G.act('title');
+    const pass = onMap && setupOk && inside && r1.ended && r1.wl > 0 && r1.out === 3 && r1.respawned >= 1 && r1.hs === r2.hs;
+    return { pass, info: `map ${onMap} setup ${setupOk} spawns inside ${inside} · bout: winner ${r1.winner} (${r1.wl} lives left), ${r1.out} out, ${r1.respawned} respawns, ${r1.ticks} ticks · replay same ${r1.hs === r2.hs}` };
+  });
+
   await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {
     const np = await import('/src/netplay.ts');
     const G = T.G;

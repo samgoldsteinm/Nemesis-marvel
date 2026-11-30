@@ -215,8 +215,9 @@ export class Fighter {
     this.ribbon.dispose(this.match.scene);
   }
 
+  /** The current opponent (two fighters: the other one; free-for-all: the nearest of another team). */
   get opp(): Fighter {
-    return this.match.fighters[1 - this.idx];
+    return this.match.target(this);
   }
   get forward() {
     return new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
@@ -353,7 +354,12 @@ export class Fighter {
       case 'evade': this.stEvade(dt); break;
       case 'charge': this.stCharge(dt); break;
       case 'grabbing': this.stGrabbing(dt); break;
-      case 'grabbed': case 'finished': case 'countered': break; // positioned by holder / counterer
+      case 'grabbed': case 'finished': case 'countered':
+        // Positioned by the holder / counterer. A holder that moved on (a third fighter broke it up, free-for-all)
+        // lets go: never stuck held.
+        if (this.state === 'finished' && (!this.grabbedBy || this.grabbedBy.state !== 'finisher')) { this.grabbedBy = null; this.setState(this.onGround ? 'down' : 'launched'); }
+        else if (this.state === 'grabbed' && this.grabbedBy && this.grabbedBy.grabbed !== this) { this.grabbedBy = null; this.setState('air'); }
+        break;
       case 'counter': this.stCounter(); break;
       case 'yanked':
         // Positioned by the puller's line. If the puller stops pulling (hit, thrown, K.O.) let go, or the victim
@@ -1340,7 +1346,7 @@ export class Fighter {
     // Generous on purpose: a grab has to be a real answer to someone jabbing in your face.
     // The grabber's own size adds half its extra radius over a light fighter's (0.45): Basalt +0.15 m, not +0.3.
     const reach = 0.45 + (this.def.radius - 0.45) * 0.5 + o.def.radius + 1.25;
-    const oGrabbable = o.alive && !['launched', 'down', 'getup', 'teleport', 'grabbed', 'finished', 'yanked', 'counter', 'countered'].includes(o.state) && o.invuln <= 0 && Math.abs(to.y) < 1.6;
+    const oGrabbable = o.alive && !['launched', 'down', 'getup', 'teleport', 'grabbed', 'finished', 'yanked', 'counter', 'countered', 'finisher'].includes(o.state) && o.invuln <= 0 && Math.abs(to.y) < 1.6;
     // Opponent roughly in front wins; a prop you face comes next; then the opponent at a wider angle (not behind).
     if (oGrabbable && dO < reach && facingO > 0.3) return { kind: 'fighter', f: o };
     let best: Prop | null = null;
@@ -2277,7 +2283,7 @@ export class Fighter {
     this.rig.root.visible = false;
     if (this.heldProp) { this.match.arena.removeProp(this.heldProp); this.heldProp = null; }
     sfx.ringout();
-    const winner = this.opp;
+    const winner = this.lastAttacker && this.lastAttacker !== this ? this.lastAttacker : this.opp;
     this.match.declare(winner, this, 'ringout');
   }
 
@@ -2372,7 +2378,8 @@ export class Fighter {
       o.setState('ko');
       o.vel.set(0, 0, 0);
       this.match.declare(this, o, 'finisher');
-      this.setState('idleLock');
+      // One-on-one: hold until the results. Free-for-all: the fight goes on for everyone else.
+      this.setState(this.match.multi && !this.match.ended ? 'ground' : 'idleLock');
       this.pos.y = this.match.arena.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.5);
     }
   }
