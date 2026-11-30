@@ -75,8 +75,8 @@ claw-mark scars on the left arm. Alts: Bloodied (rust), Winter (grey fur collar)
 
 ## 3. WREN — "Rooftop Glider"
 **Concept.** A courier who rides the updrafts between towers on a fabric wing-suit. Cocky, playful.
-**Look.** Female mannequin, slim, mustard and charcoal paint, wing-suit membranes between arms and body (adorn),
-goggles. Alts: Dusk, Pigeon Grey.
+**Look.** Kit body (female), slim, long hair, hot-pink hood and wing-suit panels on charcoal (pink so she reads apart from Winch's yellow),
+courier bag. Alts: Dusk, Pigeon Grey.
 **Style.** Acrobatic kicks (M_JumpFrontKick, M_SpinKick, M_HighKick).
 **Moves.**
 - Chain: jab, spin heel, flip kick (launcher).

@@ -914,11 +914,11 @@ const hackleAdorn: Adorn = (b) => {
 
 // ------------------------------------------------------------------ WREN — rooftop glider courier
 const wrenLook: BodyLook = {
-  female: true, height: 1.8, bulk: 0.9, body: 0x2e2a26, joints: 0xf0b020, jointGlow: 0, bodyRough: 0.7, bodyMetal: 0.05,
+  female: true, height: 1.8, bulk: 0.9, body: 0x2e2a26, joints: 0xff4fa0, jointGlow: 0, bodyRough: 0.7, bodyMetal: 0.05,
   kit: {
     hair: 'long', sheen: 0.15,
     parts: [
-      { set: 'ranger', piece: 'Head_Hood', color: 0xd8a020, amount: 0.92 },
+      { set: 'ranger', piece: 'Head_Hood', color: 0xc8246a, amount: 0.92 },
       { set: 'ranger', piece: 'Arms_Bracer', color: 0x5a4030, amount: 0.7 },
       { set: 'ranger', piece: 'Feet', color: 0x3a3028, amount: 0.8 },
       { set: 'ranger', piece: 'Body_Belt_1', color: 0x4a3a2a, amount: 0.7 },
@@ -926,13 +926,13 @@ const wrenLook: BodyLook = {
     hide: ['foot'],
   },
   paint: {
-    skin: 0xc68a62, hair: 0x6a3a1e, hairline: 0.7, top: 0x2e2a26, chest: 0xd8a020, upper: 0x2e2a26, sleeve: 0xd8a020, hands: 0x2a2420,
-    belt: 0x1a1612, pants: 0x3a342e, calf: 0x2a2420, boots: 0xd8a020, stripe: 0xf0c040,
+    skin: 0xc68a62, hair: 0x6a3a1e, hairline: 0.7, top: 0x2e2a26, chest: 0xc8246a, upper: 0x2e2a26, sleeve: 0xc8246a, hands: 0x2a2420,
+    belt: 0x1a1612, pants: 0x3a342e, calf: 0x2a2420, boots: 0xc8246a, stripe: 0xff4fa0,
     detail: { kind: 'cloth', amount: 0.18 },
   },
 };
 const wrenAdorn: Adorn = (b, rig) => {
-  const wing = M(0xd8a020, 0.7, 0.05, 0, 0, THREE.DoubleSide), dark = M(0x2a2420, 0.7, 0.1), lens = M(0x60c0ff, 0.05, 0.4, 0x2080c0, 0.8);
+  const wing = M(0xc8246a, 0.7, 0.05, 0, 0, THREE.DoubleSide), dark = M(0x2a2420, 0.7, 0.1), lens = M(0x60c0ff, 0.05, 0.4, 0x2080c0, 0.8);
   const hair = M(0x6a3a1e, 0.7, 0.05), strap = M(0x1a1612, 0.6, 0.2);
   if (!b.isKit) {
     face2(b, { eyes: { iris: 0x3a6a2a, w: 0.02, h: 0.011, slant: 0.1 }, brows: { color: 0x5a301a, angle: 0.15, thick: 0.007 }, nose: { color: 0xb07a52, size: 0.9 }, lips: { color: 0xa05040, w: 0.026, full: 1.0 } });
@@ -1135,7 +1135,7 @@ const lumenAdorn: Adorn = (b) => {
 export const NEW_LOOKS: Record<string, { look: BodyLook; adorn: Adorn; name: string; title: string; color: string; female: boolean }> = {
   rime: { look: rimeLook, adorn: rimeAdorn, name: 'RIME', title: 'The Cold Front', color: '#9fe8ff', female: true },
   hackle: { look: hackleLook, adorn: hackleAdorn, name: 'HACKLE', title: 'The Old Wound', color: '#ff5a20', female: false },
-  wren: { look: wrenLook, adorn: wrenAdorn, name: 'WREN', title: 'Rooftop Glider', color: '#f0c040', female: true },
+  wren: { look: wrenLook, adorn: wrenAdorn, name: 'WREN', title: 'Rooftop Glider', color: '#ff4fa0', female: true },
   quanta: { look: quantaLook, adorn: quantaAdorn, name: 'QUANTA', title: 'Full Scale', color: '#20e0d0', female: false },
   coil: { look: coilLook, adorn: coilAdorn, name: 'COIL', title: 'The Long Reach', color: '#ff7a1a', female: false },
   decibel: { look: decibelLook, adorn: decibelAdorn, name: 'DECIBEL', title: 'The Wall of Sound', color: '#b0ff40', female: true },
