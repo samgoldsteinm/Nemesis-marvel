@@ -515,6 +515,13 @@ export class Fighter {
     // Collisions with scenery.
     const pre = this.pos.clone();
     const contacts = this.match.arena.pushOut(this.pos, this.def.radius, this.def.height);
+    // Breakthrough: a hard launch stopped at the arena's edge (wall, fence or the walled backstop) crashes through
+    // into the next zone (Match.tryBreakthrough decides: once per round, victim not nearly out).
+    if (this.state === 'launched' && Math.hypot(this.vel.x, this.vel.z) > 9) {
+      const edge = Math.abs(this.pos.x) > BOUNDS.hw - 1.6 || Math.abs(this.pos.z) > BOUNDS.hd - 1.6;
+      const stopped = contacts.some((c) => -(this.vel.x * c.n.x + this.vel.z * c.n.z) > 6) || (this.match.arena.enclosed && !contacts.length && Math.abs(this.pos.x - pre.x) + Math.abs(this.pos.z - pre.z) > 1e-3);
+      if (edge && stopped && this.match.tryBreakthrough(this)) return;
+    }
     for (const c of contacts) {
       const hs = Math.hypot(this.vel.x, this.vel.z);
       const into = -(this.vel.x * c.n.x + this.vel.z * c.n.z);

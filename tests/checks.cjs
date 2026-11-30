@@ -861,6 +861,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       let worst = 0, ended = null;
       for (const [dx, dz] of dirs) {
         const m = T.setup('basalt', 'tether', ar);
+        m.breakthroughs = false; // wall containment itself (breakthroughs have their own check)
         const A = T.G.arena;
         const [a, b] = m.fighters;
         T.place(a, -dx * 2, -dz * 2, 0); T.place(b, dx * 3, dz * 3, 0);
@@ -1362,6 +1363,37 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const b1 = bout(), b2 = bout();
     const pass = airLow > airN * 1.3 && enT > en * 2.5 && floor >= 1 && aliveAfterHit && finKo && f2 < f1 && f2 > 0 && Math.abs(head - 1.7) < 0.01 && b1 === b2;
     return { pass, info: `air ${airN}→${airLow} ticks, energy +${en.toFixed(1)}→+${enT.toFixed(1)}, finishers-only health ${floor.toFixed(1)} alive=${aliveAfterHit} finisherKO=${finKo}, lab hazard first fire ${f1}→${f2}, head ${head}, all-mods bout same=${b1 === b2}` };
+  });
+
+  await check('Breakthrough: a hard launch into the edge crashes into the next zone (once per round, not when nearly out), the fight carries on there, replays identically and resyncs across zones', async () => {
+    const np = await import('/src/netplay.ts');
+    const G = T.G;
+    const launch = (m, v, speed) => { v.setState('launched'); v.lastAttacker = v.opp; v.vel.set(speed, 8, 0); v.lastLaunchSpeed = speed; };
+    const run = (health = 80) => {
+      G.start('basalt', 'vanta', 'versus', 'normal', 'archive'); G.disableCPU(); G.setManual(true);
+      const m = G.match; m.introT = 0; G.forced[0] = G.emptyRaw(); G.forced[1] = G.emptyRaw();
+      const [a, v] = m.fighters;
+      a.pos.set(9, 0, 0); v.pos.set(12, 0, 0); v.health = health;
+      launch(m, v, 14);
+      const trace = [];
+      let switchedAt = -1;
+      for (let i = 0; i < 120; i++) { G.step(1); trace.push(m.arena.layout, v.pos.x.toFixed(2), v.pos.y.toFixed(2), v.state); if (switchedAt < 0 && m.arena.layout !== 'archive') switchedAt = i; }
+      return { m, a, v, switchedAt, trace: trace.join(','), layout: m.arena.layout, vState: v.state, aState: a.state, health: v.health };
+    };
+    const r1 = run(), r2 = run();
+    // Same round, second hard launch: stays in the lab.
+    launch(r1.m, r1.v, 14); r1.v.pos.set(12, 0, 0); for (let i = 0; i < 40; i++) G.step(1);
+    const once = r1.m.arena.layout === 'lab';
+    const low = run(20);
+    // Resync: a snapshot from inside the lab applied to a match still in the archive switches it there.
+    const r3 = run(); const snap = np.snapshot(r3.m);
+    G.start('basalt', 'vanta', 'versus', 'normal', 'archive'); G.disableCPU();
+    np.applySnapshot(G.match, snap);
+    const resync = G.match.arena.layout === 'lab' && np.checksum(G.match) === np.checksum(r3.m);
+    G.setManual(false); G.forced[0] = null; G.forced[1] = null;
+    G.start('basalt', 'vanta', 'versus', 'normal', 'rooftop'); G.disableCPU();
+    const pass = r1.layout === 'lab' && r1.switchedAt > 0 && r1.health < 80 && r1.trace === r2.trace && once && low.layout === 'archive' && resync && ['down', 'getup', 'ground'].includes(r1.vState);
+    return { pass, info: `→${r1.layout} at tick ${r1.switchedAt}, victim ${r1.vState} health ${r1.health.toFixed(0)}, attacker ${r1.aState}; same=${r1.trace === r2.trace}; once per round ${once}; nearly out stays ${low.layout}; resync ${resync}` };
   });
 
   await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {

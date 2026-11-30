@@ -211,6 +211,7 @@ async function camBout(arenaId, zoom, pairs, ticks = 2400) {
   const dirOf = (c) => { const d = new T.Vector3(); c.getWorldDirection(d); return d; };
   for (const [p1, p2] of pairs) {
     G.start(p1, p2, 'cpu', 'hard', arenaId);
+    G.match.breakthroughs = false; // this bout's arena only (a breakthrough is a deliberate cut to another zone)
     G.vcam.collider = G.arena.camCollider();
     G.setManual(true);
     G.match.restart(4242); // seeded: the same bout every run, failures can be replayed

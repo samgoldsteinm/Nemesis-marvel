@@ -42,6 +42,7 @@ import { a11y } from './a11y';
 import { MOVE_DESC, moveCost } from './movedesc';
 import { Pacer } from './pacing';
 import { FinisherCine, ALT_FINISHER } from './finishers';
+import { BREAKTHROUGH } from './breakthrough';
 import { MOD_LIST, type Mods } from './match';
 
 
@@ -483,6 +484,40 @@ function setZoom(z: number) {
 }
 const introEl = document.getElementById('intro')!;
 const finCine = new FinisherCine(document.body);
+/** Everything the view needs for an arena layout (match start, and a breakthrough into the next zone). */
+function arenaView(id: LayoutId) {
+  applyPalette(id);
+  vcam.zLimit = id === 'overpass' ? 5.8 : Infinity;
+  vcam.deck = { hw: BOUNDS.hw, hd: BOUNDS.hd, circle: SHAPE.circle };
+  vcam.anchor = CAM_ANCHORS[id] ?? null;
+  vcam.maxY = id === 'overpass' ? arena.ceiling - 0.3 : Infinity;
+  vcam.room = arena.enclosed ? { hw: BOUNDS.hw - 0.3, hd: BOUNDS.hd - 0.3 } : null;
+}
+/** Breakthrough presentation: the screen darkens as the victim crashes out, then a card names the new zone. */
+const btCard = (() => {
+  const el = document.createElement('div');
+  el.id = 'btcard';
+  el.innerHTML = '<div class="bt-dark"></div><div class="bt-card"><small>BREAKTHROUGH</small><b></b><em></em></div>';
+  document.body.appendChild(el);
+  // The card's clock starts on the 2nd frame drawn in the new zone: the switch itself (arena rebuild, first-frame
+  // shader compiles) can stall for a second or more on a phone, which would eat the whole card.
+  let until = 0, pending = 0;
+  return {
+    show(id: LayoutId) {
+      (el.querySelector('b') as HTMLElement).textContent = LAYOUTS.find((l) => l.id === id)?.name ?? id;
+      pending = 2;
+      el.classList.add('card');
+    },
+    update() {
+      const b = match?.breakthrough;
+      const dark = b ? Math.min(1, Math.max(0, (b.t - 4) / 12)) : 0;
+      (el.querySelector('.bt-dark') as HTMLElement).style.opacity = String(dark);
+      if (b) { const link = BREAKTHROUGH[arena.layout]; (el.querySelector('em') as HTMLElement).textContent = link?.line ?? ''; }
+      if (pending && --pending === 0) until = performance.now() + 1800;
+      if (until && performance.now() > until) { until = 0; el.classList.remove('card'); }
+    },
+  };
+})();
 /** Active party modifiers, shown small under the HUD's centre during the match. */
 const modTag = document.createElement('div');
 modTag.className = 'mod-tag';
@@ -508,16 +543,14 @@ function startMatch(withIntro = true, seed?: number) {
   // Alt colours are visual only (skinDef keeps every gameplay field); Arcade's last rung is the boss.
   const d: [CharacterDef, CharacterDef] = [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
   if (arena.layout !== setup.arena) arena.setLayout(setup.arena);
-  applyPalette(setup.arena);
-  vcam.zLimit = setup.arena === 'overpass' ? 5.8 : Infinity;
+  arenaView(setup.arena);
   // Camera collision against this arena's buildings and solids (built once per layout, cached by the arena;
   // time-sliced: finished by the frame loop over the next frames if it isn't cached yet).
   vcam.collider = arena.camColliderStep(6);
   vcam.deck = { hw: BOUNDS.hw, hd: BOUNDS.hd, circle: SHAPE.circle };
-  vcam.anchor = CAM_ANCHORS[setup.arena] ?? null;
-  vcam.maxY = setup.arena === 'overpass' ? arena.ceiling - 0.3 : Infinity;
-  vcam.room = arena.enclosed ? { hw: BOUNDS.hw - 0.3, hd: BOUNDS.hd - 0.3 } : null;
   match = new Match(scene, arena, fx, vcam, d);
+  match.breakthroughs = !practice;
+  match.onArenaChange = (id) => { arenaView(id); vcam.collider = null; startMusic('fight', id); btCard.show(id); };
   feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
   match.setLives(arcade.run ? ARCADE_LIVES : setup.lives);
@@ -1267,6 +1300,7 @@ function render(s: Screen): string {
         <div class="tip"><h4>Combos</h4><p>Press ${kp('X')} up to three times for a chain. Attack while running, jumping or using mobility for different moves.</p></div>
         <div class="tip"><h4>Power moves</h4><p>Hold ${kp('RT')} and press ${kp('X')}. Keep ${kp('X')} held to charge a stronger version, or use it while running for a dash attack. Power moves cost energy (the blue pips).</p></div>
         <div class="tip"><h4>Grabs &amp; throws</h4><p>${kp('Y')} grabs the opponent or picks up an object. Press ${kp('X')} to pummel, ${kp('Y')} to throw. ${kp('RT')}+${kp('Y')} is your fighter's power grapple. <b>Grabbed?</b> Tap ${kp('Y')} right away to break free (not out of a power grapple).</p></div>
+        <div class="tip"><h4>Breakthrough</h4><p>Launch them hard into the edge of the arena while they still have health and they crash through into the next part of the city. The fight carries on there (once per round).</p></div>
         <div class="tip"><h4>Defence</h4><p>Hold ${kp('B')} to guard, and add a direction to roll away. ${kp('RT')}+${kp('B')} super-blocks and reflects projectiles. <b>Perfect guard:</b> tap ${kp('B')} just as a punch or kick lands to counter it with a takedown exchange that leaves them staggered.</p></div>
         <div class="tip"><h4>Energy &amp; Rage</h4><p>Hold ${kp('RT')} while standing still to recharge. Landing hits fills Rage: tap ${kp('RT')} when it's full for ${TUNING.rageDuration}s of unlimited power.</p></div>
         <div class="tip"><h4>Winning</h4><p>Empty their health (<b>K.O.</b>), knock them off the edge (<b>Ring out</b>), or press ${kp('RT')}+${kp('Y')} when they flash <b>DANGER</b> and you have one energy pip (<b>Finisher</b>).</p></div>
@@ -1913,7 +1947,8 @@ function frame(now: number) {
   if (match) {
     for (const f of match.fighters) f.animate(feelDt, time);
     vcam.touchSafe = isTouchActive(); // keep the fighters clear of the on-screen buttons
-    finCine.update(match.fighters, vcam); // finisher shots, letterbox and title card (presentation only)
+    finCine.update(match.fighters, vcam);
+    btCard.update(); // finisher shots, letterbox and title card (presentation only)
     vcam.update(match.fighters, rawDt, a11y.shake ? fx.shake : 0); // Screen shake setting (accessibility)
     arena.setCutaway(vcam.cut);
     hud.update(match, time);

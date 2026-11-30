@@ -144,7 +144,7 @@ export function snapshot(m: Match) {
   return {
     tick: m.tick,
     rng: simRng.state,
-    match: { introT: m.introT, lives: [...m.lives], round: m.round, ended: m.ended ? { w: m.ended.winner.idx, l: m.ended.loser.idx, how: m.ended.how, tick: m.ended.tick } : null },
+    match: { layout: m.arena.layout, btRound: m.btRound, bt: m.breakthrough ? { t: m.breakthrough.t, to: m.breakthrough.to, v: m.breakthrough.victim.idx, vel: m.breakthrough.vel.toArray() } : null, introT: m.introT, lives: [...m.lives], round: m.round, ended: m.ended ? { w: m.ended.winner.idx, l: m.ended.loser.idx, how: m.ended.how, tick: m.ended.tick } : null },
     fighters: m.fighters.map((f) => encObject(f, c, FIGHTER_SKIP)),
     props: m.arena.props.map((p) => encObject(p, c, new Set(['mesh', 'solid', 'hitIds', 'half', 'kind', 'cls', 'explosive']))),
     walls: m.arena.walls.map((w) => ({ hp: w.hp, broken: w.broken })),
@@ -153,6 +153,11 @@ export function snapshot(m: Match) {
 export type Snapshot = ReturnType<typeof snapshot>;
 
 export function applySnapshot(m: Match, s: Snapshot) {
+  // The other side may be in another zone (breakthrough): switch first, so props and walls line up.
+  if (s.match.layout !== m.arena.layout) m.changeArena(s.match.layout);
+  m.btRound = s.match.btRound;
+  const bt = s.match.bt;
+  m.breakthrough = bt ? { t: bt.t, to: bt.to, victim: m.fighters[bt.v], by: m.fighters[1 - bt.v], vel: new THREE.Vector3().fromArray(bt.vel) } : null;
   const c: Ctx = { m, fighters: m.fighters, props: m.arena.props };
   m.tick = s.tick;
   simRng.state = s.rng;
