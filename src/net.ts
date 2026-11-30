@@ -93,13 +93,14 @@ class Mqtt {
   }
   private sendSub(t: string) { this.pid = (this.pid % 65000) + 1; this.raw(0x82, [Uint8Array.of(this.pid >> 8, this.pid & 255), this.str(t), Uint8Array.of(0)]); }
   sub(t: string) { this.subs.add(t); if (this.ok) this.sendSub(t); }
-  pub(t: string, s: string) { return this.ok && this.raw(0x30, [this.str(t), TE.encode(s)]); }
+  /** PUBLISH, QoS 0; `retain` (flag bit 0) makes the broker keep it as the topic's last message for new subscribers. */
+  pub(t: string, s: string, retain = false) { return this.ok && this.raw(retain ? 0x31 : 0x30, [this.str(t), TE.encode(s)]); }
   ping() { if (this.ok) { this.raw(0xc0, []); if (performance.now() - this.lastIn > 40000) { try { this.ws?.close(); } catch { /* */ } } } else if (!this.ws) this.connect(); }
   close() { this.dead = true; clearTimeout(this.retryT); if (this.ws) { try { this.raw(0xe0, []); this.ws.close(); } catch { /* */ } } this.ws = null; this.ok = false; }
 }
 
 // ------------------------------------------------------------------ relay bus (topics): MQTT brokers or a BroadcastChannel
-export interface Bus { sub(topic: string): void; pub(topic: string, payload: string): void; readonly up: boolean; close(): void }
+export interface Bus { sub(topic: string): void; pub(topic: string, payload: string, retain?: boolean): void; readonly up: boolean; close(): void }
 
 class MqttBus implements Bus {
   private cl: Mqtt[];
@@ -111,7 +112,7 @@ class MqttBus implements Bus {
   }
   get up() { return this.cl.some((c) => c.ok); }
   sub(t: string) { for (const c of this.cl) c.sub(t); }
-  pub(t: string, s: string) { for (const c of this.cl) c.pub(t, s); }
+  pub(t: string, s: string, retain = false) { for (const c of this.cl) c.pub(t, s, retain); }
   close() { clearInterval(this.pingT); for (const c of this.cl) c.close(); }
 }
 
@@ -125,11 +126,13 @@ class LocalBus implements Bus {
   private lag = Number(qs('netlag')) || 0;
   private loss = Number(qs('netloss')) || 0;
   up = true;
-  constructor(onMsg: (topic: string, payload: string) => void) {
+  constructor(private onMsg: (topic: string, payload: string) => void) {
     this.bc.onmessage = (e) => { const { t, s } = e.data as { t: string; s: string }; if (this.subs.has(t)) onMsg(t, s); };
   }
-  sub(t: string) { this.subs.add(t); }
-  pub(t: string, s: string) {
+  // Retained messages (like a broker's): kept in localStorage, delivered to a new subscriber.
+  sub(t: string) { this.subs.add(t); let r: string | null = null; try { r = localStorage.getItem('blret:' + t); } catch { /* */ } if (r) { const m = r; setTimeout(() => this.onMsg(t, m), 0); } }
+  pub(t: string, s: string, retain = false) {
+    if (retain) { try { localStorage.setItem('blret:' + t, s); } catch { /* */ } }
     if (this.loss && Math.random() < this.loss) return;
     if (!this.lag) { this.bc.postMessage({ t, s }); return; }
     setTimeout(() => { try { this.bc.postMessage({ t, s }); } catch { /* closed */ } }, this.lag * (0.75 + Math.random() * 0.5));

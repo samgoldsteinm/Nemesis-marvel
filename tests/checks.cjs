@@ -888,6 +888,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const outcomes = [];
     for (const [p, q, ar] of [['vanta', 'basalt', 'market'], ['rift', 'magna', 'archive'], ['tether', 'ember', 'foundry'], ['aerin', 'shunt', 'lab']]) {
       const m = T.setup(p, q, ar);
+      m.breakthroughs = false; // walled-arena rules (a breakthrough can carry the bout into an open zone)
       T.G.forced[0] = null; T.G.forced[1] = null;
       T.G.enableCPUs('hard');
       let n = 0;
@@ -1401,6 +1402,30 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     G.start('basalt', 'vanta', 'versus', 'normal', 'rooftop'); G.disableCPU();
     const pass = r1.prebuilt && r1.layout === 'lab' && r1.switchedAt > 0 && r1.lockedMid && r1.aLanded && r1.resumedAt > r1.switchedAt && r1.vState === 'ground' && r1.health < 80 && r1.trace === r2.trace && once && low.layout === 'archive' && resync;
     return { pass, info: `pre-built ${r1.prebuilt}; →${r1.layout} at tick ${r1.switchedAt} (swap ${r1.swapMs.toFixed(0)} ms); mid-cinematic locked+down ${r1.lockedMid}, attacker landed ${r1.aLanded}; fight resumes at tick ${r1.resumedAt} with victim ${r1.vState} (health ${r1.health.toFixed(0)}); same=${r1.trace === r2.trace}; once per round ${once}; nearly out stays ${low.layout}; resync ${resync}` };
+  });
+
+  await check('Friends: last online shows on each row (retained presence: an old message means offline since then; fresh = online now; sign-off time kept across restarts)', async () => {
+    const { Friends } = await import('/src/friends.ts');
+    const { NET_NS } = await import('/src/net.ts');
+    const keep = localStorage.getItem('bl.friends');
+    localStorage.setItem('bl.friends', JSON.stringify([{ id: 'ABCDEFGH', name: 'Pal' }]));
+    const f = new Friends();
+    const fr = f.list[0];
+    const topic = NET_NS + 'p/ABCDEFGH';
+    const now = Date.now();
+    f.onMsg(topic, JSON.stringify({ f: 'ABCDEFGH', n: 'Pal', s: 'menu', t: now - 3 * 3600e3 }));
+    const old = [fr.status, Friends.lastOnline(fr)];
+    f.onMsg(topic, JSON.stringify({ f: 'ABCDEFGH', n: 'Pal', s: 'match', t: now }));
+    const live = [fr.status, Friends.lastOnline(fr)];
+    f.onMsg(topic, JSON.stringify({ f: 'ABCDEFGH', n: 'Pal', s: 'off', t: now - 5 * 60e3 }));
+    const gone = [fr.status, Friends.lastOnline(fr, now)];
+    const again = new Friends().list[0];
+    const kept = Friends.lastOnline(again, now);
+    const never = Friends.lastOnline({ status: 'off', last: 0 });
+    const days = Friends.lastOnline({ status: 'off', last: now - 3 * 86400e3 }, now);
+    if (keep === null) localStorage.removeItem('bl.friends'); else localStorage.setItem('bl.friends', keep);
+    const pass = old[0] === 'off' && old[1] === 'Last online 3 h ago' && live[0] === 'match' && live[1] === 'Online now' && gone[0] === 'off' && /^Last online (just now|\d min ago)$/.test(gone[1]) && kept === gone[1] && never === 'Not seen online yet' && days === 'Last online 3 days ago';
+    return { pass, info: `old retained: ${old.join(' / ')} · fresh: ${live.join(' / ')} · signed off: ${gone.join(' / ')} · after restart: ${kept} · ${never} · ${days}` };
   });
 
   await check('Finisher slow-mo is presentation only: real-time run with slow-mo gives the same per-tick state as a manual run without it', async () => {

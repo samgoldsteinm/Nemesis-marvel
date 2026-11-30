@@ -106,7 +106,7 @@ export function runPair(a: Fighter, o: Fighter, t: number, run: PairRun = finRun
     if (h[0] !== t) continue;
     const p = hitAt(a, o, h, run), s = h[4];
     if (h[5] === 1) { fx.dust(p, Math.round(5 + s * 1.5), 0.45, 0.8 + s * 0.15); if (s >= 5) vfx?.groundImpact(p, 0xb0a898, 0.8 + s * 0.12); sfx.land(); fx.shake = Math.max(fx.shake, 0.35 + s * 0.08); }
-    else { vfx?.hit(p, p.clone().sub(a.center).setY(0).normalize(), color, Math.min(0.5, s / 30)); sfx.impact(Math.min(1, 0.35 + s / 25), a.def.id); o.hitFlash = 4; fx.shake = Math.max(fx.shake, 0.25 + s * 0.02); onBlow?.(h); }
+    else { vfx?.hit(p, p.clone().sub(a.center).setY(0).normalize(), color, Math.min(0.32, s / 45)); sfx.impact(Math.min(1, 0.35 + s / 25), a.def.id); o.hitFlash = 4; fx.shake = Math.max(fx.shake, 0.25 + s * 0.02); onBlow?.(h); }
   }
 }
 
@@ -597,7 +597,7 @@ export class FinisherCine {
   constructor(root: HTMLElement) {
     this.el = document.createElement('div');
     this.el.id = 'fincine';
-    this.el.innerHTML = '<div class="lb top"></div><div class="lb bot"></div><div class="fc-card"><small>FINISHER</small><b class="fc-name"></b><i></i></div>';
+    this.el.innerHTML = '<div class="vig"></div><div class="lb top"></div><div class="lb bot"></div><div class="fc-card"><small>FINISHER</small><b class="fc-name"></b><i></i></div>';
     root.appendChild(this.el);
   }
   get active() { return !!this.by; }
@@ -635,7 +635,8 @@ export class FinisherCine {
     const c = cam.cinematic as { focus: () => THREE.Vector3; yaw: number; dist: number; h: number; t: number; orbit?: number; fov?: number; snap?: boolean } | null;
     if (!c) return;
     if (i !== this.shot) { this.shot = i; c.t = 0; c.snap = true; }
-    c.focus = focus; c.yaw = d.yaw0 + s.yaw; c.dist = s.dist; c.h = s.h; c.orbit = s.orbit ?? 0; c.fov = s.fov;
+    // Focused: a little closer than the shot list, orbiting at half speed, so the move itself fills the frame.
+    c.focus = focus; c.yaw = d.yaw0 + s.yaw; c.dist = s.dist * 0.85; c.h = s.h; c.orbit = (s.orbit ?? 0) * 0.5; c.fov = s.fov;
     this.el.classList.toggle('card', t >= 8 && t < 62);
   }
   private begin(f: Fighter) {

@@ -504,6 +504,8 @@
   .fr-who b { font: 400 20px var(--display); letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fr-who small { color: var(--dim); font-size: 12px; letter-spacing: .06em; }
   .fr-row.menu .fr-who small, .fr-row.room .fr-who small { color: #7fe3a0; }
+  .fr-who .fr-seen { font-size: 11.5px; color: #b9b3c4; letter-spacing: .04em; }
+  .fr-row.menu .fr-seen, .fr-row.room .fr-seen, .fr-row.match .fr-seen { color: #7fe3a0; }
   .fr-inv { padding: 8px 16px; }
   .fr-rm { padding: 6px 10px; }
   .friends-screen h2 small { font-size: .5em; color: var(--dim); letter-spacing: .1em; margin-left: 8px; }
@@ -805,6 +807,9 @@
   #fincine .lb { position: absolute; left: 0; right: 0; height: 10vh; background: #000; transition: transform .35s cubic-bezier(.2,.8,.2,1); }
   #fincine .lb.top { top: 0; transform: translateY(-101%); } #fincine .lb.bot { bottom: 0; transform: translateY(101%); }
   #fincine.on .lb { transform: none; }
+  /* Focus: the edges darken while a finisher plays. */
+  #fincine .vig { position: absolute; inset: 0; opacity: 0; transition: opacity .5s; background: radial-gradient(ellipse at 50% 55%, transparent 45%, rgba(0,0,0,0.6) 100%); }
+  #fincine.on .vig { opacity: 1; }
   #fincine .fc-card { position: absolute; left: max(5vw, env(safe-area-inset-left)); bottom: calc(10vh + 3vh); opacity: 0; transform: translateX(-40px) skewX(-8deg); transition: opacity .25s, transform .4s cubic-bezier(.2,.8,.2,1); }
   #fincine.card .fc-card { opacity: 1; transform: skewX(-8deg); }
   #fincine .fc-card small { display: block; font: 700 clamp(11px, 1.6vw, 16px)/1 var(--cond, sans-serif); letter-spacing: .4em; color: #fff; opacity: .8; margin-bottom: 4px; }

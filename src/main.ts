@@ -500,6 +500,12 @@ function prewarmZone() {
   arena.prewarm(to, () => { applyPalette(to); try { renderer.compile(scene, vcam.cam); } catch { /* best effort */ } });
   applyPalette(cur);
 }
+/**
+ * Finishers play at FINISHER_PACE of normal speed (fewer sim ticks per second, the same ticks: presentation only) so
+ * every move of a fighter's best sequence reads. Online play keeps real time (both sides tick in lockstep).
+ */
+const FINISHER_PACE = 0.72;
+function finisherPace() { return match && !online.active && match.fighters.some((f) => f.state === 'finisher') ? FINISHER_PACE : 1; }
 function arenaView(id: LayoutId) {
   applyPalette(id);
   vcam.zLimit = id === 'overpass' ? 5.8 : Infinity;
@@ -631,7 +637,7 @@ function friendRows() {
     const on = f.status !== 'off';
     return `<div class="fr-row ${f.status}">
       <span class="dot ${on ? 'ok' : ''}"></span>
-      <div class="fr-who"><b>${f.name || 'Unnamed fighter'}${f.rec ? ` <em class="fr-rec">${f.rec}</em>` : ''}</b><small>${fmtCode(f.id)} · ${STATUS_TXT[f.status]}</small></div>
+      <div class="fr-who"><b>${f.name || 'Unnamed fighter'}${f.rec ? ` <em class="fr-rec">${f.rec}</em>` : ''}</b><small>${fmtCode(f.id)} · ${STATUS_TXT[f.status]}</small><span class="fr-seen">${Friends.lastOnline(f)}</span></div>
       ${f.status === 'menu' || f.status === 'room' ? `<button class="btn2 primary fr-inv" data-nav data-act="fr-invite" data-arg="${f.id}">Invite</button>` : ''}
       <button class="pill fr-rm" data-nav data-act="fr-remove" data-arg="${f.id}" aria-label="Remove">✕</button>
     </div>`;
@@ -1916,7 +1922,7 @@ function frame(now: number) {
   } else if (match && !paused && screen === 'none' && !manualStep) {
     if (fx.hitstop > 0) fx.hitstop -= rawDt; // brief impact emphasis: sim holds, rendering continues
     else {
-      acc += rawDt * simSpeed * (match.mods.fast ? 1.25 : 1) * feel.timeScale; // finisher/K.O. slow-mo: fewer ticks per second, same ticks
+      acc += rawDt * simSpeed * (match.mods.fast ? 1.25 : 1) * feel.timeScale * finisherPace(); // finisher/K.O. slow-mo: fewer ticks per second, same ticks
       let n = 0;
       while (acc >= DT && n < 6) { simTick(); acc -= DT; n++; }
       if (n === 6) acc = 0;
@@ -1934,7 +1940,7 @@ function frame(now: number) {
   updateControlOverlay();
   updateNetStat();
   feel.online = online.active;
-  const feelDt = rawDt * feel.timeScale;
+  const feelDt = rawDt * feel.timeScale * finisherPace();
   feel.update(rawDt);
   if (match) {
     for (const f of match.fighters) f.animate(feelDt, time);
