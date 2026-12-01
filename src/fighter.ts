@@ -59,7 +59,7 @@ export const TUNING = {
 
 /** Cooldowns (ticks) after using a move, by move id: [key, ticks]. Moves sharing a key share the wait. */
 const MOVE_CD: Record<string, [string, number]> = {
-  swapGate: ['swap', 300], swapGateAir: ['swap', 300], // Rift: Swap Gate (5 s)
+  swapGate: ['swap', 180], swapGateAir: ['swap', 180], // Rift: Swap Gate (3 s)
   blinkStrike: ['blink', 180], phaseLunge: ['blink', 180], riftStep: ['blink', 180], // teleport-behind strikes (3 s)
   sonicCone: ['cone', 90], // Decibel: Sonic Cone (1.5 s)
   stormLash: ['lash', 150], // Wren: Storm Lash (2.5 s: its stun can't be chained)
