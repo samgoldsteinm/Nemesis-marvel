@@ -1,0 +1,82 @@
+# iOS build on a GitHub cloud Mac (no Mac needed locally).
+# Now: an unsigned simulator build — proves the Xcode project compiles, runs the game in the iPhone Simulator and
+# saves screenshots (Actions → this run → Artifacts). Signing / TestFlight upload come once the Apple Developer
+# account exists (certificates go in repo Secrets, never in the repo).
+# Runs when started by hand (Actions → iOS build → Run workflow) or when the iOS project or this file changes,
+# so it doesn't spend Mac minutes on every push.
+name: iOS build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - 'capacitor.config.ts'
+      - '.github/workflows/ios.yml'
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the game
+        run: npm run build
+
+      - name: Copy the game into the iOS project
+        run: npx cap sync ios
+
+      - name: Tool versions
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: Build the app for the Simulator (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 40
+
+      - name: Run in the iPhone Simulator and take screenshots
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; ds=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; print(ds[-1]['udid'])")
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          APP=$(find build/Build/Products -name 'App.app' -maxdepth 3 | head -1)
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.breaklinegame.app
+          mkdir -p shots
+          for t in 10 30 60; do
+            sleep $(( t == 10 ? 10 : (t == 30 ? 20 : 30) ))
+            xcrun simctl io "$UDID" screenshot "shots/after_${t}s.png"
+          done
+          xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process == "App"' > shots/app-log.txt || true
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshots
+          path: shots/
+
+      - name: Upload the simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Breakline-simulator-app
+          path: build/Build/Products/Debug-iphonesimulator/App.app

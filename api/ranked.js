@@ -24,8 +24,20 @@ const store = {
   async ztop(k, n) { const a = await cmd('ZREVRANGE', k, 0, n - 1, 'WITHSCORES'); const out = []; for (let i = 0; i < a.length; i += 2) out.push([a[i], Number(a[i + 1])]); return out; },
 };
 
+// The iOS/Android app (Capacitor) calls from these origins; the website itself is same-origin.
+const APP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'https://localhost', 'http://localhost']);
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  const origin = req.headers.origin;
+  if (origin && APP_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Max-Age', '86400');
+  }
+  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
   if (!URL_ || !TOKEN) { res.status(503).json({ error: 'ranked unavailable' }); return; }
   try {
     if (req.method === 'POST') {

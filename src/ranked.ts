@@ -10,7 +10,10 @@ export interface RankInfo {
   life?: { games: number; wins: number; peak: number };
   delta?: number;
 }
-const URL_ = 'api/ranked';
+// Inside the app (Capacitor: capacitor://localhost on iOS, https://localhost on Android) the page isn't on the
+// website, so the service is called at the site's full address (api/ranked.js allows those origins).
+const NATIVE = !!(globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+const URL_ = NATIVE ? 'https://rooftop-nemesis-crust-rush.vercel.app/api/ranked' : 'api/ranked';
 export const TIERS: [string, number, string][] = [['Bronze', 0, '#c98a4b'], ['Silver', 900, '#c7d1db'], ['Gold', 1100, '#ffd76a'], ['Platinum', 1300, '#8ff0e0'], ['Diamond', 1500, '#9fb8ff']];
 export function tierOf(r: number) { let t = TIERS[0]; for (const x of TIERS) if (r >= x[1]) t = x; return t; }
 /** Quick Match prefers opponents this close in rating after waiting `secs` (same rule as the service): 100, +25 a
