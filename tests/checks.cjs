@@ -1,12 +1,14 @@
 // Deterministic gameplay checks. Steps the simulation manually in a real browser page and drives
 // fighters with scripted inputs. Usage: start `npm run dev`, then `node tests/checks.cjs [url]`.
 // Requires Playwright with a Chromium build available to require('playwright').
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
+// WEBKIT=1 runs the suite in WebKit (Safari's engine, what the iOS app uses): `npx playwright install webkit` once.
+const WEBKIT = process.env.WEBKIT === '1';
 
 const URL = process.argv[2] || 'http://localhost:5173/';
 
 (async () => {
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = WEBKIT ? await webkit.launch() : await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
   let current = 'page load';
