@@ -23,6 +23,8 @@ const POSE: Record<string, [string, number]> = {
   hackle: ['Idle_FoldArms_Loop', 0.9],
   wren: ['Idle_Shield_Loop', 0.6],
   decibel: ['Spell_Simple_Shoot', 0.3],
+  quanta: ['Idle_FoldArms_Loop', 0.7],
+  coil: ['Idle_Shield_Loop', 0.5],
 };
 
 /**
@@ -46,6 +48,8 @@ const FACE: Record<string, FaceShot> = {
   hackle: { az: -0.3, el: -0.12, dist: 0.95, roll: -0.12, head: { yaw: -0.15, pitch: 0.16, roll: -0.05 } }, // head down, glaring up
   wren: { az: 0.7, el: 0.08, dist: 0.95, roll: 0.12, head: { yaw: 0.4, pitch: -0.06, roll: 0.1 } },          // hood up, grinning 3/4
   decibel: { az: -0.45, el: -0.08, dist: 0.95, roll: -0.18, head: { yaw: -0.25, pitch: -0.1, roll: -0.12 } }, // chin up, mid-shout
+  quanta: { az: 0.4, el: 0.02, dist: 0.95, head: { yaw: 0.25, pitch: 0.02, roll: 0 } },                     // visor 3/4, smug
+  coil: { az: -0.65, el: 0.06, dist: 0.95, roll: 0.2, head: { yaw: -0.35, pitch: -0.05, roll: 0.15 } },     // head cocked, grinning
 };
 
 /** Title-menu busts (tall slanted panels): head and shoulders, each fighter facing its own way. Same fields as FACE. */
@@ -63,6 +67,8 @@ const BUST: Record<string, FaceShot> = {
   hackle: { az: -0.35, el: -0.1, dist: 2.1, head: { yaw: -0.2, pitch: 0.14, roll: 0 } },
   wren: { az: 0.75, el: 0.06, dist: 2.1, roll: 0.06, head: { yaw: 0.4, pitch: -0.04, roll: 0.06 } },
   decibel: { az: -0.5, el: -0.06, dist: 2.1, head: { yaw: -0.3, pitch: -0.08, roll: 0 } },
+  quanta: { az: 0.45, el: 0.0, dist: 2.1, head: { yaw: 0.25, pitch: 0.0, roll: 0 } },
+  coil: { az: -0.7, el: 0.04, dist: 2.1, roll: 0.1, head: { yaw: -0.35, pitch: -0.04, roll: 0.1 } },
 };
 
 export const portraits = new Map<string, string>();

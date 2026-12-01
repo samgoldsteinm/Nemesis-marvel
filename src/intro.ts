@@ -73,6 +73,16 @@ const LINES: Record<string, Line[]> = {
     'One scream. That is all this takes.',
     'Front row seats. Hope you brought earplugs.',
   ],
+  quanta: [
+    "You're about to find out how small you are, {o}.",
+    'Size is relative. Mine is whatever I need.',
+    'Let me show you full scale.',
+  ],
+  coil: [
+    "Reach for me, {o}. I'll reach further.",
+    'No bones about it. Well, bendy ones.',
+    "I can hit you from over here. And here. And here.",
+  ],
 };
 /** Matchup-specific openers (attacker → defender). */
 const VERSUS: Record<string, string> = {
@@ -90,6 +100,8 @@ const VERSUS: Record<string, string> = {
   'hackle>rime': 'Ice melts, Rime. So does patience.',
   'wren>decibel': "You're loud, Decibel. I'm faster than sound.",
   'decibel>wren': 'Birds scatter when I sing, Wren.',
+  'quanta>coil': "Stretch all you like, Coil. I'll just get bigger.",
+  'coil>quanta': 'Big target, Quanta. Easy to reach.',
 };
 
 /** Victory follow-ups: what the winner says at the end, paying off the intro line they opened with. */
@@ -153,6 +165,16 @@ const FOLLOW: Record<string, string[]> = {
     'Encore, {o}? No? Fair enough.',
     "That's the loudest you've ever lost.",
     'Ears ringing? Good.',
+  ],
+  quanta: [
+    'Measured, {o}. You came up short.',
+    'Big result. Small margin of error.',
+    'Science wins again.',
+  ],
+  coil: [
+    'Snapped back, {o}. Like a rubber band.',
+    'Long day, longer arms.',
+    'Ta-da! The audience goes wild.',
   ],
 };
 /** Breakthrough lines (the attacker's close-up after knocking someone through a wall into the next zone). Voiced as
@@ -218,6 +240,16 @@ const BREAK: Record<string, string[]> = {
     'Turn it up!',
     'This venue has better acoustics.',
   ],
+  quanta: [
+    'Room too small for you, {o}? Try this one.',
+    'A bigger room. Good. I need the space.',
+    'Walls are just a matter of scale.',
+  ],
+  coil: [
+    'Stretched you right through, {o}.',
+    'Boing. Next room.',
+    "Hold that pose. I'll be right there.",
+  ],
 };
 /** Follow-ups for the matchup openers. */
 const VERSUS_FOLLOW: Record<string, string> = {
@@ -235,6 +267,8 @@ const VERSUS_FOLLOW: Record<string, string> = {
   'hackle>rime': 'Cracked your ice. Told you.',
   'wren>decibel': 'Outran the echo. Easy.',
   'decibel>wren': 'Grounded by a single note.',
+  'quanta>coil': 'Out of reach. Out of luck.',
+  'coil>quanta': 'Bigger they are, longer the fall.',
 };
 
 /** How each fighter powers up on camera (a few just posture). */
@@ -252,12 +286,14 @@ const POWER: Record<string, PowerUp> = {
   vanta: (f, m) => { for (let i = 0; i < 3; i++) m.fx.vfx?.hit(f.center.add(new THREE.Vector3((i - 1) * 0.35, 0.2 - i * 0.15, 0.3)).addScaledVector(f.forward, 0.4), f.forward, 0xe8c040, 0.6); sfxAny.whiff?.(); },
   tether: (f, m) => { f.vel.y = 9; f.onGround = false; f.setState('air'); m.fx.ring(f.pos.clone(), 1.6, 0xeaffff, 0.3); sfxAny.line?.(); },
   rime: (f, m) => { m.fx.vfx?.groundImpact(f.pos.clone(), 0x9fe8ff, 2.4); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; m.fx.vfx?.shatter(f.pos.clone().add(new THREE.Vector3(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4)), 0xcff6ff, 0.7); } sfxAny.zap?.(); },
+  quanta: (f, m) => { for (let i = 0; i < 3; i++) m.fx.ring(f.pos.clone().setY(f.pos.y + 0.3 + i * 0.6), 0.8 + i * 0.3, 0x20e0d0, 0.4); m.fx.vfx?.cast(f.pos.clone().setY(f.pos.y + 0.05), 0x20e0d0, undefined, 1.4); sfxAny.zap?.(); },
+  coil: (f, m) => { for (const s of [-1, 1]) m.fx.trail(f.center.add(new THREE.Vector3(s * 1.2, 0.3, 0)), 0xff7a1a, 0.2, 0.4); m.fx.ring(f.pos.clone(), 1.8, 0xff7a1a, 0.35); sfxAny.whiff?.(); },
   wren: (f, m) => { f.vel.y = 8; f.onGround = false; f.setState('air'); m.fx.ring(f.pos.clone(), 1.8, 0xff4fa0, 0.35); m.fx.dust(f.pos, 14, 0.6, 3); sfxAny.whiff?.(); },
   decibel: (f, m) => { for (let i = 1; i <= 4; i++) m.fx.ring(f.center.addScaledVector(f.forward, i * 0.8), 0.5 + i * 0.35, 0xb0ff40, 0.3 + i * 0.05); m.fx.shake = 0.6; sfxAny.shock?.(); },
   hackle: (f, m) => { for (const s of [-1, 1]) m.fx.sparksAt(f.center.add(new THREE.Vector3(s * 0.35, -0.2, 0.2)).addScaledVector(f.forward, 0.3), 14, 0xf0e6d0, 5); m.fx.ring(f.pos.clone(), 2, 0xff5a20, 0.35); m.fx.shake = 0.5; sfxAny.whiff?.(); },
 };
 /** Who visibly charges (aura) during their shot. */
-const AURA: Record<string, number> = { aerin: 0xb48cff, ember: 0xff6a1a, magna: 0xff5a7a, basalt: 0xff7a3a, rift: 0x7dff6a, rime: 0x9fe8ff, hackle: 0xff3a10, decibel: 0xb0ff40 };
+const AURA: Record<string, number> = { aerin: 0xb48cff, ember: 0xff6a1a, magna: 0xff5a7a, basalt: 0xff7a3a, rift: 0x7dff6a, rime: 0x9fe8ff, hackle: 0xff3a10, decibel: 0xb0ff40, quanta: 0x20e0d0 };
 /** Voice character per fighter for speech synthesis. */
 const VOICE: Record<string, { pitch: number; rate: number; female?: boolean }> = {
   basalt: { pitch: 0.2, rate: 0.82 }, tether: { pitch: 1.2, rate: 1.12 }, aerin: { pitch: 1.15, rate: 1.0, female: true },
@@ -265,6 +301,7 @@ const VOICE: Record<string, { pitch: number; rate: number; female?: boolean }> =
   ember: { pitch: 0.35, rate: 0.9 }, rift: { pitch: 0.95, rate: 0.96, female: true },
   rime: { pitch: 1.05, rate: 0.95, female: true }, hackle: { pitch: 0.5, rate: 0.9 },
   wren: { pitch: 1.25, rate: 1.1, female: true }, decibel: { pitch: 0.9, rate: 1.05, female: true },
+  quanta: { pitch: 0.95, rate: 1.08 }, coil: { pitch: 1.1, rate: 1.12 },
 };
 
 const SHOT = 3.4; // minimum seconds per fighter (longer lines extend the shot)

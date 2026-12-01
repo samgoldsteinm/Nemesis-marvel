@@ -38,7 +38,7 @@ for m in re.finditer(r"(\w+): \[(.*?)\],", br_block, re.S):
     BREAK[m.group(1)] = [s.replace("\\'", "'") for s in strings(m.group(2))]
 VERSUS_FOLLOW = {m.group(1): m.group(2).replace("\\'", "'") for m in re.finditer(r"'(\w+>\w+)': (?:\"|')(.*?)(?:\"|'),\n", vf_block)}
 MODE = os.environ.get('MODE', 'all')  # all | intro | follow (victory follow-ups) | break (breakthrough lines) | story
-IDS = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle', 'wren', 'decibel']
+IDS = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle', 'wren', 'decibel', 'quanta', 'coil']
 # Story ladder (src/story.ts, or STORY=path): per player, 17 strings in order: premise, six fights (opponent line,
 # player reply), the boss scene (Basalt Prime, player), ending text, ending line. Spoken lines become
 # <speaker>/s_<player>_<tag>.mp3 with tags f<i>o / f<i>p, bo / bp, end (see storyLines in story.ts).
@@ -58,7 +58,8 @@ if os.path.exists(story_path):
                'vanta': ['rift', 'aerin', 'magna', 'shunt', 'ember', 'tether'], 'magna': ['shunt', 'ember', 'tether', 'vanta', 'rift', 'aerin'],
                'ember': ['tether', 'vanta', 'rift', 'aerin', 'magna', 'shunt'], 'rift': ['aerin', 'magna', 'shunt', 'ember', 'tether', 'vanta'],
                'rime': ['hackle', 'ember', 'tether', 'magna', 'shunt', 'vanta'], 'hackle': ['vanta', 'rime', 'rift', 'aerin', 'magna', 'ember'],
-               'wren': ['decibel', 'tether', 'aerin', 'rime', 'rift', 'vanta'], 'decibel': ['wren', 'ember', 'shunt', 'hackle', 'magna', 'tether']}[pid]
+               'wren': ['decibel', 'tether', 'aerin', 'rime', 'rift', 'vanta'], 'decibel': ['wren', 'ember', 'shunt', 'hackle', 'magna', 'tether'],
+               'quanta': ['coil', 'hackle', 'aerin', 'shunt', 'magna', 'ember'], 'coil': ['wren', 'ember', 'tether', 'rime', 'vanta', 'rift']}[pid]
         for i, opp in enumerate(LAD):
             STORY_LINES[opp].append((f's_{pid}_f{i}o', st[1 + i * 2]))
             STORY_LINES[pid].append((f's_{pid}_f{i}p', st[2 + i * 2]))
@@ -190,6 +191,18 @@ def P_decibel(x):  # raspy shout: drive, mid push, a big room
     y = drive(x, 2.6, 0.45)
     y = y + 0.4 * bq(y, 'band', [1200, 3200])
     return reverb(y, 1.1, 0.2, damp=5500)
+def P_quanta(x):   # quick and dry, a faint lab-room shimmer
+    y = shift(x, -0.5)
+    t = np.arange(len(y)) / SR
+    y = y * (1 + 0.04 * np.sin(2 * np.pi * 6 * t))
+    return reverb(y, 0.45, 0.12, damp=7000)
+def P_coil(x):     # bouncy: a springy wobble on vowels
+    y = shift(x, 1.0)
+    t = np.arange(len(y)) / SR; e = env_follow(y, 30)
+    wob = np.sin(2 * np.pi * 7 * t) * np.clip(e / (e.max() + 1e-9) * 2, 0, 1) * 0.0025 * SR
+    idx = np.clip(np.arange(len(y)) - wob - 0.003 * SR, 0, len(y) - 1)
+    y = np.interp(idx, np.arange(len(y)), y)
+    return reverb(y, 0.4, 0.1)
 PERSONA = {
     'basalt': ('en_US-john-medium', SynthesisConfig(length_scale=1.12, noise_scale=0.55, noise_w_scale=0.7), P_basalt),
     'tether': ('en_US-bryce-medium', SynthesisConfig(length_scale=0.88, noise_scale=0.7, noise_w_scale=0.9), P_tether),
@@ -200,6 +213,8 @@ PERSONA = {
     'ember': ('en_US-joe-medium', SynthesisConfig(length_scale=1.05, noise_scale=0.6, noise_w_scale=0.8), P_ember),
     'rift': ('en_GB-alba-medium', SynthesisConfig(length_scale=1.08, noise_scale=0.6, noise_w_scale=0.8), P_rift),
     'rime': ('en_GB-jenny_dioco-medium', SynthesisConfig(length_scale=1.04, noise_scale=0.5, noise_w_scale=0.6), P_rime),
+    'quanta': ('en_US-kusal-medium', SynthesisConfig(length_scale=0.95, noise_scale=0.6, noise_w_scale=0.7), P_quanta),
+    'coil': ('en_GB-northern_english_male-medium', SynthesisConfig(length_scale=0.94, noise_scale=0.7, noise_w_scale=0.9), P_coil),
     'wren': ('en_US-amy-medium', SynthesisConfig(length_scale=0.92, noise_scale=0.7, noise_w_scale=0.9), P_wren),
     'decibel': ('en_US-hfc_female-medium', SynthesisConfig(length_scale=0.98, noise_scale=0.7, noise_w_scale=0.9), P_decibel),
     'hackle': ('en_US-ryan-medium', SynthesisConfig(length_scale=1.02, noise_scale=0.65, noise_w_scale=0.8), P_hackle),

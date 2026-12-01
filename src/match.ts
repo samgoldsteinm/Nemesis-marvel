@@ -391,12 +391,12 @@ export class Match {
     return this.fighters.filter((g) => g.idx > 0 && g.state !== 'out' && !this.knocked[g.idx]);
   }
   resolveMelee(att: Fighter, m: MoveDef) {
-    const spec = m.hit!;
-    const c = att.pos.clone().addScaledVector(att.forward, spec.fwd);
-    c.y += spec.up * (att.def.height / 1.9);
+    const spec = m.hit!, k = att.size; // Quanta: a giant reaches further, a shrunk one less
+    const c = att.pos.clone().addScaledVector(att.forward, spec.fwd * k);
+    c.y += spec.up * (att.def.height * k / 1.9);
     let landed = false;
     for (const o of this.hitTargets(att)) {
-      if (att.moveHitDone || !this.sphereVsFighter(c, spec.radius, o)) continue;
+      if (att.moveHitDone || !this.sphereVsFighter(c, spec.radius * k, o)) continue;
       landed = true;
       const dir = o.pos.clone().sub(att.pos).setY(0);
       if (dir.lengthSq() < 1e-4) dir.copy(att.forward);
@@ -475,9 +475,9 @@ export class Match {
 
   sphereVsFighter(c: THREE.Vector3, r: number, f: Fighter) {
     if (!f.alive || f.state === 'teleport') return false;
-    const y = THREE.MathUtils.clamp(c.y, f.pos.y, f.pos.y + f.def.height);
+    const y = THREE.MathUtils.clamp(c.y, f.pos.y, f.pos.y + f.def.height * f.size);
     const dx = c.x - f.pos.x, dy = c.y - y, dz = c.z - f.pos.z;
-    const rr = r + f.def.radius;
+    const rr = r + f.def.radius * f.size;
     return dx * dx + dy * dy + dz * dz < rr * rr;
   }
 

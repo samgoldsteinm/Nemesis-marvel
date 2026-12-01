@@ -23,7 +23,7 @@ export interface HitSpec {
 export type Special =
   | 'thunderclap' | 'groundPound' | 'bolt' | 'snare' | 'pulse' | 'blinkStrike' | 'counter' | 'dash'
   | 'quake' | 'tripleSnare' | 'bigbolt' | 'mines' | 'slingshot' | 'propSwing'
-  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag' | 'feathers' | 'cone' | 'scream';
+  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag' | 'feathers' | 'cone' | 'scream' | 'fullScale' | 'wrap';
 
 /** Which limb draws the strike swoosh. */
 export type Limb = 'rh' | 'lh' | 'rf' | 'lf' | 'both';
@@ -43,9 +43,14 @@ export interface MoveDef {
   airOk?: boolean;
   limb?: Limb;
   name?: string; // display name for the move sheet
+  /** Quanta: body size while this move plays (2 = double); 'startup' = only until the blow (Shrink Slip). */
+  grow?: number;
+  growPhase?: 'startup';
+  /** Coil: the striking limb stretches to this many times its length while the move is out. */
+  stretch?: number;
 }
 
-export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam' | 'iceCoffin' | 'boneSplit' | 'pointBlank';
+export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam' | 'iceCoffin' | 'boneSplit' | 'pointBlank' | 'giantSlam' | 'wrapSqueeze';
 
 export interface CharacterDef {
   id: string;
@@ -101,6 +106,8 @@ export interface CharacterDef {
   mob?: boolean;
   /** Light hits don't interrupt its attacks (Survival's Brute). */
   armored?: boolean;
+  /** Coil: his ledge recovery reaches twice as far (an arm stretches to the edge). */
+  longReach?: boolean;
   adorn?: (b: SkinnedBody, rig: Rig) => THREE.MeshStandardMaterial[];
 }
 
@@ -1055,7 +1062,122 @@ const decibel: CharacterDef = {
   build: genericBuild(0x1a1a1e, 0x3a2a4a, 0xb0ff40),
 };
 
-export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift, rime, hackle, wren, decibel];
+// ------------------------------------------------------------------ QUANTA — size shifter
+const quanta: CharacterDef = {
+  id: 'quanta',
+  name: 'QUANTA',
+  title: 'Full Scale',
+  blurb: 'Pushes and pulls the space inside his own body: grows to a giant for a punch, shrinks to slip past yours.',
+  color: '#20e0d0',
+  recovery: 'ground',
+  lift: 1,
+  speed: 6.4,
+  jumpV: 11.5,
+  weight: 1.0,
+  heavy: 0.2,
+  radius: 0.48,
+  height: 1.95,
+  durability: 1.0,
+  fxColor: 0x20e0d0,
+  proportions: { thigh: 0.53, shin: 0.51, torso: 0.66, shoulderW: 0.6, hipW: 0.3, upperArm: 0.35, foreArm: 0.34, neck: 0.1 },
+  moves: {
+    chain: [jab(5, 0.95), cross(6, 1.0), launcher(9, 1.05, 8, 9)],
+    airRise: airRise(6),
+    airDive: airDive(8),
+    mobilityAtk: {
+      id: 'shrinkSlip', name: 'Shrink Slip', limb: 'rh', wind: P.evade, strike: P.upperS, startup: 14, active: 6, recovery: 14, lunge: 7, energy: 10, grow: 0.35, growPhase: 'startup',
+      hit: { fwd: 0.9, up: 1.3, radius: 0.8, stamina: 8, health: 3, kbF: 5, kbU: 11, stun: 30, launch: true, heavy: true },
+    },
+    power: {
+      id: 'titanFist', name: 'Titan Fist', limb: 'rh', wind: P.crossW, strike: P.crossS, startup: 12, active: 6, recovery: 20, lunge: 3, energy: 16, grow: 2.0,
+      hit: { fwd: 1.1, up: 1.2, radius: 0.8, stamina: 12, health: 8, kbF: 16, kbU: 6, stun: 34, launch: true, heavy: true, breaksWalls: 90 },
+    },
+    powerAir: {
+      id: 'giantDrop', name: 'Giant Drop', limb: 'both', wind: P.overheadW, strike: P.slamS, startup: 8, active: 40, recovery: 20, energy: 18, special: 'groundPound', airOk: true, riseV: -26, grow: 2.0,
+      hit: { fwd: 0, up: 0.4, radius: 3.2, stamina: 11, health: 8, kbF: 10, kbU: 9, stun: 34, launch: true, heavy: true, breaksWalls: 40 },
+    },
+    counter: counter(),
+    runAttack: {
+      id: 'quantaRun', name: 'Running Jab', limb: 'rh', wind: P.crossW, strike: P.jabS, startup: 5, active: 6, recovery: 11, lunge: 9,
+      hit: { fwd: 1.0, up: 1.3, radius: 0.85, stamina: 7, health: 1, kbF: 7, kbU: 2, stun: 22 },
+    },
+    dashPower: {
+      id: 'growthCharge', name: 'Growth Charge', limb: 'both', wind: P.evade, strike: P.jabS, startup: 8, active: 14, recovery: 18, lunge: 14, energy: 20, grow: 1.8,
+      hit: { fwd: 0.9, up: 1.1, radius: 1.0, stamina: 11, health: 8, kbF: 14, kbU: 6, stun: 34, launch: true, heavy: true, breaksWalls: 80 },
+    },
+    chargePower: {
+      id: 'fullScale', name: 'Full Scale', limb: 'both', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 10, active: 4, recovery: 14, energy: 20, special: 'fullScale',
+      hit: { fwd: 0, up: 0.5, radius: 2.6, stamina: 6, health: 3, kbF: 10, kbU: 5, stun: 24, launch: true },
+    },
+  },
+  powerGrapple: 'giantSlam',
+  sheet: {
+    mobility: 'LB: Sprint · LB+X Shrink Slip (tiny for a moment: hits pass over, then an uppercut)',
+    power: 'RT+X: Titan Fist (grows for one huge punch) · air: Giant Drop · running RT+X: Growth Charge · hold RT+X: Full Scale (giant for 4 s)',
+    grapple: 'Lifts light and medium props. RT+Y: Giant Slam.',
+    finisher: 'Pocket Universe — shrinks into their guard, then grows through them into a giant punch',
+    weakness: 'Giant means slow and easy to hit; Full Scale burns his whole meter.',
+    moves: [['X X X', 'Jab, cross, uppercut'], ['X (running)', 'Running Jab'], ['RT+X', 'Titan Fist — grows to double size for one punch'], ['RT+X (air)', 'Giant Drop — grows and crashes down'], ['RT+X (running)', 'Growth Charge'], ['Hold RT+X', 'Full Scale — giant for 4 s'], ['LB+X', 'Shrink Slip'], ['RT+Y', 'Giant Slam'], ['Passive', 'While giant: every hit knocks down and he can\'t be thrown']],
+  },
+  build: genericBuild(0xeef2f4, 0x0e5a5a, 0x20e0d0),
+};
+
+// ------------------------------------------------------------------ COIL — elastic body, long reach
+const coil: CharacterDef = {
+  id: 'coil',
+  name: 'COIL',
+  title: 'The Long Reach',
+  blurb: 'His body stopped having limits: punches that cross half the arena, slingshots and a squeeze from range.',
+  color: '#ff7a1a',
+  recovery: 'ground',
+  lift: 1,
+  speed: 6.5,
+  jumpV: 12,
+  weight: 0.9,
+  heavy: 0.1,
+  radius: 0.45,
+  height: 1.88,
+  durability: 0.95,
+  fxColor: 0xff7a1a,
+  longReach: true,
+  proportions: { thigh: 0.53, shin: 0.51, torso: 0.62, shoulderW: 0.54, hipW: 0.28, upperArm: 0.34, foreArm: 0.33, neck: 0.1 },
+  moves: {
+    chain: [{ ...jab(4, 1.6), id: 'stretchJab', stretch: 2.2 }, { ...cross(5, 1.7), id: 'stretchHook', stretch: 2.3 }, launcher(9, 1.2, 7, 10, { id: 'coiledUpper' })],
+    airRise: airRise(6),
+    airDive: { ...airDive(8), id: 'drillSpin', name: 'Drill Spin', riseV: -18 },
+    mobilityAtk: {
+      id: 'slingshotC', name: 'Slingshot', limb: 'both', wind: P.evade, strike: P.diveS, startup: 10, active: 12, recovery: 14, lunge: 20, energy: 12,
+      hit: { fwd: 0.9, up: 1.0, radius: 0.95, stamina: 9, health: 4, kbF: 13, kbU: 5, stun: 28, launch: true, heavy: true, breaksWalls: 40 },
+    },
+    power: {
+      id: 'longArm', name: 'Long Arm', limb: 'rh', wind: P.crossW, strike: P.crossS, startup: 10, active: 6, recovery: 18, energy: 14, stretch: 6.2,
+      hit: { fwd: 3.6, up: 1.3, radius: 0.85, stamina: 9, health: 5, kbF: 11, kbU: 4, stun: 28, heavy: true, breaksWalls: 30 },
+    },
+    powerAir: { ...airDive(11), id: 'drillSpinP', name: 'Drill Spin', energy: 12, riseV: -20 },
+    counter: counter(),
+    runAttack: {
+      id: 'whipKick', name: 'Whip Kick', limb: 'lf', wind: P.crossW, strike: P.kickS, startup: 6, active: 6, recovery: 12, lunge: 8, stretch: 2.0,
+      hit: { fwd: 1.5, up: 1.0, radius: 0.85, stamina: 7, health: 1, kbF: 8, kbU: 3, stun: 22 },
+    },
+    dashPower: {
+      id: 'bounceBall', name: 'Bounce Ball', limb: 'both', wind: P.evade, strike: P.diveS, startup: 6, active: 20, recovery: 14, lunge: 16, energy: 18,
+      hit: { fwd: 0.8, up: 0.8, radius: 1.0, stamina: 10, health: 7, kbF: 12, kbU: 8, stun: 30, launch: true, heavy: true, breaksWalls: 50 },
+    },
+    chargePower: { id: 'wrapUp', name: 'Wrap Up', limb: 'both', wind: P.charge.bind(null, 0), strike: P.shoot, startup: 8, active: 4, recovery: 18, energy: 18, special: 'wrap', stretch: 8.5 },
+  },
+  powerGrapple: 'wrapSqueeze',
+  sheet: {
+    mobility: 'LB: Sprint · LB+X Slingshot',
+    power: 'RT+X: Long Arm (a punch across half the arena) · air: Drill Spin · running RT+X: Bounce Ball · hold RT+X: Wrap Up (a grab from 5 m)',
+    grapple: 'Lifts light and medium props. RT+Y: Squeeze.',
+    finisher: 'Wrapped — wraps them up, spins them like a top and flings them',
+    weakness: 'Light, and his long moves are slow to come back: get inside his reach.',
+    moves: [['X X X', 'Stretch jab, stretch hook, coiled uppercut'], ['X (running)', 'Whip Kick'], ['RT+X', 'Long Arm — reaches about 4 m'], ['RT+X (air)', 'Drill Spin'], ['RT+X (running)', 'Bounce Ball'], ['Hold RT+X', 'Wrap Up — grabs from 5 m away and squeezes'], ['LB+X', 'Slingshot'], ['RT+Y', 'Squeeze — wraps them, drains stamina, flings them'], ['Passive', 'His ledge recovery reaches twice as far']],
+  },
+  build: genericBuild(0x2a2a2e, 0x3a2a1a, 0xff7a1a),
+};
+
+export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift, rime, hackle, wren, decibel, quanta, coil];
 // Character designs (painted bodies, clothes, hair, creatures) live in looks.ts.
 for (const c of ROSTER) { const l = LOOKS[c.id]; if (l) { c.look = l.look; c.adorn = l.adorn; } }
 export function charById(id: string) {

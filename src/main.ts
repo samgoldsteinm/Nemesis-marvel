@@ -1305,6 +1305,8 @@ const RATINGS: Record<string, { power: number; speed: number; range: number; tou
   hackle: { power: 4, speed: 3, range: 1, toughness: 5, difficulty: 'Easy' },
   wren: { power: 2, speed: 5, range: 3, toughness: 1, difficulty: 'Hard' },
   decibel: { power: 3, speed: 3, range: 4, toughness: 3, difficulty: 'Medium' },
+  quanta: { power: 4, speed: 3, range: 3, toughness: 4, difficulty: 'Medium' },
+  coil: { power: 3, speed: 4, range: 5, toughness: 2, difficulty: 'Hard' },
   shunt: { power: 3, speed: 4, range: 3, toughness: 3, difficulty: 'Hard' },
   vanta: { power: 3, speed: 5, range: 2, toughness: 2, difficulty: 'Medium' },
   magna: { power: 4, speed: 2, range: 5, toughness: 3, difficulty: 'Medium' },
@@ -1401,7 +1403,7 @@ const TITLE_ITEMS: [string, string, string, string][] = [
   ['moves', '', 'How to Play', 'Controls, combat basics and move lists'],
 ];
 /** Panel order on the title band (alternating facing directions; the first two sit left of the menu). */
-const TITLE_ORDER = ['tether', 'aerin', 'shunt', 'vanta', 'basalt', 'magna', 'ember', 'rift', 'rime', 'hackle', 'wren', 'decibel'].map((id) => charById(id));
+const TITLE_ORDER = ['tether', 'aerin', 'shunt', 'vanta', 'basalt', 'magna', 'ember', 'rift', 'rime', 'hackle', 'wren', 'decibel', 'quanta', 'coil'].map((id) => charById(id));
 /** Title menu: a letterboxed band of tall slanted duotone busts, with the menu in a dark gap between them. */
 function renderTitle() {
   const panel = (c: CharacterDef, i: number) => {

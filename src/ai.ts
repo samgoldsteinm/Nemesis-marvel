@@ -37,11 +37,13 @@ const ESCAPE: Record<Difficulty, number> = { easy: 0.15, normal: 0.35, hard: 0.5
  * - hackle  "Never back off": stays in your face, Rip Lunges to open you up, goes Berserk when hurt.
  * - wren    "Hit from above": jumps and glides over you, Talon Dives and darts; Gust Fans you toward the edge.
  * - decibel "Crowd control": keeps mid range, cones you back, screams when you're close or cornered.
+ * - quanta  "Big and small": shrinks under your attacks, grows to punish, goes Full Scale up close.
+ * - coil    "Keep away and snap": pokes from outside your reach with Long Arm, wraps you up from range.
  */
 export const PERSONALITY: Record<string, string> = {
   basalt: 'Grappler', aerin: 'Hit and run', shunt: 'Blink mixups', tether: 'Swing and snare',
   vanta: 'Relentless', magna: 'Junk thrower', ember: 'Burn pressure', rift: 'Portal tricks',
-  rime: 'Zone and freeze', hackle: 'Never back off', wren: 'Hit from above', decibel: 'Crowd control',
+  rime: 'Zone and freeze', hackle: 'Never back off', wren: 'Hit from above', decibel: 'Crowd control', quanta: 'Big and small', coil: 'Keep away and snap',
 };
 
 type Plan = {
@@ -523,6 +525,23 @@ export class CPU {
         }
         if (close && oOpen && mobReady && rnd < 0.25) { this.set('swing-kick', 14, { press: ['mobility', 'attack'] }); return true; }
         if (close && oOpen && o.state !== 'guard' && rnd < 0.35) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
+        return false;
+      }
+      case 'quanta': {
+        // Big and small: shrink under an incoming swing, Titan Fist from just outside, Full Scale up close.
+        if (close && o.state === 'attack' && mobReady && rnd < 0.5) { this.faceO(); this.set('shrink-slip', 18, { press: ['mobility', 'attack'] }); return true; }
+        if (f.fullScaleT <= 0 && dist < 5 && f.onGround && f.state === 'ground' && f.hasEnergy(36) && oOpen && rnd < 0.3) { this.set('full-scale', 40, { hold: ['power', 'attack'], commit: true }); return true; }
+        if (dist < 3.4 && f.hasEnergy(16) && f.onGround && oOpen && rnd < 0.4) { this.faceO(); this.set('titan-fist', 24, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (close && rnd < 0.5) { this.set('boxing', 30, { press: ['attack'], tapEvery: 7 }); return true; }
+        return false;
+      }
+      case 'coil': {
+        // Keep away and snap: stay 2.5–4 m out, Long Arm, wrap them up from range.
+        if (dist > 2.4 && dist < 4.8 && f.onGround && f.state === 'ground' && f.hasEnergy(32) && oOpen && rnd < 0.25) { this.faceO(); this.set('wrap-up', 40, { hold: ['power', 'attack'], commit: true }); return true; }
+        if (dist > 2.6 && dist < 4.6 && f.hasEnergy(14) && f.onGround && oOpen && rnd < 0.55) { this.faceO(); this.set('long-arm', 24, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (dist < 2.2 && rnd < 0.45) { this.set('back-out', 14, { move: this.away() }); return true; }
+        if (dist < 2.6 && rnd < 0.5) { this.faceO(); this.set('pokes', 24, { press: ['attack'], tapEvery: 8 }); return true; }
+        if (dist > 6 && mobReady && oOpen && rnd < 0.3) { this.faceO(); this.set('slingshot', 22, { press: ['mobility', 'attack'] }); return true; }
         return false;
       }
       case 'wren': {

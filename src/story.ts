@@ -176,6 +176,32 @@ export const STORY: Record<string, Story> = {
     boss: ["Your song is small. Mine shakes the whole city.", "Then let's have a duet, and see who's left standing."],
     ending: { text: "Decibel stood over the core and held one note until the hum broke apart and the Foundry went quiet. The city slept that night without knowing why. Decibel lost her voice for a week and called it worth it.", line: "Thank you, goodnight!" },
   },
+  quanta: {
+    premise: "The Foundry core is the densest thing in the city. Quanta, a physicist who can resize himself, wants to measure it, from very close.",
+    fights: [
+      ["You change size, I change length. Let's see whose trick wins.", "Mine, Coil. It scales."],
+      ["Big man, small talk. Hit me, then.", "Careful what you ask for, Hackle."],
+      ["I can see the edge of the roof from here. Can you?", "From up here I can see the whole city, Aerin."],
+      ["You shrink, I blink. Neither of us is where you think.", "Then let's measure where we land, Shunt."],
+      ["Every atom in you answers to someone. Not you.", "Every atom in me answers to me, Magna. Watch them all at once."],
+      ["Small fire, big fire. It all burns the same.", "Not at this scale, Ember."],
+    ],
+    boss: ["You are a flea that thinks it is a mountain.", "Funny. I was about to say the same about you."],
+    ending: { text: "Quanta shrank himself small enough to slip into the core's cracks and grew until they had no room left. The readings broke every instrument he owned. He has never looked happier.", line: "Fascinating. Let's do that again." },
+  },
+  coil: {
+    premise: "Coil was a circus contortionist until an accident in the old chemical yards, which sit right on the Breakline. He wants to know what the crack did to him.",
+    fights: [
+      ["Bendy man! Let's see how far you stretch before you snap.", "Further than you can kick, Wren."],
+      ["Rubber burns, you know.", "It also bounces, Ember. Watch."],
+      ["My lines are tougher than your arms.", "Want to compare knots, Tether?"],
+      ["You're all limbs and no sense.", "And you're all ice and no give, Rime."],
+      ["Cats like string. Come here, string.", "Careful, Vanta. This string pulls back."],
+      ["I could send you anywhere. Even home.", "Not yet, Rift. I want answers first."],
+    ],
+    boss: ["The crack made you. It can unmake you.", "Then it should have made me less flexible."],
+    ending: { text: "At the bottom of the Foundry, Coil found the same green glow that had soaked the chemical yards. He wrapped the core up tight until it went still, then let go, and stayed exactly as stretchy as before.", line: "Some questions don't need answers. They need a hug." },
+  },
 };
 
 // ------------------------------------------------------------------ dialogue on the versus card

@@ -139,6 +139,28 @@ export const MOVE_DESC: Record<string, Record<string, string>> = {
     'RT+Y': 'Holds them by the collar, screams in their face, then blasts them away.',
     'Passive': 'Blocking her sound attacks still costs stamina.',
   },
+  quanta: {
+    'X X X': 'Jab, cross and an uppercut that launches.',
+    'X (running)': 'A jab on the run.',
+    'RT+X': 'Grows to double size for one punch: about twice the reach, breaks walls, launches.',
+    'RT+X (air)': 'Grows in mid-air and crashes down with a shockwave.',
+    'RT+X (running)': 'Grows into a trampling shoulder charge.',
+    'Hold RT+X': 'Full Scale: giant for 4 s: slower, barely moves when hit, every hit knocks down, can\'t be grabbed.',
+    'LB+X': 'Shrinks to a quarter size (attacks pass over him), then pops up with an uppercut; has a short cooldown.',
+    'RT+Y': 'Grows with them held overhead and slams them into the floor.',
+    'Passive': 'While giant: every hit knocks down and he can\'t be grabbed or thrown.',
+  },
+  coil: {
+    'X X X': 'A stretched jab and hook that reach past normal range, then a coiled uppercut that launches.',
+    'X (running)': 'A whip-like stretched kick on the run.',
+    'RT+X': 'A punch that stretches about 4 m across the floor (it misses up close).',
+    'RT+X (air)': 'Spins down like a drill.',
+    'RT+X (running)': 'Curls into a ball and bounces through them; launches.',
+    'Hold RT+X': 'Wrap Up: his arms shoot out 5 m; anyone in front gets wrapped and squeezed.',
+    'LB+X': 'Stretches back and fires himself forward through them; has a short cooldown.',
+    'RT+Y': 'Wraps them up, squeezes (stamina drains), spins them and flings them where you aim.',
+    'Passive': 'His ledge recovery reaches twice as far: an arm stretches back to the edge.',
+  },
 };
 
 /** Energy cost shown next to a move-list entry (from the move data), or '' when it's free. */

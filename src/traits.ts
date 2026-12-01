@@ -11,5 +11,7 @@ export const TRAITS: Record<string, { name: string; desc: string }> = {
   hackle: { name: 'Regeneration', desc: 'Two seconds after he was last hit, he heals back part of the lasting damage he took. Berserk doubles it.' },
   wren: { name: 'Tailwind', desc: 'Hold A in the air to glide: she falls slowly and steers faster.' },
   decibel: { name: 'Feedback', desc: 'Her sound goes through guards: blocking a cone or the scream still costs stamina.' },
+  quanta: { name: 'Mass Shift', desc: 'While giant, every hit he lands knocks down, he barely moves when hit and he can\'t be grabbed.' },
+  coil: { name: 'Elastic', desc: 'His ledge recovery stretches twice as far as anyone else\'s.' },
   rift: { name: 'Portal Guard', desc: 'Projectiles that hit her guard vanish into a portal and fly back at the shooter.' },
 };

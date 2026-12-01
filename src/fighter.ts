@@ -156,6 +156,7 @@ export class Fighter {
     return THREE.MathUtils.clamp(clip / Math.max(0.05, ticks / 60), 0.6, 3.5);
   }
   skinned: SkinnedBody | null = null;
+  private sizeShown = 1;
   private mats: THREE.MeshStandardMaterial[] = [];
   private flashOn = false;
   private lastStepPhase = 0;
@@ -273,7 +274,7 @@ export class Fighter {
     this.clearStatusFx();
     this.bleedT = 0;
     this.chillT = 0; this.berserkT = 0; this.regenPool = 0;
-    this.infEnergyT = 0; this.oneHitT = 0; this.hasteT = 0; this.dmgMul = 1; this.resist = 1; this.glideT = 0;
+    this.infEnergyT = 0; this.oneHitT = 0; this.hasteT = 0; this.dmgMul = 1; this.resist = 1; this.glideT = 0; this.size = 1; this.fullScaleT = 0;
     this.airJumped = false;
     this.airSwings = 0; this.recUsed = false; this.ledgeT = 0; this.snareImmune = 0;
     this.staticCount = 0;
@@ -311,6 +312,17 @@ export class Fighter {
   update(dt: number) {
     this.tick++;
     this.t++;
+    if (this.fullScaleT > 0) this.fullScaleT--;
+    if (this.size !== 1 || this.fullScaleT > 0 || this.move?.grow || this.state === 'pgrapple') {
+      const m = this.state === 'attack' ? this.move : null;
+      const goal = m?.grow && (m.growPhase !== 'startup' || this.t < m.startup) ? m.grow
+        : this.state === 'pgrapple' && this.def.powerGrapple === 'giantSlam' && this.t < 34 ? 2
+        : this.fullScaleT > 0 ? 2.1 : 1;
+      this.size += (goal - this.size) * 0.22;
+      if (Math.abs(this.size - goal) < 0.01) this.size = goal;
+      // Shrunk small: blows pass over.
+      if (m?.id === 'shrinkSlip' && this.t < m.startup) this.invuln = Math.max(this.invuln, 2);
+    }
     if ((this.berserkT > 0 || this.hasteT > 0) && this.state === 'attack' && this.move && this.t > this.move.startup + this.move.active + 2 && this.tick % 2 === 0) this.t++;
     this.lastHit++;
     if (this.invuln > 0) this.invuln--;
@@ -405,6 +417,10 @@ export class Fighter {
   regenPool = 0;
   /** Ticks of automatic glide left after Wren's recovery. */
   glideT = 0;
+  /** Body size (Quanta): scales the body, reach, hit volume and knockback; eased toward the current goal. */
+  size = 1;
+  /** Quanta's Full Scale: ticks left as a giant. */
+  fullScaleT = 0;
   /** Wren is gliding (sinking slowly with Jump held or after her recovery): the flying pose. */
   get gliding() { return this.def.recovery === 'glide' && this.state === 'air' && !this.onGround && this.vel.y <= -2.3 && (this.input.b.jump.down || this.glideT > 0); }
   /** Survival pickups (ticks left): unlimited energy, every hit floors a monster, faster movement and recovery. */
@@ -652,7 +668,7 @@ export class Fighter {
     if (!ground && this.state !== 'air') this.state = 'air';
     const wish = this.wishDir();
     const sprint = (this.def.recovery === 'ground' || this.def.recovery === 'glide') && b.mobility.down && ground && !this.heldProp;
-    let speed = this.def.speed * (sprint ? 1.55 : 1) * (this.chillT > 0 ? 0.65 : 1) * (this.berserkT > 0 ? 1.15 : 1) * (this.hasteT > 0 ? 1.3 : 1);
+    let speed = this.def.speed * (sprint ? 1.55 : 1) * (this.chillT > 0 ? 0.65 : 1) * (this.berserkT > 0 ? 1.15 : 1) * (this.hasteT > 0 ? 1.3 : 1) * (this.size > 1.3 ? 0.78 : 1);
     if (this.heldProp) speed *= [0.85, 0.7, 0.55][this.heldProp.cls];
 
     if (this.tryActions()) return;
@@ -1171,6 +1187,17 @@ export class Fighter {
     if (m.special === 'frost') this.match.spawnProjectile(this, 'frost');
     if (m.special === 'slag') this.match.spawnProjectile(this, 'slag');
     if (m.special === 'feathers') for (const a of [-0.2, 0, 0.2]) this.match.spawnProjectile(this, 'feather', a);
+    if (m.special === 'fullScale') { this.fullScaleT = 240; this.say('FULL SCALE'); this.match.fx.ring(this.pos.clone(), 3.2, 0x20e0d0, 0.5); this.match.fx.shake = Math.max(this.match.fx.shake, 0.7); sfx.shock(); }
+    if (m.special === 'wrap') {
+      // Wrap Up: arms shoot out 5 m; anyone in front gets wrapped (his power grapple) wherever they are.
+      const o = this.opp, to = o.pos.clone().sub(this.pos).setY(0), d = to.length();
+      this.match.fx.trail(this.hand(), 0xff7a1a, 0.2, 0.4);
+      if (o.alive && d < 5.2 && Math.abs(o.pos.y - this.pos.y) < 2 && (d < 0.5 || to.normalize().dot(this.forward) > 0.6) && !['teleport', 'out', 'grabbed', 'finished'].includes(o.state) && o.invuln <= 0 && o.size < 1.5) {
+        o.pos.copy(this.pos).addScaledVector(this.forward, 1.1);
+        sfx.grab();
+        this.startPowerGrapple(o);
+      }
+    }
     if (m.special === 'cone' || m.special === 'scream') {
       const scream = m.special === 'scream';
       // Sound rings rolling out in front of her.
@@ -1456,6 +1483,7 @@ export class Fighter {
   }
 
   private grabFighter(o: Fighter, superGrab: boolean) {
+    if (o.size > 1.5) { o.say('TOO BIG'); this.startMove({ id: 'whiffGrab', wind: P.grab, strike: P.grab, startup: 4, active: 2, recovery: 14 }); return; }
     if (o.heldProp) o.dropProp();
     if (o.grabbed) o.releaseGrabbed();
     o.move = null;
@@ -1667,6 +1695,30 @@ export class Fighter {
         }
         break;
       }
+      case 'giantSlam': {
+        // Grows with them held overhead, then slams them into the floor.
+        o.pos.copy(this.pos).addScaledVector(fwd, 0.9 * this.size).add(new THREE.Vector3(0, 1.6 * this.size, 0));
+        o.yaw = this.yaw + Math.PI;
+        if (t === 34) {
+          const at = this.pos.clone().addScaledVector(fwd, 1.6);
+          fx.ring(at, 4, 0x20e0d0, 0.5); fx.vfx?.groundImpact(at, 0x20e0d0, 3.5); fx.shake = 1.1; sfx.explosion(0.9);
+          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 12, health: 14, kbF: 7, kbU: 7, stun: 44, launch: true, heavy: true, breaksWalls: 60 }, () => { o.pos.copy(at).setY(this.pos.y + 0.3); o.vel.y = 4; });
+        }
+        break;
+      }
+      case 'wrapSqueeze': {
+        // Wrapped up: squeezes (stamina drains), spins them like a top, flings them in the stick direction.
+        o.pos.lerp(this.pos.clone().addScaledVector(fwd, 1.0), 0.4);
+        o.yaw += t < 30 ? 0.05 : 0.45;
+        if (t < 30 && t % 5 === 0) { o.applyDamage(3, 1); o.hitFlash = 3; fx.ring(o.center, 0.7, 0xff7a1a, 0.2); }
+        if (t === 40) {
+          const wish = this.wishDir();
+          const dir = wish.lengthSq() > 0.2 ? wish.normalize() : fwd;
+          fx.trail(o.center, 0xff7a1a, 0.3, 0.4); sfx.throwIt();
+          release(dir, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 8, kbF: 17, kbU: 6, stun: 40, launch: true, heavy: true, breaksWalls: 80 });
+        }
+        break;
+      }
       case 'pointBlank': {
         // Hold them by the collar, scream in their face (rings), then blast them away.
         o.pos.lerp(this.pos.clone().addScaledVector(fwd, 1.0), 0.4);
@@ -1756,7 +1808,7 @@ export class Fighter {
         break;
       }
     }
-    if (this.state === 'pgrapple' && t > 60) { this.releaseGrabbed(); this.setState('air'); }
+    if (this.state === 'pgrapple' && t > 70) { this.releaseGrabbed(); this.setState('air'); }
   }
 
   private superGrab() {
@@ -2138,6 +2190,7 @@ export class Fighter {
   }
 
   receiveHit(att: Fighter, spec: HitSpec, dir: THREE.Vector3, opts: { unblockable?: boolean; source?: string; noLaunchOnBlock?: boolean } = {}): HitResult['result'] {
+    if (att.fullScaleT > 0 && !spec.launch) spec = { ...spec, launch: true, kbU: Math.max(spec.kbU, 5) }; // Full Scale: every hit knocks down
     if (!this.alive || this.invuln > 0 || this.state === 'teleport' || this.state === 'finisher' || this.state === 'grabbed' && opts.source !== 'throw' && this.grabbedBy !== att) return 'miss';
     const reeling0 = REELING.has(this.state);
     // Grab beats a light punch: pressed within a few frames before a non-launching melee hit lands, from neutral
@@ -2214,7 +2267,7 @@ export class Fighter {
     this.hitFlash = 8;
     this.rig.root.visible = true;
     const brokeStamina = staminaBefore > 0 && this.stamina <= 0;
-    const kb = dir.clone().setY(0).normalize().multiplyScalar(spec.kbF * (att.raging ? 1.15 : 1) / this.def.weight);
+    const kb = dir.clone().setY(0).normalize().multiplyScalar(spec.kbF * (att.raging ? 1.15 : 1) / (this.def.weight * this.size));
     const launch = spec.launch || brokeStamina || this.health <= 0 || !this.onGround && spec.kbU > 0;
     this.hitSide = srand() < 0.5 ? 1 : -1;
     this.lastHitSerial++;
@@ -2307,8 +2360,8 @@ export class Fighter {
     const out = Math.hypot(this.pos.x - ex, this.pos.z - ez);
     const below = Math.max(0, -this.pos.y);
     const w = this.def.weight;
-    const reach = THREE.MathUtils.clamp(4.4 - (w - 0.85) * 2.6, 2.2, 4.4);
-    const depth = THREE.MathUtils.clamp(3.6 - (w - 0.85) * 2.4, 1.6, 3.6);
+    const reach = THREE.MathUtils.clamp(4.4 - (w - 0.85) * 2.6, 2.2, 4.4) * (this.def.longReach ? 2 : 1);
+    const depth = THREE.MathUtils.clamp(3.6 - (w - 0.85) * 2.4, 1.6, 3.6) * (this.def.longReach ? 1.8 : 1);
     if (out < 0.05 || out > reach || below > depth) return false;
     const inward = new THREE.Vector3(ex - this.pos.x, 0, ez - this.pos.z).normalize();
     const target = new THREE.Vector3(ex, 0, ez).addScaledVector(inward, 1.6);
@@ -2551,7 +2604,7 @@ export class Fighter {
       case 'recover': pose = P.air(2); break;
       case 'finisher': pose = finisherPose(this.def.id, this.t, time); rate = 22; break;
       case 'powerCharge': pose = this.t < 18 ? P.charge(time) : P.clapW(); rate = 14; break;
-      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' || this.def.powerGrapple === 'boneSplit' ? P.crossS() : this.def.powerGrapple === 'iceCoffin' || this.def.powerGrapple === 'pointBlank' ? P.shoot() : P.teleport(); rate = 20; break;
+      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' || this.def.powerGrapple === 'boneSplit' ? P.crossS() : this.def.powerGrapple === 'iceCoffin' || this.def.powerGrapple === 'pointBlank' || this.def.powerGrapple === 'wrapSqueeze' ? P.shoot() : this.def.powerGrapple === 'giantSlam' ? (this.t < 30 ? P.holdOver() : P.slamS()) : P.teleport(); rate = 20; break;
       case 'finished': pose = P.launched(); break;
       case 'counter': case 'countered': pose = P.guard(time, h); break;
       case 'ko': pose = this.onGround ? P.down() : P.launched(); rate = 10; break;
@@ -2571,12 +2624,26 @@ export class Fighter {
       const want = pairBy.t / 60;
       this.pairClock = Math.abs(this.pairClock - want) > 0.25 ? want : THREE.MathUtils.clamp(this.pairClock + dt, want - 1 / 60, want + 1 / 60);
     }
+    if (this.size !== this.sizeShown) { this.sizeShown = this.size; this.rig.root.scale.setScalar(this.size); }
     if (this.skinned) {
       const play = this.clipFor() as (ClipPlay & { durTicks?: number }) | null;
       // One-shot clips are time-fitted to the gameplay duration of the state.
       this.skinned.drive(play ? { ...play, speed: play.durTicks ? this.fitSpeed(play.name, play.durTicks) : play.speed } : null);
       this.skinned.update(dt);
       if (this.match.mods.bigHeads) this.skinned.scaleBone('Head', 1.7); // Big heads (party modifier)
+      // Coil: the striking limb stretches along its length while the move is out (the hand/foot keeps its size).
+      // An arm is ~0.55 m, so a stretch of k reaches about 0.55k + the shoulder.
+      const mv = this.state === 'attack' ? this.move : null;
+      if (mv?.stretch) {
+        const a0 = mv.startup - 4, a1 = mv.startup + mv.active + 6;
+        const k = this.t < a0 ? 1 : this.t < mv.startup ? 1 + (mv.stretch - 1) * ((this.t - a0) / 4) : this.t < a1 ? mv.stretch : Math.max(1, mv.stretch - (this.t - a1) * 0.4);
+        const lim = mv.limb ?? 'rh';
+        const arms = lim === 'rh' ? ['_r'] : lim === 'lh' ? ['_l'] : lim === 'both' ? ['_r', '_l'] : [];
+        const legs = lim === 'rf' ? ['_r'] : lim === 'lf' ? ['_l'] : [];
+        // The whole limb from the shoulder / hip (the lower bone inherits it); the hand / foot is scaled back.
+        for (const sd of arms) { this.skinned.stretchBone('upperarm' + sd, k); this.skinned.stretchBone('hand' + sd, 1 / k); }
+        for (const sd of legs) { this.skinned.stretchBone('thigh' + sd, k); this.skinned.stretchBone('foot' + sd, 1 / k); }
+      }
       // Weight: lean into acceleration and turns, tip forward at speed.
       if (dt > 0) {
         const acc = this.vel.clone().sub(this.prevVel).divideScalar(Math.max(dt, 1 / 120));
@@ -2781,6 +2848,10 @@ const STYLE: Record<string, AnimStyle> = {
     moves: { slagSpit: 'Spell_Simple_Shoot', slagSpitAir: 'Spell_Simple_Shoot', spitBurst: 'Spell_Simple_Shoot', spitVolley: 'Spell_Simple_Shoot', counter: 'Melee_Hook' } },
   brute: { idle: 'Idle_Loop', idleSpeed: 0.6, chain: ['M_BodyPunch', 'Melee_Hook', 'Sword_Attack'], run: 'M_Knee', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', locoScale: 0.8,
     moves: { bruteSlam: 'M_Stomp', bruteQuake: 'M_Stomp', counter: 'M_Elbow' } },
+  quanta: { idle: 'M_GuardStance', idleSpeed: 0.9, chain: ['Punch_Jab', 'M_Cross_R', 'M_Uppercut'], run: 'Punch_Cross', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop',
+    moves: { counter: 'M_Hook_L', titanFist: 'M_Cross_R', shrinkSlip: 'M_Uppercut', fullScale: 'M_Stomp', giantDrop: 'M_Stomp' } },
+  coil: { idle: 'M_GuardStance', idleSpeed: 1.3, chain: ['Punch_Jab', 'Melee_Hook', 'M_Uppercut_L'], run: 'M_FrontKick', dash: 'Sword_Dash', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,
+    moves: { counter: 'M_SpinKick', longArm: 'M_Cross_R', slingshotC: 'Sword_Dash', wrapUp: 'Spell_Simple_Shoot', whipKick: 'M_FrontKick' } },
   wren: { idle: 'M_GuardStance', idleSpeed: 1.2, chain: ['Punch_Jab', 'M_SpinKick', 'M_JumpFrontKick'], run: 'M_HighKick', dash: 'Sword_Dash', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,
     moves: { counter: 'M_Roundhouse_R', wallKick: 'M_JumpKick', gustFan: 'Spell_Simple_Shoot', featherDarts: 'Spell_Simple_Shoot', cyclone: 'M_JumpSpinKick' } },
   decibel: { idle: 'M_GuardStance', idleSpeed: 1.0, chain: ['Melee_Hook', 'M_Knee', 'Sword_Attack'], run: 'M_Elbow', dash: 'Shield_Dash', victory: 'Yes',

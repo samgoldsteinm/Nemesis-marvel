@@ -25,12 +25,12 @@ const BONE = 0xf0e6d0;
 export const FINISHER_IMPACT: Record<string, number> = { basalt: 112, tether: 90, aerin: 88, shunt: 100, vanta: 102, magna: 85, ember: 100, rift: 100 };
 
 /** Fighters whose finisher is a paired mocap sequence: attacker clip PA_<pair>, victim PV_<pair>. */
-export const PAIR_OF: Record<string, string> = { basalt: 'F11', ember: 'F12', vanta: 'F7', rime: 'F2', hackle: 'F5', wren: 'F1', decibel: 'F12' };
+export const PAIR_OF: Record<string, string> = { basalt: 'F11', ember: 'F12', vanta: 'F7', rime: 'F2', hackle: 'F5', wren: 'F1', decibel: 'F12', quanta: 'F6', coil: 'F13' };
 /**
  * Second finisher per fighter (D-pad down / the down key / the touch ▼ button just after the finisher starts): a paired sequence with the
  * fighter's power on its blows (`altPower`).
  */
-export type AltPower = 'rock' | 'web' | 'bolt' | 'blink' | 'claw' | 'field' | 'fire' | 'gate' | 'ice' | 'blade' | 'gust' | 'sound';
+export type AltPower = 'rock' | 'web' | 'bolt' | 'blink' | 'claw' | 'field' | 'fire' | 'gate' | 'ice' | 'blade' | 'gust' | 'sound' | 'scale' | 'stretch';
 export const ALT_FINISHER: Record<string, { pair: string; name: string; desc: string; power: AltPower }> = {
   basalt: { pair: 'F14', name: 'Landslide Suplex', desc: 'Clinches from behind and dumps them over his head; the deck cracks open.', power: 'rock' },
   tether: { pair: 'F13', name: 'Line Lift', desc: 'Lines snare their legs, hoist them upside down and slam them flat.', power: 'web' },
@@ -44,6 +44,8 @@ export const ALT_FINISHER: Record<string, { pair: string; name: string; desc: st
   hackle: { pair: 'F10', name: 'Gristle', desc: 'Cuts on every blow, then drives both blades down as they hit the floor.', power: 'blade' },
   wren: { pair: 'F3', name: 'Tailspin', desc: 'Catches their kick and spins them down in a whirl of wind.', power: 'gust' },
   decibel: { pair: 'F9', name: 'Feedback', desc: 'Every blow lands with a crack of sound; the last one a full-volume blast.', power: 'sound' },
+  quanta: { pair: 'F14', name: 'Footnote', desc: 'Grows to full size mid-throw and drops them like a footnote.', power: 'scale' },
+  coil: { pair: 'F4', name: 'Rubber Band', desc: 'Every blow snaps back like a rubber band; the last one flings them.', power: 'stretch' },
 };
 /** Ticks after a finisher starts during which D-pad down (the 'alt' input) switches to the second one. */
 export const ALT_FINISHER_WINDOW = 45;
@@ -125,7 +127,7 @@ export function runPair(a: Fighter, o: Fighter, t: number, run: PairRun = finRun
 export const COUNTERS: Record<string, string[]> = {
   basalt: ['C4', 'C11'], tether: ['C3', 'C8'], aerin: ['C6', 'C14'], shunt: ['C7', 'C1'],
   vanta: ['C9', 'C13'], magna: ['C2', 'C12'], ember: ['C5', 'C15'], rift: ['C10', 'C2'],
-  rime: ['C6', 'C3'], hackle: ['C13', 'C5'], wren: ['C14', 'C8'], decibel: ['C11', 'C4'],
+  rime: ['C6', 'C3'], hackle: ['C13', 'C5'], wren: ['C14', 'C8'], decibel: ['C11', 'C4'], quanta: ['C12', 'C7'], coil: ['C1', 'C10'],
 };
 export const COUNTER_CUT: Record<string, [number, number]> = {
   // Starts at the block (≈6 ticks before the counter's first blow): no replay of the incoming swing. Ends a little
@@ -358,6 +360,8 @@ function altPower(a: Fighter, o: Fighter, t: number) {
       case 'fire': for (let i = 0; i < 3; i++) vfx?.flameLick(p.clone().add(V(rnd(0.4), rnd(0.4), rnd(0.4))), 0.8); break;
       case 'ice': vfx?.shatter(p, ICE, 0.6); fx.sparksAt(p, 12, ICE, 5); break;
       case 'gust': fx.ring(p, 1.0, 0xff4fa0, 0.25); fx.trail(p, 0xffb0d8, 0.15, 0.3); break;
+      case 'scale': fx.ring(p, 1.4, 0x20e0d0, 0.3); vfx?.cast(p, 0x20e0d0, undefined, 0.6); break;
+      case 'stretch': fx.trail(p, 0xff7a1a, 0.18, 0.3); fx.ring(p, 0.8, 0xff7a1a, 0.2); break;
       case 'sound': fx.ring(p, 1.2, 0xb0ff40, 0.3); fx.ring(p, 0.6, 0xeaffc0, 0.2); break;
       case 'blade': { const off = V(rnd(0.6), 0.3, rnd(0.6)); const sl = beam(a, p.clone().add(off), p.clone().sub(off), BONE, 0.05); setTimeout(() => sl?.stop(), 150); fx.sparksAt(p, 10, 0xc0102a, 5); break; }
       default: vfx?.cast(p, col, V(0, -1, 0), 0.8);
@@ -378,6 +382,8 @@ function altPower(a: Fighter, o: Fighter, t: number) {
       case 'fire': fx.fireball(g.clone().setY(g.y + 0.4), 1.8); for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; vfx?.flameLick(g.clone().add(V(Math.cos(an) * 2, 0.2, Math.sin(an) * 2)), 0.9); } break;
       case 'ice': vfx?.shatter(g.clone(), ICE, 2.4); for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; vfx?.shatter(g.clone().add(V(Math.cos(an) * 1.8, 0, Math.sin(an) * 1.8)), ICE, 1.0); } fx.sparksAt(p, 50, 0xeaffff, 9); sfx.wallBreak(); break;
       case 'gust': for (let i = 0; i < 6; i++) fx.ring(g.clone().setY(g.y + i * 0.6), 1.2 + i * 0.5, 0xff4fa0, 0.5); fx.dust(g, 24, 0.9, 4); break;
+      case 'scale': vfx?.groundImpact(g, 0x20e0d0, 7); fx.ring(g, 7, 0x20e0d0, 0.6); fx.burstDebris(g.clone().setY(g.y + 0.3), 30, 0x6a6a72, 9, 0.2); break;
+      case 'stretch': for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; fx.trail(g.clone().add(V(Math.cos(an) * 1.5, 0.5, Math.sin(an) * 1.5)), 0xff7a1a, 0.2, 0.4); } fx.ring(g, 4, 0xff7a1a, 0.5); break;
       case 'sound': for (let i = 1; i <= 5; i++) fx.ring(p.clone(), i * 1.3, 0xb0ff40, 0.3 + i * 0.08); fx.shake = 1.4; break;
       case 'blade': vfx?.shatter(g.clone(), BONE, 1.6); fx.sparksAt(p, 40, 0xc0102a, 8); fx.sparksAt(p, 30, BONE, 9); break;
       default: vfx?.cast(g.clone().setY(g.y + 0.05), col, undefined, 3); vfx?.cast(g.clone().add(V(0, 4, 0)), col, V(0, -1, 0), 1.6); sfx.teleport();
@@ -434,6 +440,32 @@ function pairPower(a: Fighter, o: Fighter, t: number) {
         const p = hitAt(a, o, last);
         for (let i = 1; i <= 6; i++) fx.ring(p.clone(), i * 1.2, i % 2 ? 0xb0ff40 : 0xeaffc0, 0.3 + i * 0.07);
         vfx?.bigImpact(p, 0xb0ff40, 1.2); fx.shake = 1.5; fx.screenFlash = 0.25; fx.blur = 0.3; sfx.explosion(1.3);
+      }
+      void W;
+      break;
+    }
+    // ---------------------------------------------------------------- QUANTA: Pocket Universe (F6) — scale rings on every contact, a giant's impact on the last
+    case 'quanta': {
+      const last = slams.length ? slams[slams.length - 1] : P.hits.reduce((b, x) => (x[4] > b[4] ? x : b), P.hits[0]);
+      if (t % 6 === 0 && t < last[0]) fx.ring(a.pos.clone(), 0.6 + (t % 18) * 0.05, 0x20e0d0, 0.25);
+      for (const h of P.hits) if (h[0] === t && h !== last) { const p = hitAt(a, o, h); fx.ring(p, 1.2, 0x20e0d0, 0.25); }
+      if (t === last[0]) {
+        const p = hitAt(a, o, last), g = p.clone().setY(d.start.y);
+        vfx?.groundImpact(g, 0x20e0d0, 8); vfx?.bigImpact(p, 0x20e0d0, 1.4); fx.ring(g, 8, 0x20e0d0, 0.7);
+        fx.burstDebris(g.clone().setY(g.y + 0.3), 40, 0x6a6a72, 10, 0.22); fx.shake = 1.6; fx.screenFlash = 0.2; sfx.explosion(1.4);
+      }
+      void W;
+      break;
+    }
+    // ---------------------------------------------------------------- COIL: Wrapped (F13) — rubbery trails, a snap on the last contact
+    case 'coil': {
+      const last = slams.length ? slams[slams.length - 1] : P.hits.reduce((b, x) => (x[4] > b[4] ? x : b), P.hits[0]);
+      if (t % 3 === 0 && t < last[0]) { fx.trail(bone(a, 'hand_r'), 0xff7a1a, 0.1, 0.3); fx.trail(bone(a, 'hand_l'), 0xff7a1a, 0.1, 0.3); }
+      for (const h of P.hits) if (h[0] === t && h !== last) { const p = hitAt(a, o, h); fx.ring(p, 0.9, 0xff7a1a, 0.2); }
+      if (t === last[0]) {
+        const p = hitAt(a, o, last);
+        vfx?.bigImpact(p, 0xff7a1a, 1.2); fx.ring(p.clone().setY(d.start.y), 5, 0xff7a1a, 0.5); fx.dust(p, 20, 0.8, 4);
+        fx.shake = 1.3; fx.screenFlash = 0.2; sfx.explosion(1.1);
       }
       void W;
       break;

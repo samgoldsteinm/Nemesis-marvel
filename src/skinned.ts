@@ -1119,6 +1119,11 @@ export class SkinnedBody {
     return p?.g;
   }
   /** Scale a bone of the visible body (and what is bound to it), e.g. the big-heads modifier; call after update(). */
+  /** Stretch a bone along its length (its local Y axis); children inherit it. */
+  stretchBone(name: string, k: number) {
+    const b = this.gFor(name) ?? this.bone(name);
+    b?.scale.set(1, k, 1);
+  }
   scaleBone(name: string, k: number) {
     const b = this.gFor(name) ?? this.bone(name);
     b?.scale.setScalar(k);
