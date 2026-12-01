@@ -20,6 +20,7 @@ import { validAlt } from './alts';
 import { ROSTER } from './characters';
 import type { LayoutId } from './arena';
 import type { Difficulty } from './ai';
+import { shareBase } from './site';
 
 export const PARTY_SIZE = 4;
 const MAX_DELAY = 14;
@@ -314,7 +315,7 @@ export class Party {
   /** Joined by a ?watch= link: switch to watching as soon as we have a seat. */
   watchOnJoin = false;
   get ping() { const r = this.links.map((l) => l?.rtt ?? 0).filter((x) => x > 0); return r.length ? Math.round(Math.max(...r)) : 0; }
-  get shareUrl() { const u = new URL(location.href); u.search = ''; u.searchParams.set('party', this.code); if (new URLSearchParams(location.search).get('net') === 'local') u.searchParams.set('net', 'local'); return u.toString(); }
+  get shareUrl() { const u = shareBase(); u.searchParams.set('party', this.code); if (new URLSearchParams(location.search).get('net') === 'local') u.searchParams.set('net', 'local'); return u.toString(); }
   get waiting() { return !!this.lock?.waiting; }
   get canStart() { return this.isHost && this.phase === 'lobby' && this.humans >= 2 && this.players >= 1 && this.members.every((m) => !m || m.locked || m.spec); }
 

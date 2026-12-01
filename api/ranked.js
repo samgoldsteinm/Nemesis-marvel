@@ -25,7 +25,7 @@ const store = {
 };
 
 // The iOS/Android app (Capacitor) calls from these origins; the website itself is same-origin.
-const APP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'https://localhost', 'http://localhost']);
+const APP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'https://localhost', 'http://localhost', 'app://breakline']);
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

@@ -1,0 +1,81 @@
+# Windows build: packs the game into Breakline.exe (Electron, desktop/) on a GitHub Windows machine and replaces the
+# public download, Breakline-Windows.zip on the "pc" release, which the download page (public/pc.html) links to.
+# Runs on every push that changes the game, or by hand (Actions → Windows build → Run workflow).
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/game-from-video-q75dfr]
+    paths-ignore:
+      - '**.md'
+      - 'tests/**'
+      - 'tools/**'
+      - 'ios/**'
+      - 'arcade-shots/**'
+      - 'capacitor.config.ts'
+      - '.github/workflows/ios.yml'
+
+concurrency:
+  group: pc-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the version number is the commit count
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Build the game
+        run: |
+          npm ci
+          npm run build
+
+      - name: Pack Breakline.exe
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run pack
+
+      - name: Start the .exe once (it must load the game without errors)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "desktop/out/Breakline/Breakline.exe" -ArgumentList "--enable-logging=stderr" -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { Write-Error "Breakline.exe exited early (code $($p.ExitCode))"; exit 1 }
+          Stop-Process -Id $p.Id -Force
+          Get-Process Breakline -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Publish to the "pc" release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(node -p "require('./version.json').commits")
+          notes="Breakline for Windows, game version ${v} (${GITHUB_SHA::7}). Unzip and run Breakline.exe. Download page: https://rooftop-nemesis-crust-rush.vercel.app/pc.html"
+          if ! gh release view pc -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create pc -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Breakline for Windows" --notes "$notes" --latest
+          fi
+          gh release upload pc desktop/out/Breakline-Windows.zip -R "$GITHUB_REPOSITORY" --clobber
+          gh release edit pc -R "$GITHUB_REPOSITORY" --notes "$notes"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Breakline-Windows
+          path: desktop/out/Breakline-Windows.zip
+          retention-days: 14

@@ -1,0 +1,17 @@
+{
+  "name": "breakline-desktop",
+  "productName": "Breakline",
+  "version": "1.0.0",
+  "description": "Breakline for Windows",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "pack": "node pack.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.5.0"
+  }
+}

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Breakline for PC — free download</title>
+<meta name="description" content="Breakline, the 3D rooftop arena brawler, as a Windows game. Free download. Plays online with the browser version.">
+<meta property="og:title" content="Breakline for PC">
+<meta property="og:description" content="The rooftop arena brawler as a Windows game. Free download.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rooftop-nemesis-crust-rush.vercel.app/pc.html">
+<meta property="og:image" content="https://rooftop-nemesis-crust-rush.vercel.app/pc/og.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0608">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<style>
+@font-face { font-family: 'Anton'; src: url('fonts/anton-latin-400-normal.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Oswald'; font-weight: 500; src: url('fonts/oswald-latin-500-normal.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Oswald'; font-weight: 700; src: url('fonts/oswald-latin-700-normal.woff2') format('woff2'); font-display: swap; }
+:root {
+  --bg: #0a0608; --bg2: #140c11; --bg3: #1f141a; --line: rgba(255,255,255,.09);
+  --ink: #f3eef0; --dim: #a89aa1; --red: #ff3b4e; --red2: #b3162a; --teal: #4fd6c0;
+  --w: 1120px;
+}
+* { box-sizing: border-box }
+html { scroll-behavior: smooth }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+a { color: var(--teal) }
+img { display: block; max-width: 100% }
+.wrap { max-width: var(--w); margin: 0 auto; padding: 0 22px }
+h1, h2, h3, .btn, .bar, .tag { font-family: Oswald, "Segoe UI", sans-serif; text-transform: uppercase; letter-spacing: .06em }
+
+.bar { position: sticky; top: 0; z-index: 10; background: rgba(10,6,8,.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line) }
+.bar .wrap { display: flex; align-items: center; gap: 18px; height: 60px }
+.brand { font-family: Anton, Impact, sans-serif; font-size: 24px; letter-spacing: .04em; color: var(--ink); text-decoration: none }
+.brand span { color: var(--red) }
+.bar nav { margin-left: auto; display: flex; gap: 22px; align-items: center; font-weight: 500; font-size: 15px }
+.bar nav a { color: var(--dim); text-decoration: none }
+.bar nav a:hover { color: var(--ink) }
+.bar nav .mini { color: #fff; background: var(--red); padding: 6px 14px; border-radius: 6px }
+@media (max-width: 720px) { .bar nav a:not(.mini) { display: none } }
+
+.hero { position: relative; min-height: 78vh; display: flex; align-items: flex-end; overflow: hidden }
+.hero > img { position: absolute; top: 0; right: 0; width: 62%; height: 100%; object-fit: cover; object-position: 0% 30% }
+@media (max-width: 820px) { .hero > img { width: 100%; opacity: .45 } }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0%, var(--bg) 38%, rgba(10,6,8,.55) 52%, rgba(10,6,8,0) 75%), linear-gradient(0deg, var(--bg) 0%, transparent 35%) }
+.hero .wrap { position: relative; z-index: 1; padding-bottom: 64px; padding-top: 80px; width: 100% }
+.logo { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: clamp(64px, 11vw, 136px); line-height: .9; margin: 0; letter-spacing: .02em; text-transform: uppercase }
+.logo span { color: var(--red) }
+.tag { display: inline-block; font-weight: 700; font-size: 13px; color: var(--bg); background: var(--teal); padding: 3px 10px; border-radius: 4px; margin-bottom: 18px }
+.lead { font-size: 20px; max-width: 34em; color: #e2d9dd; margin: 18px 0 28px }
+.cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: center }
+.btn { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; text-decoration: none; padding: 14px 26px; border-radius: 8px; color: #fff; background: linear-gradient(180deg, var(--red), var(--red2)); box-shadow: 0 8px 30px rgba(255,59,78,.35) }
+.btn:hover { filter: brightness(1.1) }
+.btn.ghost { background: transparent; border: 1px solid rgba(255,255,255,.3); box-shadow: none; font-size: 16px }
+.btn svg { width: 20px; height: 20px }
+.fine { color: var(--dim); font-size: 14px; margin-top: 14px }
+
+section { padding: 64px 0; border-top: 1px solid var(--line) }
+h2 { font-size: 30px; margin: 0 0 22px }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px }
+.card { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 20px }
+.card h3 { margin: 0 0 6px; font-size: 18px; color: var(--teal) }
+.card p { margin: 0; color: #d6ccd1; font-size: 16px }
+.shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px }
+.shots img { border-radius: 8px; border: 1px solid var(--line); aspect-ratio: 16/9; object-fit: cover; width: 100% }
+@media (max-width: 720px) { .shots { grid-template-columns: 1fr } }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 12px }
+.steps li { counter-increment: s; position: relative; padding: 14px 16px 14px 58px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px }
+.steps li::before { content: counter(s); position: absolute; left: 16px; top: 12px; font-family: Anton, sans-serif; font-size: 24px; color: var(--red) }
+table { width: 100%; border-collapse: collapse; font-size: 16px }
+td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top }
+td:first-child { color: var(--dim); width: 34%; font-family: Oswald, sans-serif; text-transform: uppercase; letter-spacing: .05em; font-size: 14px }
+kbd { font: 600 13px/1 Oswald, sans-serif; background: var(--bg3); border: 1px solid rgba(255,255,255,.18); border-bottom-width: 2px; border-radius: 4px; padding: 3px 6px }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 40px }
+@media (max-width: 820px) { .two { grid-template-columns: 1fr } }
+footer { border-top: 1px solid var(--line); padding: 30px 0 50px; color: var(--dim); font-size: 14px }
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="./">BREAK<span>LINE</span></a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="#specs">Requirements</a>
+    <a href="./">Play in browser</a>
+    <a class="mini" href="#download">Download</a>
+  </nav>
+</div></header>
+
+<div class="hero">
+  <img src="pc/hero.jpg" alt="The Breakline fighter roster">
+  <div class="wrap" id="download">
+    <span class="tag">Windows PC · Free</span>
+    <h1 class="logo">Break<span>line</span></h1>
+    <p class="lead">The rooftop arena brawler, as a Windows game. Sixteen fighters, seven arenas, Arcade, Survival, 2v2 Tag,
+      free-for-all and ranked online play, full screen on your own graphics card with a controller or keyboard.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/samgoldsteinm/nemesis-marvel/releases/download/pc/Breakline-Windows.zip">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+        Download for Windows</a>
+      <a class="btn ghost" href="./">Play in the browser</a>
+    </div>
+    <p class="fine">Windows 10 or 11, 64-bit · about 180 MB zip · always the newest version of the game</p>
+  </div>
+</div>
+
+<section id="features"><div class="wrap">
+  <h2>What you get</h2>
+  <div class="grid">
+    <div class="card"><h3>The whole game</h3><p>Every fighter, arena, mode, finisher and unlock from the browser version, updated together with it.</p></div>
+    <div class="card"><h3>Plays online with browsers</h3><p>Quick Match, rooms, parties, friends and ranks work across the PC and the web, so you can fight friends on a phone or laptop.</p></div>
+    <div class="card"><h3>Full screen, full speed</h3><p>Opens full screen on your graphics card, keeps running at full speed in the background, and starts with sound straight away.</p></div>
+    <div class="card"><h3>Controller ready</h3><p>Plug in an Xbox or other standard controller and play; two keyboard layouts and key remapping are in Settings.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Screens</h2>
+  <div class="shots">
+    <img src="pc/shot-1.jpg" alt="A fighter's cinematic intro wreathed in fire" loading="lazy">
+    <img src="pc/shot-2.jpg" alt="A fight on the Foundry Roof with debris flying" loading="lazy">
+    <img src="pc/shot-3.jpg" alt="A fight on the Overpass at night" loading="lazy">
+    <img src="pc/shot-4.jpg" alt="A fight in the Core Lab around the glowing reactor floor" loading="lazy">
+  </div>
+</div></section>
+
+<section id="install"><div class="wrap two">
+  <div>
+    <h2>Install</h2>
+    <ol class="steps">
+      <li>Download <b>Breakline-Windows.zip</b> with the button above.</li>
+      <li>Right-click it, choose <b>Extract All…</b>, and pick a folder you'll keep (for example Documents or a games drive).</li>
+      <li>Open the <b>Breakline</b> folder and run <b>Breakline.exe</b>. Pin it to Start or the taskbar if you like.</li>
+      <li>Windows may say it "protected your PC", because the game isn't signed by a publisher yet: click <b>More info</b>, then <b>Run anyway</b>.</li>
+    </ol>
+    <p class="fine">To update, download the zip again and replace the folder. Your settings, unlocks and stats are kept (they live in your Windows profile, not in the folder).</p>
+  </div>
+  <div>
+    <h2>Keys</h2>
+    <table>
+      <tr><td>Fullscreen</td><td><kbd>F11</kbd> or <kbd>Alt</kbd> + <kbd>Enter</kbd></td></tr>
+      <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
+      <tr><td>Attack · Jump · Grab</td><td><kbd>J</kbd> · <kbd>K</kbd> · <kbd>L</kbd></td></tr>
+      <tr><td>Guard · Mobility · Power</td><td><kbd>I</kbd> · <kbd>U</kbd> · <kbd>O</kbd></td></tr>
+      <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
+      <tr><td>Controller</td><td>X attack, A jump, Y grab, B or LT guard, LB mobility, RT/RB power</td></tr>
+      <tr><td>Quit</td><td>Quit on the main menu, or close the window</td></tr>
+    </table>
+  </div>
+</div></section>
+
+<section id="specs"><div class="wrap">
+  <h2>Requirements</h2>
+  <table>
+    <tr><td>System</td><td>Windows 10 or 11, 64-bit</td></tr>
+    <tr><td>Graphics</td><td>Any DirectX 11 graphics card or integrated graphics from the last eight years. Graphics: Auto in Settings adapts to it; Performance helps on older laptops.</td></tr>
+    <tr><td>Memory</td><td>4 GB RAM</td></tr>
+    <tr><td>Disk</td><td>About 400 MB</td></tr>
+    <tr><td>Online</td><td>An internet connection for online play and ranks; everything else works offline.</td></tr>
+  </table>
+</div></section>
+
+<footer><div class="wrap">
+  © 2026 Breakline. All rights reserved. An original game: every fighter, arena and design is our own.
+  · <a href="./">Play in the browser</a>
+</div></footer>
+</body>
+</html>

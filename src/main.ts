@@ -58,6 +58,7 @@ import { Pacer } from './pacing';
 import { FinisherCine, ALT_FINISHER, ALT_FINISHER_WINDOW } from './finishers';
 import { BREAKTHROUGH } from './breakthrough';
 import { MOD_LIST, type Mods } from './match';
+import { desktop, shareBase } from './site';
 
 
 // ============================================================ renderer & scene
@@ -1038,7 +1039,7 @@ function friendRows() {
   }).join('');
 }
 function renderFriends() {
-  const link = (() => { const u = new URL(location.href); u.search = ''; u.searchParams.set('friend', friends.id); return u.toString(); })();
+  const link = (() => { const u = shareBase(); u.searchParams.set('friend', friends.id); return u.toString(); })();
   const on = friends.list.filter((f) => f.status !== 'off').length;
   return `
     <div class="screen online-screen friends-screen">
@@ -1496,6 +1497,7 @@ function renderTitle() {
         <div class="home-opts">
           <button class="pill" data-nav data-act="profile"><i class="pi">👤</i> ${playerName || 'Set your name'}</button>
           <button class="pill" data-nav data-act="settings"><i class="pi">⚙</i> Settings</button>
+          ${desktop ? '<button class="pill" data-nav data-act="quit-app"><i class="pi">⏻</i> Quit</button>' : ''}
           <span class="pill static">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: ' + ['up', 'left', 'down', 'right'].map((x) => keyName(kbKey(0, x as KbSlot))).join('') + ' + ' + (['attack', 'jump', 'grab', 'guard', 'mobility', 'power'] as const).map((a) => keyName(kbKey(0, a))).join(' ')}</span>
         </div>
         <span class="home-copy">© 2026 BREAKLINE</span>
@@ -1995,6 +1997,7 @@ function act(a: string, arg?: string) {
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
     case 'resume': paused = false; showScreen('none'); if (match && !match.ended && !party.active && !practiceMode()) { resumeCd = RESUME_MS; resumePausePrev = true; } break;
+    case 'quit-app': desktop?.quit(); break;
     case 'settings': if (screen !== 'settings' && screen !== 'padsetup' && screen !== 'profile') settingsReturn = screen; rebinding = null; showScreen('settings'); break;
     case 'netlog-copy': {
       const lines = netLogSaved();

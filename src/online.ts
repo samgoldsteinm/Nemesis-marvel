@@ -6,6 +6,7 @@ import type { Match } from './match';
 import { NetLink, netlog, newRoomCode } from './net';
 import { Lockstep, OnlineSession, MatchCfg } from './netplay';
 import { playerName } from './profile';
+import { shareBase } from './site';
 
 export interface OnlineGame {
   /** Show a menu screen by name ('online' | 'select' | 'title' | 'none' | …). */
@@ -65,7 +66,7 @@ export class Online {
     this.open('guest', c);
   }
   /** Shareable link that opens the game straight into this room. */
-  get shareUrl() { const u = new URL(location.href); u.search = ''; u.searchParams.set('room', this.code); if (new URLSearchParams(location.search).get('net') === 'local') u.searchParams.set('net', 'local'); return u.toString(); }
+  get shareUrl() { const u = shareBase(); u.searchParams.set('room', this.code); if (new URLSearchParams(location.search).get('net') === 'local') u.searchParams.set('net', 'local'); return u.toString(); }
 
   private open(role: 'host' | 'guest', code: string) {
     this.close(false);
