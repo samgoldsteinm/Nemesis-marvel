@@ -618,8 +618,8 @@
   .half .art .pose.ini { width: 100%; }
   .half .stats { margin-top: var(--s1); }
   .half .trait { margin-top: var(--s1); }
-  /* roster strip: square face tiles sized from the space available, faces centred */
-  .strip { --thH: min(15vh, calc((100vw - 140px) / 8.6), 150px); display: flex; justify-content: center; gap: 10px; padding: var(--s1) var(--s2); }
+  /* roster strip: square face tiles sized from the space available, faces centred; 16 fighters = two rows of 8 */
+  .strip { --thH: min(8.6vh, calc((100vw - 140px) / 8.6), 100px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; padding: var(--s1) max(var(--s2), calc((100% - 8 * var(--thH) - 80px) / 2)); }
   .th { flex: 0 0 auto; width: var(--thH); height: var(--thH); max-height: none; aspect-ratio: auto; }
   .th .thi { inset: 0 -12%; }
   .th img { object-fit: cover; object-position: 50% 42%; transform: none; }
@@ -652,7 +652,7 @@
     .half .info { top: 30px; bottom: 6px; padding: 6px var(--s1); }
     .half .tag { top: 6px; }
     .half .art { top: 6px; }
-    .strip { --thH: min(14vh, calc((100vw - 120px) / 8.6), 56px); padding: 4px var(--s1); gap: 8px; }
+    .strip { --thH: min(14vh, calc((100vw - 100px) / 17), 48px); flex-wrap: nowrap; padding: 4px var(--s1); gap: 5px; } /* short landscape: one row of 16 */
     .th .thn { display: none; }
     .select-screen .options { padding: 6px var(--s2); gap: var(--s2); }
     .topbar { margin-bottom: var(--s3); }

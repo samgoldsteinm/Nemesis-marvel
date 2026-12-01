@@ -1,6 +1,6 @@
 # New fighters: designs for roster expansion (8 → 16)
 
-Status: **Rime, Hackle, Wren, Decibel, Quanta and Coil are in the game** (11-30; Rime's Frozen Wall became Permafrost, an ice burst, until temporary walls exist). Winch and Lumen are next. Each fighter is original (names checked against well-known
+Status: **all eight are in the game** (11-30). Changes from these designs: Rime's Frozen Wall became Permafrost (an ice burst) until temporary walls exist; Lumen's afterimages are a light trail and the Mirror Hall strikes rather than decoys that CPUs target; Winch's drone lift is a long ledge recovery. Each fighter is original (names checked against well-known
 games and comics; nothing borrowed). Every design fills a gap in the current eight:
 
 | Current | Role | Recovery |

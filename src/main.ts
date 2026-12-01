@@ -1307,6 +1307,8 @@ const RATINGS: Record<string, { power: number; speed: number; range: number; tou
   decibel: { power: 3, speed: 3, range: 4, toughness: 3, difficulty: 'Medium' },
   quanta: { power: 4, speed: 3, range: 3, toughness: 4, difficulty: 'Medium' },
   coil: { power: 3, speed: 4, range: 5, toughness: 2, difficulty: 'Hard' },
+  winch: { power: 3, speed: 3, range: 4, toughness: 4, difficulty: 'Medium' },
+  lumen: { power: 2, speed: 5, range: 2, toughness: 1, difficulty: 'Hard' },
   shunt: { power: 3, speed: 4, range: 3, toughness: 3, difficulty: 'Hard' },
   vanta: { power: 3, speed: 5, range: 2, toughness: 2, difficulty: 'Medium' },
   magna: { power: 4, speed: 2, range: 5, toughness: 3, difficulty: 'Medium' },
@@ -1403,7 +1405,10 @@ const TITLE_ITEMS: [string, string, string, string][] = [
   ['moves', '', 'How to Play', 'Controls, combat basics and move lists'],
 ];
 /** Panel order on the title band (alternating facing directions; the first two sit left of the menu). */
-const TITLE_ORDER = ['tether', 'aerin', 'shunt', 'vanta', 'basalt', 'magna', 'ember', 'rift', 'rime', 'hackle', 'wren', 'decibel', 'quanta', 'coil'].map((id) => charById(id));
+const TITLE_ORDER = ['tether', 'aerin', 'shunt', 'vanta', 'basalt', 'magna', 'ember', 'rift', 'rime', 'hackle', 'wren', 'decibel', 'quanta', 'coil', 'winch', 'lumen'].map((id) => charById(id));
+/** The band shows 8 of the roster at a time (16 panels are too thin): a different mix each time the title opens. */
+function pickTitleSet() { const pool = [...TITLE_ORDER]; const out: CharacterDef[] = []; while (out.length < 8 && pool.length) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]); return TITLE_ORDER.filter((c) => out.includes(c)); }
+let titleSet = pickTitleSet();
 /** Title menu: a letterboxed band of tall slanted duotone busts, with the menu in a dark gap between them. */
 function renderTitle() {
   const panel = (c: CharacterDef, i: number) => {
@@ -1417,7 +1422,7 @@ function renderTitle() {
       ${tutorial.offerHtml()}
       <div class="home-top">${prompts([['confirm', 'Select']])}<span class="home-tag">ROOFTOP · OVERPASS · NO WAY DOWN</span></div>
       <div class="home-band">
-        <div class="home-panels">${TITLE_ORDER.slice(0, 2).map(panel).join('')}<div class="home-gap"></div>${TITLE_ORDER.slice(2).map((c, i) => panel(c, i + 2)).join('')}</div>
+        <div class="home-panels">${titleSet.slice(0, 2).map(panel).join('')}<div class="home-gap"></div>${titleSet.slice(2).map((c, i) => panel(c, i + 2)).join('')}</div>
         <nav class="home-menu">
           <h1 class="chrome small"><b class="ch-sh" aria-hidden="true">BREAKLINE</b><b class="ch-tx">BREAK<span>LINE</span></b></h1>
           <div class="hm-list">${TITLE_ITEMS.map(([a, arg, label, sub]) => `<button class="hm-item" data-nav data-act="${a}"${arg ? ` data-arg="${arg}"` : ''}><span>${label}</span><small>${sub}</small></button>`).join('')}</div>
@@ -1907,7 +1912,7 @@ function act(a: string, arg?: string) {
     case 'mod': { const k = arg as keyof Mods; if (setup.mods[k]) delete setup.mods[k]; else setup.mods[k] = true; try { localStorage.setItem('bl.mods', JSON.stringify(setup.mods)); } catch { /* */ } rerender(); break; }
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
-    case 'title': if (replay) { replay = null; replayRep = null; replayBar.classList.remove('on'); keysHint.style.visibility = ''; } if (party.active) { party.close(); partyCfg = null; } arcadeEnd(); survivalEnd(); ffaPicking = false; if (setup.mode === 'ffa' || setup.mode === 'tag') setup.mode = 'cpu'; titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
+    case 'title': if (replay) { replay = null; replayRep = null; replayBar.classList.remove('on'); keysHint.style.visibility = ''; } if (party.active) { party.close(); partyCfg = null; } arcadeEnd(); survivalEnd(); ffaPicking = false; if (setup.mode === 'ffa' || setup.mode === 'tag') setup.mode = 'cpu'; titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; titleSet = pickTitleSet(); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
     case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;

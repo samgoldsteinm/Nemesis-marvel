@@ -38,17 +38,18 @@ Other end-to-end tests live in `tests/`; balance and asset tools in `tools/`.
   seasonal and lifetime rank, tiers and a leaderboard. Connections are peer-to-peer (WebRTC) with lockstep input.
 - **Training**, a **tutorial**, **fighter trials**, **rewards & stats**, and **replays** of offline fights.
 
-## Fighters (10)
+## Fighters (16)
 
-Basalt, Tether, Aerin Volt, Shunt, Vanta, Magna, Ember, Rift, Rime and Hackle. Each has a 3-hit chain, a power move,
-a running dash power, a charged power, a mobility attack, a power grapple, a passive trait, a CPU personality and two
-finishers. Move lists are in game under *How to Play → Fighters*; six more designs are in `CHARACTERS.md`.
+Basalt, Tether, Aerin Volt, Shunt, Vanta, Magna, Ember, Rift, Rime, Hackle, Wren, Decibel, Quanta, Coil, Winch and
+Lumen. Each has a chain combo, a power move, a running dash power, a charged power, a mobility attack, a power
+grapple, a passive trait, a CPU personality and two finishers. Move lists are in game under *How to Play → Fighters*; the newer eight's designs are in `CHARACTERS.md`.
 
 ## Controls
 
 | Action | Controller (Xbox layout) | Keyboard P1 | Touch |
 |---|---|---|---|
 | Move | Left stick / D-pad | WASD | Left stick |
+| Glide (Wren, in the air) | hold A | hold K | hold JUMP |
 | Attack | X | J | ATTACK |
 | Jump | A | K | JUMP |
 | Grab / throw | Y | L | GRAB |

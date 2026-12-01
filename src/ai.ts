@@ -39,11 +39,13 @@ const ESCAPE: Record<Difficulty, number> = { easy: 0.15, normal: 0.35, hard: 0.5
  * - decibel "Crowd control": keeps mid range, cones you back, screams when you're close or cornered.
  * - quanta  "Big and small": shrinks under your attacks, grows to punish, goes Full Scale up close.
  * - coil    "Keep away and snap": pokes from outside your reach with Long Arm, wraps you up from range.
+ * - winch   "Two-on-one": the drone shoots and dives while he closes in with the wrench.
+ * - lumen   "Untouchable": lightsteps out of attacks, flashes, punishes with fast strings.
  */
 export const PERSONALITY: Record<string, string> = {
   basalt: 'Grappler', aerin: 'Hit and run', shunt: 'Blink mixups', tether: 'Swing and snare',
   vanta: 'Relentless', magna: 'Junk thrower', ember: 'Burn pressure', rift: 'Portal tricks',
-  rime: 'Zone and freeze', hackle: 'Never back off', wren: 'Hit from above', decibel: 'Crowd control', quanta: 'Big and small', coil: 'Keep away and snap',
+  rime: 'Zone and freeze', hackle: 'Never back off', wren: 'Hit from above', decibel: 'Crowd control', quanta: 'Big and small', coil: 'Keep away and snap', winch: 'Two-on-one', lumen: 'Untouchable',
 };
 
 type Plan = {
@@ -525,6 +527,24 @@ export class CPU {
         }
         if (close && oOpen && mobReady && rnd < 0.25) { this.set('swing-kick', 14, { press: ['mobility', 'attack'] }); return true; }
         if (close && oOpen && o.state !== 'guard' && rnd < 0.35) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
+        return false;
+      }
+      case 'winch': {
+        // Two-on-one: drone shots from range, a Drone Strike when it's up, the wrench up close.
+        const droneUp = !!f.drone && f.drone.rebuildT <= 0 && f.drone.diveT <= 0;
+        if (droneUp && dist > 3 && dist < 10 && f.onGround && f.state === 'ground' && f.hasEnergy(30) && rnd < 0.2) { this.faceO(); this.set('drone-strike', 40, { hold: ['power', 'attack'], commit: true }); return true; }
+        if (dist > 3 && f.hasEnergy(12) && this.canShoot(o) && rnd < 0.5) { this.shot(); this.faceO(); this.set('drone-shot', 14, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (close && rnd < 0.55) { this.set('wrench', 30, { press: ['attack'], tapEvery: 8 }); return true; }
+        if (dist > 5 && dist < 9 && mobReady && oOpen && rnd < 0.25) { this.faceO(); this.set('hook', 20, { press: ['mobility', 'attack'] }); return true; }
+        return false;
+      }
+      case 'lumen': {
+        // Untouchable: lightstep out of incoming attacks, flash them, then a fast string.
+        if (dist < 3 && o.state === 'attack' && mobReady && f.hasEnergy(10) && rnd < 0.55) { this.set('lightstep', 12, { move: this.sideStep(), press: ['mobility', 'attack'] }); return true; }
+        if (dist < 4.5 && f.hasEnergy(14) && oOpen && rnd < 0.25) { this.faceO(); this.set('flash', 18, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (o.state === 'stunned' && close) { this.set('punish', 36, { press: ['attack'], tapEvery: 5 }); return true; }
+        if (dist < 8 && f.onGround && f.state === 'ground' && f.hasEnergy(32) && oOpen && rnd < 0.15) { this.faceO(); this.set('mirror-hall', 40, { hold: ['power', 'attack'], commit: true }); return true; }
+        if (close && rnd < 0.5) { this.set('jabs', 30, { press: ['attack'], tapEvery: 5 }); return true; }
         return false;
       }
       case 'quanta': {

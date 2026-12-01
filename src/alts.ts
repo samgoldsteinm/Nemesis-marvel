@@ -88,13 +88,21 @@ const AUTHORED: Record<string, { arcade: Authored; elite: Authored }> = {
     arcade: { name: 'Lime', paint: { top: 0x1a1a1a, chest: 0x7ad020, upper: 0x1a1a1a, sleeve: 0x7ad020, pants: 0x1a1a1a, calf: 0x7ad020, stripe: 0xa0ff40 }, glow: 0xa0ff40, joints: 0xa0ff40, hue: 70 },
     elite: { name: 'Ringmaster', paint: { top: 0x8a1018, chest: 0xd8a830, upper: 0x8a1018, sleeve: 0xd8a830, pants: 0x1a1a1e, calf: 0x8a1018, stripe: 0xffd040 }, glow: 0xffd040, joints: 0xffd040, hue: 20 },
   },
+  winch: {
+    arcade: { name: 'Rust', paint: { top: 0x6a3a1a, chest: 0x8a4a20, upper: 0x6a3a1a, sleeve: 0x8a4a20, pants: 0x4a2a14, calf: 0x3a200e, stripe: 0xff8a30 }, glow: 0xff8a30, joints: 0xff8a30, hue: -30 },
+    elite: { name: 'Clean-room White', paint: { top: 0xe8ecf0, chest: 0xd0d8e0, upper: 0xe8ecf0, sleeve: 0xd0d8e0, pants: 0xc8d0d8, calf: 0xb0b8c0, stripe: 0x60d0ff }, glow: 0x60d0ff, joints: 0x60d0ff, hue: 0 },
+  },
+  lumen: {
+    arcade: { name: 'Eclipse', paint: { top: 0x1a1420, chest: 0x3a1a5a, upper: 0x1a1420, sleeve: 0x3a1a5a, pants: 0x14101a, calf: 0x3a1a5a, stripe: 0xc080ff }, glow: 0xc080ff, joints: 0xc080ff, hue: 220 },
+    elite: { name: 'Prism', paint: { top: 0xe0f0ff, chest: 0x80e0ff, upper: 0xe0f0ff, sleeve: 0xff90d0, pants: 0xc0ffd0, calf: 0xfff090, stripe: 0xffffff }, glow: 0x80e0ff, joints: 0x80e0ff, hue: 120 },
+  },
   rift: {
     arcade: { name: 'Amethyst', paint: { top: 0x2e1a3e, chest: 0x46285e, upper: 0x2e1a3e, sleeve: 0x2e1a3e, pants: 0x1e1228, calf: 0x160e1e, boots: 0x100a14, belt: 0x5a3a20 }, glow: 0xc060ff, joints: 0xc060ff, hue: 140 },
     elite: { name: 'Ivory', paint: { top: 0xd8d0c0, chest: 0xe8e0d0, upper: 0xd8d0c0, sleeve: 0xd8d0c0, pants: 0xb8b0a0, calf: 0x9a9284, boots: 0x6a6458, belt: 0x8a2a2a, hair: 0xe8e4dc }, glow: 0xff4060, joints: 0xff4060, hue: -100 },
   },
 };
 /** Fighters whose paint.skin is real skin (kept by the universal schemes); the others are suits, fur or stone. */
-const HUMAN_SKIN = new Set(['aerin', 'shunt', 'magna', 'rift', 'rime', 'hackle', 'wren', 'decibel', 'quanta', 'coil']);
+const HUMAN_SKIN = new Set(['aerin', 'shunt', 'magna', 'rift', 'rime', 'hackle', 'wren', 'decibel', 'quanta', 'coil', 'winch', 'lumen']);
 
 const hsl = { h: 0, s: 0, l: 0 };
 const UNIVERSAL: Record<string, Universal> = {

@@ -201,6 +201,8 @@ const TEXTURE: Record<string, Palette> = {
   ember: (t, s) => { noise(t, 0.2 + s * 0.2, 'bandpass', 900, 0.7, 0.2 + s * 0.2, { f1: 300, drive: 0.5 }); for (let i = 0; i < 4; i++) noise(t + rnd(0.02, 0.2), 0.01, 'highpass', 5000, 1, 0.12); },
   rift: (t, s) => { tone(t, 220, 660, 0.1, 0.1, { type: 'triangle', send: 0.5 }); noise(t, 0.1, 'bandpass', 1200, 3, 0.1 + s * 0.08, { f1: 3000, send: 0.4 }); },
   rime: (t, s) => { tone(t, 2600, 1800, 0.12, 0.08 + s * 0.05, { type: 'sine', send: 0.5 }); noise(t, 0.06, 'highpass', 5000, 1, 0.14 + s * 0.08); },
+  winch: (t, s) => { metal(t, 520 + s * 80, 0.18, 0.18 + s * 0.1); },
+  lumen: (t, s) => { tone(t, 2400, 3600, 0.06, 0.08 + s * 0.05, { type: 'sine', send: 0.4 }); },
   quanta: (t, s) => { tone(t, 600 + s * 300, 200, 0.12, 0.12, { type: 'sine', send: 0.4 }); },
   coil: (t, s) => { tone(t, 300, 900, 0.1, 0.12 + s * 0.06, { type: 'triangle' }); },
   wren: (t, s) => { noise(t, 0.12, 'bandpass', 1600, 1.2, 0.18 + s * 0.1, { f1: 4200 }); },
@@ -307,6 +309,20 @@ const ABILITY: Record<string, Partial<Record<AbilityKind, Palette>>> = {
     dash: (t) => { for (let i = 0; i < 3; i++) tone(t + i * 0.12, 300, 900, 0.1, 0.2, { type: 'triangle' }); },
     charged: (t) => { tone(t, 150, 600, 0.5, 0.3, { type: 'triangle', send: 0.3 }); noise(t, 0.4, 'bandpass', 800, 1, 0.2); },
     mobility: (t) => { tone(t, 120, 1400, 0.3, 0.3, { type: 'triangle' }); },
+  },
+  winch: {
+    projectile: (t) => { tone(t, 1800, 600, 0.15, 0.15, { type: 'square', filter: ['bandpass', 1400, 3] }); noise(t, 0.1, 'highpass', 3000, 1, 0.15); },
+    power: (t) => { tone(t, 1800, 600, 0.15, 0.15, { type: 'square', filter: ['bandpass', 1400, 3] }); },
+    dash: (t) => { noise(t, 0.4, 'bandpass', 2500, 1, 0.3, { f1: 800 }); for (let i = 0; i < 6; i++) noise(t + i * 0.05, 0.02, 'highpass', 4000, 1, 0.12); },
+    charged: (t) => { tone(t, 300, 1200, 0.6, 0.25, { type: 'square', filter: ['bandpass', 1200, 2] }); },
+    mobility: (t) => { metal(t, 700, 0.2, 0.2); },
+  },
+  lumen: {
+    power: (t) => { tone(t, 3000, 5000, 0.2, 0.2, { type: 'sine', send: 0.6 }); noise(t, 0.2, 'highpass', 5000, 1, 0.2, { send: 0.5 }); },
+    projectile: (t) => { tone(t, 3000, 5000, 0.2, 0.2, { type: 'sine', send: 0.6 }); },
+    dash: (t) => { for (let i = 0; i < 4; i++) tone(t + i * 0.04, 2000 + i * 400, 3000 + i * 400, 0.06, 0.1, { type: 'sine', send: 0.4 }); },
+    charged: (t) => { for (let i = 0; i < 3; i++) tone(t + i * 0.15, 1500, 4000, 0.12, 0.18, { type: 'sine', send: 0.6 }); },
+    mobility: (t) => { tone(t, 1200, 4800, 0.12, 0.18, { type: 'sine', send: 0.5 }); },
   },
 };
 

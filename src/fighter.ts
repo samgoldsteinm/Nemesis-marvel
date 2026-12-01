@@ -211,6 +211,7 @@ export class Fighter {
   }
 
   dispose() {
+    if (this.droneMesh) { this.droneMesh.parent?.remove(this.droneMesh); this.droneMesh = null; }
     this.clearStatusFx();
     this.match.scene.remove(this.rig.root, this.shadowBlob, this.line, this.glow, this.contact);
     this.ribbon.dispose(this.match.scene);
@@ -274,7 +275,8 @@ export class Fighter {
     this.clearStatusFx();
     this.bleedT = 0;
     this.chillT = 0; this.berserkT = 0; this.regenPool = 0;
-    this.infEnergyT = 0; this.oneHitT = 0; this.hasteT = 0; this.dmgMul = 1; this.resist = 1; this.glideT = 0; this.size = 1; this.fullScaleT = 0;
+    this.infEnergyT = 0; this.oneHitT = 0; this.hasteT = 0; this.dmgMul = 1; this.resist = 1; this.glideT = 0; this.size = 1; this.fullScaleT = 0; this.ghostT = 0;
+    if (this.def.drone) this.drone = { pos: this.pos.clone().add(new THREE.Vector3(0, this.def.height + 0.4, 0)), vel: new THREE.Vector3(), rebuildT: 0, diveT: 0 };
     this.airJumped = false;
     this.airSwings = 0; this.recUsed = false; this.ledgeT = 0; this.snareImmune = 0;
     this.staticCount = 0;
@@ -308,11 +310,50 @@ export class Fighter {
     if (s !== 'lineGrab') this.lineTarget = null;
   }
 
+  // ======================================================================== Winch's drone
+  /** Hover over his shoulder; dive at the opponent and explode (Drone Strike); rebuild after being knocked out. */
+  private updateDrone(dt: number) {
+    const d = this.drone!, o = this.opp;
+    if (d.rebuildT > 0) {
+      d.rebuildT--;
+      if (d.rebuildT === 0) { d.pos.copy(this.pos).add(new THREE.Vector3(0, this.def.height + 0.4, 0)); this.match.fx.ring(d.pos.clone(), 0.6, 0x60d0ff, 0.3); }
+      return;
+    }
+    if (d.diveT > 0) {
+      d.diveT--;
+      const to = o.center.sub(d.pos);
+      if (to.length() < 0.9 && o.alive) {
+        // Boom: an explosion that launches.
+        this.match.fx.vfx?.explosion(d.pos.clone(), 1.4, false); this.match.fx.ring(d.pos.clone(), 2.2, 0x60d0ff, 0.4); sfx.explosion(0.9);
+        o.receiveHit(this, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 9, kbF: 12, kbU: 8, stun: 34, launch: true, heavy: true, breaksWalls: 40 }, to.setY(0).normalize(), { source: 'projectile' });
+        d.diveT = 0; d.rebuildT = 360;
+        return;
+      }
+      d.pos.addScaledVector(to.normalize(), 16 * dt);
+      if (d.diveT === 0) d.rebuildT = 0;
+      return;
+    }
+    const fwd = this.forward, right = new THREE.Vector3(fwd.z, 0, -fwd.x);
+    const home = this.pos.clone().addScaledVector(fwd, -0.3).addScaledVector(right, -0.6).add(new THREE.Vector3(0, this.def.height * this.size + 0.35 + Math.sin(this.tick * 0.12) * 0.08, 0));
+    d.pos.lerp(home, 0.18);
+  }
+  /** The drone was hit: it falls in sparks and rebuilds in 6 s. */
+  droneDown(by: Fighter) {
+    const d = this.drone;
+    if (!d || d.rebuildT > 0) return;
+    this.match.fx.sparksAt(d.pos.clone(), 18, 0x60d0ff, 6); this.match.fx.burstDebris(d.pos.clone(), 6, 0x8a929a, 3, 0.06);
+    sfx.block();
+    d.diveT = 0; d.rebuildT = 360;
+    this.say('DRONE DOWN');
+    void by;
+  }
+
   // ======================================================================== main tick
   update(dt: number) {
     this.tick++;
     this.t++;
     if (this.fullScaleT > 0) this.fullScaleT--;
+    if (this.drone) this.updateDrone(dt);
     if (this.size !== 1 || this.fullScaleT > 0 || this.move?.grow || this.state === 'pgrapple') {
       const m = this.state === 'attack' ? this.move : null;
       const goal = m?.grow && (m.growPhase !== 'startup' || this.t < m.startup) ? m.grow
@@ -421,6 +462,12 @@ export class Fighter {
   size = 1;
   /** Quanta's Full Scale: ticks left as a giant. */
   fullScaleT = 0;
+  /** Winch's drone (sim state): where it is, rebuild ticks left after being knocked out, dive ticks left. */
+  drone: { pos: THREE.Vector3; vel: THREE.Vector3; rebuildT: number; diveT: number } | null = null;
+  private droneMesh: THREE.Object3D | null = null;
+  /** Lumen: afterimage glow left where she stepped from (presentation; ticks left). */
+  ghostT = 0;
+  private ghostAt = new THREE.Vector3();
   /** Wren is gliding (sinking slowly with Jump held or after her recovery): the flying pose. */
   get gliding() { return this.def.recovery === 'glide' && this.state === 'air' && !this.onGround && this.vel.y <= -2.3 && (this.input.b.jump.down || this.glideT > 0); }
   /** Survival pickups (ticks left): unlimited energy, every hit floors a monster, faster movement and recovery. */
@@ -1187,6 +1234,41 @@ export class Fighter {
     if (m.special === 'frost') this.match.spawnProjectile(this, 'frost');
     if (m.special === 'slag') this.match.spawnProjectile(this, 'slag');
     if (m.special === 'feathers') for (const a of [-0.2, 0, 0.2]) this.match.spawnProjectile(this, 'feather', a);
+    if (m.special === 'droneShot') {
+      const d = this.drone;
+      if (d && d.rebuildT <= 0 && d.diveT <= 0) { this.match.spawnProjectile(this, 'spark', 0, d.pos.clone()); this.match.fx.flash(d.pos, 0.5, 0x60d0ff, 0.1); }
+      else this.match.spawnProjectile(this, 'spark');
+    }
+    if (m.special === 'droneStrike') {
+      const d = this.drone;
+      if (d && d.rebuildT <= 0 && d.diveT <= 0) { d.diveT = 90; this.say('DRONE STRIKE'); sfx.zap(); } else this.noPower();
+    }
+    if (m.special === 'flash') {
+      // A burst of light: anyone close who is looking at her is stunned for a moment.
+      this.match.fx.flash(this.center, 3.5, 0xfff4c0, 0.25); this.match.fx.screenFlash = Math.max(this.match.fx.screenFlash, 0.25); sfx.zap();
+      const o = this.opp, to = this.pos.clone().sub(o.pos).setY(0), dist = to.length();
+      if (o.alive && dist < 6.5 && (dist < 0.5 || to.normalize().dot(o.forward) > 0.3) && !['teleport', 'out', 'finished', 'grabbed'].includes(o.state)) {
+        const r = o.receiveHit(this, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 1, kbF: 1, kbU: 0, stun: 24 }, to.clone().negate(), { source: 'area' });
+        if (r === 'hit' && o.alive && o.snareImmune <= 0) { o.setState('stunned'); o.stun = 30; o.snareImmune = 30 + 60; o.say('BLINDED'); }
+      }
+    }
+    if (m.special === 'lightstep') {
+      // An instant dash (toward the stick, else forward) that leaves an afterimage glow behind.
+      const wish = this.wishDir();
+      const dir = wish.lengthSq() > 0.2 ? wish.normalize() : this.forward.clone().setY(0).normalize();
+      this.ghostAt.copy(this.pos); this.ghostT = 60;
+      this.match.fx.flash(this.center, 1.4, 0xfff4c0, 0.15);
+      // Toward someone ahead: stop just short of them, so the kick out of the step lands.
+      const o = this.opp, toO = o.pos.clone().sub(this.pos).setY(0), dO = toO.length();
+      const step = o.alive && dO < 6 && dO > 0.1 && toO.clone().normalize().dot(dir) > 0.7 ? Math.max(0, dO - 1.2) : 4.2;
+      const dest = this.pos.clone().addScaledVector(dir, step);
+      if (!this.match.arena.enclosed || this.match.arena.inside(dest.x, dest.z)) {
+        for (let i = 0; i <= 8; i++) this.match.fx.trail(this.pos.clone().lerp(dest, i / 8).setY(this.pos.y + 1.0), 0xffd870, 0.14, 0.35);
+        this.pos.copy(dest); this.match.arena.pushOut(this.pos, this.def.radius, this.def.height);
+      }
+      this.invuln = Math.max(this.invuln, 10);
+      sfx.teleport();
+    }
     if (m.special === 'fullScale') { this.fullScaleT = 240; this.say('FULL SCALE'); this.match.fx.ring(this.pos.clone(), 3.2, 0x20e0d0, 0.5); this.match.fx.shake = Math.max(this.match.fx.shake, 0.7); sfx.shock(); }
     if (m.special === 'wrap') {
       // Wrap Up: arms shoot out 5 m; anyone in front gets wrapped (his power grapple) wherever they are.
@@ -1692,6 +1774,18 @@ export class Fighter {
           sfx.wallBreak();
           o.chillT = 180;
           release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 12, kbF: 13, kbU: 7, stun: 40, launch: true, heavy: true, breaksWalls: 60 });
+        }
+        break;
+      }
+      case 'fullService': {
+        // The drone pins them (zaps), a wrench uppercut, the drone dives in.
+        o.pos.lerp(this.pos.clone().addScaledVector(fwd, 1.1), 0.4);
+        o.yaw = this.yaw + Math.PI;
+        const dp = this.drone && this.drone.rebuildT <= 0 ? this.drone.pos : null;
+        if (t >= 6 && t < 26 && t % 5 === 0) { if (dp) fx.vfx?.zap(dp.clone(), o.center, 0x9fe8ff, 0.06, 0.12); o.applyDamage(2, 1); o.hitFlash = 3; sfx.zap(); }
+        if (t === 34) {
+          fx.vfx?.explosion(o.center, 0.8, false); fx.ring(o.pos.clone(), 2.4, 0x60d0ff, 0.4); fx.shake = 0.9; sfx.explosion(0.7);
+          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 11, kbF: 9, kbU: 13, stun: 42, launch: true, heavy: true, breaksWalls: 50 });
         }
         break;
       }
@@ -2604,7 +2698,7 @@ export class Fighter {
       case 'recover': pose = P.air(2); break;
       case 'finisher': pose = finisherPose(this.def.id, this.t, time); rate = 22; break;
       case 'powerCharge': pose = this.t < 18 ? P.charge(time) : P.clapW(); rate = 14; break;
-      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' || this.def.powerGrapple === 'boneSplit' ? P.crossS() : this.def.powerGrapple === 'iceCoffin' || this.def.powerGrapple === 'pointBlank' || this.def.powerGrapple === 'wrapSqueeze' ? P.shoot() : this.def.powerGrapple === 'giantSlam' ? (this.t < 30 ? P.holdOver() : P.slamS()) : P.teleport(); rate = 20; break;
+      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' || this.def.powerGrapple === 'boneSplit' ? P.crossS() : this.def.powerGrapple === 'iceCoffin' || this.def.powerGrapple === 'pointBlank' || this.def.powerGrapple === 'wrapSqueeze' || this.def.powerGrapple === 'fullService' ? P.shoot() : this.def.powerGrapple === 'giantSlam' ? (this.t < 30 ? P.holdOver() : P.slamS()) : P.teleport(); rate = 20; break;
       case 'finished': pose = P.launched(); break;
       case 'counter': case 'countered': pose = P.guard(time, h); break;
       case 'ko': pose = this.onGround ? P.down() : P.launched(); rate = 10; break;
@@ -2625,6 +2719,23 @@ export class Fighter {
       this.pairClock = Math.abs(this.pairClock - want) > 0.25 ? want : THREE.MathUtils.clamp(this.pairClock + dt, want - 1 / 60, want + 1 / 60);
     }
     if (this.size !== this.sizeShown) { this.sizeShown = this.size; this.rig.root.scale.setScalar(this.size); }
+    if (this.drone) {
+      if (!this.droneMesh) {
+        const m = this.rig.root.getObjectByName('winchDrone');
+        if (m) { this.match.scene.add(m); m.scale.setScalar(1.6); this.droneMesh = m; }
+        else { const g = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe8c020, emissive: 0x60d0ff, emissiveIntensity: 0.4 })); this.match.scene.add(g); this.droneMesh = g; }
+      }
+      const dm = this.droneMesh!;
+      dm.visible = this.drone.rebuildT <= 0 && this.rig.root.visible && this.state !== 'out';
+      dm.position.copy(this.drone.pos);
+      dm.rotation.y = this.yaw + (this.drone.diveT > 0 ? this.tick * 0.6 : 0);
+      if (this.drone.diveT > 0 && this.tick % 2 === 0) this.match.fx.trail(this.drone.pos, 0x60d0ff, 0.12, 0.3);
+    }
+    if (this.ghostT > 0) {
+      this.ghostT--;
+      // The afterimage: a fading column of light where she stood.
+      if (this.ghostT % 2 === 0) for (let i = 0; i < 5; i++) this.match.fx.wisp(this.ghostAt.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.15 + i * 0.38, (Math.random() - 0.5) * 0.35)), new THREE.Color(0xffe8a0).multiplyScalar(0.6 + this.ghostT / 60), 0.7);
+    }
     if (this.skinned) {
       const play = this.clipFor() as (ClipPlay & { durTicks?: number }) | null;
       // One-shot clips are time-fitted to the gameplay duration of the state.
@@ -2848,6 +2959,10 @@ const STYLE: Record<string, AnimStyle> = {
     moves: { slagSpit: 'Spell_Simple_Shoot', slagSpitAir: 'Spell_Simple_Shoot', spitBurst: 'Spell_Simple_Shoot', spitVolley: 'Spell_Simple_Shoot', counter: 'Melee_Hook' } },
   brute: { idle: 'Idle_Loop', idleSpeed: 0.6, chain: ['M_BodyPunch', 'Melee_Hook', 'Sword_Attack'], run: 'M_Knee', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', locoScale: 0.8,
     moves: { bruteSlam: 'M_Stomp', bruteQuake: 'M_Stomp', counter: 'M_Elbow' } },
+  winch: { idle: 'Idle_Loop', idleSpeed: 1.1, chain: ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C'], run: 'Sword_Attack', dash: 'Slide_Start', victory: 'Idle_FoldArms_Loop',
+    moves: { counter: 'M_Elbow', droneShot: 'Spell_Simple_Shoot', droneShotAir: 'Spell_Simple_Shoot', droneStrike: 'Spell_Simple_Shoot', grappleHook: 'Spell_Simple_Shoot', sparkSlide: 'Slide_Start' } },
+  lumen: { idle: 'M_GuardStance', idleSpeed: 1.4, chain: ['Punch_Jab', 'Punch_Cross', 'Punch_Jab', 'M_Cross_L', 'M_Roundhouse_R'], run: 'M_Roundhouse_R', dash: 'Sword_Dash', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,
+    moves: { counter: 'M_SpinKick', flash: 'Spell_Simple_Shoot', flashAir: 'Spell_Simple_Shoot', lightstep: 'M_SideKick', mirrorHall: 'Zombie_Scratch' } },
   quanta: { idle: 'M_GuardStance', idleSpeed: 0.9, chain: ['Punch_Jab', 'M_Cross_R', 'M_Uppercut'], run: 'Punch_Cross', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop',
     moves: { counter: 'M_Hook_L', titanFist: 'M_Cross_R', shrinkSlip: 'M_Uppercut', fullScale: 'M_Stomp', giantDrop: 'M_Stomp' } },
   coil: { idle: 'M_GuardStance', idleSpeed: 1.3, chain: ['Punch_Jab', 'Melee_Hook', 'M_Uppercut_L'], run: 'M_FrontKick', dash: 'Sword_Dash', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,

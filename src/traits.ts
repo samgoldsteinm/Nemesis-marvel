@@ -13,5 +13,7 @@ export const TRAITS: Record<string, { name: string; desc: string }> = {
   decibel: { name: 'Feedback', desc: 'Her sound goes through guards: blocking a cone or the scream still costs stamina.' },
   quanta: { name: 'Mass Shift', desc: 'While giant, every hit he lands knocks down, he barely moves when hit and he can\'t be grabbed.' },
   coil: { name: 'Elastic', desc: 'His ledge recovery stretches twice as far as anyone else\'s.' },
+  winch: { name: 'Two-on-One', desc: 'His drone follows him, fires his Drone Shots and lifts him back from launches. Hit it to knock it out for 6 s.' },
+  lumen: { name: 'Afterimage', desc: 'Her Lightstep leaves an afterimage and makes her untouchable for a moment.' },
   rift: { name: 'Portal Guard', desc: 'Projectiles that hit her guard vanish into a portal and fly back at the shooter.' },
 };

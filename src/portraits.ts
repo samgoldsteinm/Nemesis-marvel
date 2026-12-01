@@ -25,6 +25,8 @@ const POSE: Record<string, [string, number]> = {
   decibel: ['Spell_Simple_Shoot', 0.3],
   quanta: ['Idle_FoldArms_Loop', 0.7],
   coil: ['Idle_Shield_Loop', 0.5],
+  winch: ['Idle_Loop', 0.6],
+  lumen: ['Spell_Simple_Idle_Loop', 0.4],
 };
 
 /**
@@ -50,6 +52,8 @@ const FACE: Record<string, FaceShot> = {
   decibel: { az: -0.45, el: -0.08, dist: 0.95, roll: -0.18, head: { yaw: -0.25, pitch: -0.1, roll: -0.12 } }, // chin up, mid-shout
   quanta: { az: 0.4, el: 0.02, dist: 0.95, head: { yaw: 0.25, pitch: 0.02, roll: 0 } },                     // visor 3/4, smug
   coil: { az: -0.65, el: 0.06, dist: 0.95, roll: 0.2, head: { yaw: -0.35, pitch: -0.05, roll: 0.15 } },     // head cocked, grinning
+  winch: { az: -0.35, el: 0.02, dist: 0.95, head: { yaw: -0.2, pitch: 0.04, roll: 0.05 } },                  // goggles up, squinting
+  lumen: { az: 0.5, el: 0.06, dist: 0.95, roll: 0.08, head: { yaw: 0.3, pitch: -0.06, roll: 0.06 } },        // serene 3/4 under the halo
 };
 
 /** Title-menu busts (tall slanted panels): head and shoulders, each fighter facing its own way. Same fields as FACE. */
@@ -69,6 +73,8 @@ const BUST: Record<string, FaceShot> = {
   decibel: { az: -0.5, el: -0.06, dist: 2.1, head: { yaw: -0.3, pitch: -0.08, roll: 0 } },
   quanta: { az: 0.45, el: 0.0, dist: 2.1, head: { yaw: 0.25, pitch: 0.0, roll: 0 } },
   coil: { az: -0.7, el: 0.04, dist: 2.1, roll: 0.1, head: { yaw: -0.35, pitch: -0.04, roll: 0.1 } },
+  winch: { az: -0.4, el: 0.0, dist: 2.1, head: { yaw: -0.2, pitch: 0.02, roll: 0 } },
+  lumen: { az: 0.55, el: 0.04, dist: 2.1, roll: 0.05, head: { yaw: 0.3, pitch: -0.04, roll: 0.05 } },
 };
 
 export const portraits = new Map<string, string>();

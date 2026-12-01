@@ -23,7 +23,7 @@ export interface HitSpec {
 export type Special =
   | 'thunderclap' | 'groundPound' | 'bolt' | 'snare' | 'pulse' | 'blinkStrike' | 'counter' | 'dash'
   | 'quake' | 'tripleSnare' | 'bigbolt' | 'mines' | 'slingshot' | 'propSwing'
-  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag' | 'feathers' | 'cone' | 'scream' | 'fullScale' | 'wrap';
+  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag' | 'feathers' | 'cone' | 'scream' | 'fullScale' | 'wrap' | 'droneShot' | 'droneStrike' | 'flash' | 'lightstep';
 
 /** Which limb draws the strike swoosh. */
 export type Limb = 'rh' | 'lh' | 'rf' | 'lf' | 'both';
@@ -50,7 +50,7 @@ export interface MoveDef {
   stretch?: number;
 }
 
-export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam' | 'iceCoffin' | 'boneSplit' | 'pointBlank' | 'giantSlam' | 'wrapSqueeze';
+export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam' | 'iceCoffin' | 'boneSplit' | 'pointBlank' | 'giantSlam' | 'wrapSqueeze' | 'fullService';
 
 export interface CharacterDef {
   id: string;
@@ -108,6 +108,8 @@ export interface CharacterDef {
   armored?: boolean;
   /** Coil: his ledge recovery reaches twice as far (an arm stretches to the edge). */
   longReach?: boolean;
+  /** Winch: a companion drone (Fighter.drone) that follows him, shoots, dives and can be knocked out. */
+  drone?: boolean;
   adorn?: (b: SkinnedBody, rig: Rig) => THREE.MeshStandardMaterial[];
 }
 
@@ -1177,7 +1179,114 @@ const coil: CharacterDef = {
   build: genericBuild(0x2a2a2e, 0x3a2a1a, 0xff7a1a),
 };
 
-export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift, rime, hackle, wren, decibel, quanta, coil];
+// ------------------------------------------------------------------ WINCH — tinkerer with a drone
+const winch: CharacterDef = {
+  id: 'winch',
+  name: 'WINCH',
+  title: 'The Tinkerer',
+  blurb: 'A crane mechanic with a scrap-built drone: it shoots from wherever it hovers and dives in to explode.',
+  color: '#e8c020',
+  recovery: 'ground',
+  lift: 2,
+  speed: 6.2,
+  jumpV: 11,
+  weight: 1.05,
+  heavy: 0.3,
+  radius: 0.5,
+  height: 1.92,
+  durability: 1.05,
+  fxColor: 0x60d0ff,
+  drone: true,
+  longReach: true,
+  proportions: { thigh: 0.53, shin: 0.51, torso: 0.66, shoulderW: 0.62, hipW: 0.31, upperArm: 0.36, foreArm: 0.35, neck: 0.1 },
+  moves: {
+    chain: [{ ...jab(5, 1.05), id: 'wrench1', limb: 'rh', strike: P.crossS }, { ...cross(6, 1.1), id: 'wrench2' }, launcher(9, 1.15, 8, 9, { id: 'wrenchUp' })],
+    airRise: airRise(6),
+    airDive: airDive(8),
+    mobilityAtk: {
+      id: 'grappleHook', name: 'Grapple Hook', limb: 'rh', wind: P.shoot, strike: P.jabS, startup: 7, active: 10, recovery: 14, lunge: 17, energy: 10,
+      hit: { fwd: 0.9, up: 1.1, radius: 0.9, stamina: 8, health: 3, kbF: 10, kbU: 5, stun: 26, launch: true, heavy: true, breaksWalls: 30 },
+    },
+    power: { id: 'droneShot', name: 'Drone Shot', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 6, active: 2, recovery: 12, energy: 12, special: 'droneShot', airOk: true },
+    powerAir: { id: 'droneShotAir', name: 'Drone Shot', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 6, active: 2, recovery: 10, energy: 12, special: 'droneShot', airOk: true },
+    counter: counter(),
+    runAttack: {
+      id: 'wrenchRun', name: 'Wrench Swing', limb: 'rh', wind: P.crossW, strike: P.crossS, startup: 6, active: 6, recovery: 12, lunge: 8,
+      hit: { fwd: 1.0, up: 1.2, radius: 0.9, stamina: 8, health: 2, kbF: 9, kbU: 3, stun: 24 },
+    },
+    dashPower: {
+      id: 'sparkSlide', name: 'Spark Slide', limb: 'rf', wind: P.evade, strike: P.diveS, startup: 6, active: 14, recovery: 16, lunge: 15, energy: 18,
+      hit: { fwd: 0.9, up: 0.5, radius: 1.0, stamina: 10, health: 7, kbF: 10, kbU: 8, stun: 32, launch: true, heavy: true, breaksWalls: 40 },
+    },
+    chargePower: { id: 'droneStrike', name: 'Drone Strike', limb: 'rh', wind: P.charge.bind(null, 0), strike: P.shoot, startup: 6, active: 2, recovery: 14, energy: 18, special: 'droneStrike' },
+  },
+  powerGrapple: 'fullService',
+  sheet: {
+    mobility: 'LB: Sprint · LB+X Grapple Hook',
+    power: 'RT+X: Drone Shot (fires from the drone) · running RT+X: Spark Slide · hold RT+X: Drone Strike (the drone dives in and explodes; rebuilds in 6 s)',
+    grapple: 'Lifts every prop. RT+Y: Full Service.',
+    finisher: 'Full Service — the drone pins them, a wrench uppercut, then the drone dives in',
+    weakness: 'Without the drone he is a slow brawler: knock it out of the air (hit it) and press him.',
+    moves: [['X X X', 'Wrench, wrench, wrench uppercut'], ['X (running)', 'Wrench Swing'], ['RT+X', 'Drone Shot — the drone fires a bolt'], ['RT+X (running)', 'Spark Slide'], ['Hold RT+X', 'Drone Strike — the drone dives in and explodes'], ['LB+X', 'Grapple Hook'], ['RT+Y', 'Full Service'], ['Passive', 'The drone lifts him back from a launch (long ledge recovery)']],
+  },
+  build: genericBuild(0x3a3a2a, 0xe8c020, 0x60d0ff),
+};
+
+// ------------------------------------------------------------------ LUMEN — light speed, afterimages
+const lumen: CharacterDef = {
+  id: 'lumen',
+  name: 'LUMEN',
+  title: 'The Afterimage',
+  blurb: 'So fast she leaves copies of herself: flash-dashes, blinding light and a hall of mirrors that cuts through you.',
+  color: '#ffd870',
+  recovery: 'teleport',
+  lift: 0,
+  speed: 7.2,
+  jumpV: 12,
+  weight: 0.8,
+  heavy: 0,
+  radius: 0.42,
+  height: 1.8,
+  durability: 0.85,
+  fxColor: 0xffd870,
+  proportions: { thigh: 0.52, shin: 0.5, torso: 0.6, shoulderW: 0.5, hipW: 0.28, upperArm: 0.33, foreArm: 0.31, neck: 0.11 },
+  moves: {
+    chain: [{ ...jab(3, 0.95), id: 'ljab1', startup: 4 }, { ...cross(3, 0.95), id: 'ljab2', startup: 4 }, { ...jab(3, 0.95), id: 'ljab3', startup: 4 }, { ...cross(3, 1.0), id: 'ljab4', startup: 4 }, launcher(7, 1.05, 8, 10, { id: 'flashKick', limb: 'rf', wind: P.upperW, strike: P.kickS, startup: 7 })],
+    airRise: airRise(5),
+    airDive: airDive(7),
+    mobilityAtk: {
+      id: 'lightstep', name: 'Lightstep', limb: 'rf', wind: P.teleport, strike: P.kickS, startup: 3, active: 6, recovery: 10, energy: 10, special: 'lightstep',
+      hit: { fwd: 0.9, up: 1.1, radius: 0.85, stamina: 7, health: 3, kbF: 10, kbU: 5, stun: 26, launch: true, heavy: true },
+    },
+    power: { id: 'flash', name: 'Flash', limb: 'both', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 8, active: 2, recovery: 14, energy: 14, special: 'flash' },
+    powerAir: { id: 'flashAir', name: 'Flash', limb: 'both', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 7, active: 2, recovery: 12, energy: 14, special: 'flash', airOk: true },
+    counter: counter(),
+    runAttack: {
+      id: 'lightRun', name: 'Light Kick', limb: 'lf', wind: P.crossW, strike: P.kickS, startup: 4, active: 6, recovery: 10, lunge: 10,
+      hit: { fwd: 0.9, up: 1.1, radius: 0.85, stamina: 6, health: 1, kbF: 8, kbU: 3, stun: 22 },
+    },
+    dashPower: {
+      id: 'prismRush', name: 'Prism Rush', limb: 'both', wind: P.evade, strike: P.jabS, startup: 5, active: 16, recovery: 14, lunge: 19, energy: 18,
+      hit: { fwd: 1.0, up: 1.2, radius: 1.0, stamina: 11, health: 7, kbF: 13, kbU: 6, stun: 32, launch: true, heavy: true, breaksWalls: 50 },
+    },
+    chargePower: {
+      id: 'mirrorHall', name: 'Mirror Hall', limb: 'both', wind: P.evade, strike: P.jabS, startup: 6, active: 24, recovery: 16, energy: 18, special: 'shadeRend',
+      hit: { fwd: 0, up: 1.0, radius: 1.0, stamina: 9, health: 7, kbF: 12, kbU: 8, stun: 34, launch: true, heavy: true, breaksWalls: 40 },
+    },
+  },
+  powerGrapple: 'portalDrop',
+  sheet: {
+    mobility: 'LB+direction: light-hop · LB+X Lightstep (an instant dash that leaves an afterimage)',
+    power: 'RT+X: Flash (stuns them if they are facing her) · running RT+X: Prism Rush · hold RT+X: Mirror Hall (afterimages cut through them three times)',
+    grapple: 'Lifts light props only. RT+Y: Starfall (drops them from the sky).',
+    finisher: 'Exposure — a blinding flash, then a strike from every afterimage at once',
+    weakness: 'The lowest damage per hit in the cast and light: big hits send her far.',
+    moves: [['X X X X X', 'Four fast jabs into a flash kick'], ['X (running)', 'Light Kick'], ['RT+X', 'Flash — stuns them if they face her'], ['RT+X (running)', 'Prism Rush'], ['Hold RT+X', 'Mirror Hall — three afterimage strikes'], ['LB+X', 'Lightstep'], ['RT+Y', 'Starfall'], ['Passive', 'Lightstep leaves an afterimage; she is untouchable mid-step']],
+  },
+  build: genericBuild(0xf4f0e8, 0xc8a040, 0xffd870),
+};
+
+export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift, rime, hackle, wren, decibel, quanta, coil, winch, lumen];
 // Character designs (painted bodies, clothes, hair, creatures) live in looks.ts.
 for (const c of ROSTER) { const l = LOOKS[c.id]; if (l) { c.look = l.look; c.adorn = l.adorn; } }
 export function charById(id: string) {

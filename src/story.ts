@@ -202,6 +202,32 @@ export const STORY: Record<string, Story> = {
     boss: ["The crack made you. It can unmake you.", "Then it should have made me less flexible."],
     ending: { text: "At the bottom of the Foundry, Coil found the same green glow that had soaked the chemical yards. He wrapped the core up tight until it went still, then let go, and stayed exactly as stretchy as before.", line: "Some questions don't need answers. They need a hug." },
   },
+  winch: {
+    premise: "Winch keeps the Foundry cranes running, and he knows exactly what the core did to them: twisted steel and engines that run hot with nothing in the tank. He built a drone to find out why.",
+    fights: [
+      ["Your little machine can't keep up with me.", "It doesn't need to, Lumen. It just needs to be in the way."],
+      ["Metal and gears. I prefer things that bleed.", "Then you'll hate my drone, Hackle."],
+      ["Your drone is mostly iron. That makes it mine.", "Hands off my kit, Magna."],
+      ["Gadgets! I love gadgets. Can I stretch it?", "Absolutely not, Coil."],
+      ["Your cranes burn up there. I've seen it.", "Then help me cool them down, Ember. Or get out of my way."],
+      ["Your drone keeps finding me. Clever.", "Clever's my whole thing, Shunt."],
+    ],
+    boss: ["Rust. Scrap. You are made of what I left behind.", "And I'm here to put you out of service."],
+    ending: { text: "Winch climbed into the Foundry's biggest crane, swung the hook over the core and let the drone guide it down. The core cracked like an old engine block. By morning every crane in the city ran cool again.", line: "Job done. Who's buying lunch?" },
+  },
+  lumen: {
+    premise: "Light doesn't escape the Foundry core. It goes in and never comes out. Lumen, who moves so fast she leaves copies of herself behind, wants to know why.",
+    fights: [
+      ["My drone's been tracking you all night.", "It's been tracking where I was, Winch."],
+      ["I can open a door wherever you're going.", "You'll have to guess where that is first, Rift."],
+      ["Fast isn't the same as here.", "Neither is blinking, Shunt."],
+      ["Lightning is light too, you know.", "Then you know how fast I am, Aerin."],
+      ["Can you outrun sound, little spark?", "I outran it years ago, Decibel."],
+      ["I fly. You just run very quickly.", "Close enough, Wren."],
+    ],
+    boss: ["Light comes to me and does not leave.", "Then I'll be the first light that does."],
+    ending: { text: "Lumen ran straight into the core and out the other side, faster than it could hold her. The light it had swallowed for years came pouring out behind her, and for one night the Foundry shone like noon.", line: "Found it. It just needed a way out." },
+  },
 };
 
 // ------------------------------------------------------------------ dialogue on the versus card

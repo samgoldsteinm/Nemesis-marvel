@@ -19,6 +19,7 @@ const PROJ: Record<ProjKind, { speed: number; color: number; scale: number; trai
   frost: { speed: 27, color: 0xcff6ff, scale: 1.3, trail: 0x9fe8ff, light: 0x9fe8ff },
   slag: { speed: 16, color: 0xb0ff50, scale: 1.6, trail: 0x6acc20, light: 0x9aff40 },
   feather: { speed: 32, color: 0xffb0d8, scale: 0.9, trail: 0xff4fa0, light: 0xff4fa0 },
+  spark: { speed: 30, color: 0x9fe8ff, scale: 1.1, trail: 0x60d0ff, light: 0x60d0ff },
 };
 const FIRE_COL = new THREE.Color(0xff7a2a);
 
@@ -35,7 +36,7 @@ export type FeelEvent =
   | { kind: 'ko' | 'ringout'; victim: Fighter; by: Fighter; final: boolean }
   | { kind: 'finisher'; victim: Fighter; by: Fighter; final: boolean };
 
-export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift' | 'frost' | 'slag' | 'feather';
+export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift' | 'frost' | 'slag' | 'feather' | 'spark';
 interface Projectile {
   kind: ProjKind;
   owner: Fighter;
@@ -407,6 +408,8 @@ export class Match {
       if (m.id === 'talonDive' && (r === 'hit' || r === 'block')) { att.vel.y = 10; att.vel.x *= 0.4; att.vel.z *= 0.4; att.move = null; att.setState('air'); }
     }
     if (landed) att.moveHitDone = true;
+    // Winch's drone can be swatted out of the air.
+    for (const g of this.fighters) if (g !== att && g.drone && g.drone.rebuildT <= 0 && g.drone.pos.distanceTo(c) < spec.radius * k + 0.35) g.droneDown(att);
     this.meleeVsScenery(att, c, spec);
   }
 
@@ -592,6 +595,9 @@ export class Match {
         } else if (p.kind === 'bigbolt') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 12, kbF: 10, kbU: 7, stun: 34, launch: true, heavy: true }, dir, { source: 'projectile' });
           this.fx.flash(p.pos, 1.4, 0xc9a8ff, 0.2);
+        } else if (p.kind === 'spark') {
+          f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 4, kbF: 4, kbU: f.onGround ? 0 : 5, stun: 18, launch: !f.onGround }, dir, { source: 'projectile' });
+          this.fx.sparksAt(p.pos, 12, 0x9fe8ff, 6);
         } else if (p.kind === 'feather') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 3, health: 2, kbF: 3, kbU: f.onGround ? 0 : 3, stun: 14, launch: !f.onGround }, dir, { source: 'projectile' });
           this.fx.sparksAt(p.pos, 8, 0xffb0d8, 4);

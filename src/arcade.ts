@@ -36,6 +36,7 @@ export const LADDERS: Record<string, string[]> = {
   rime: ['hackle', 'ember', 'tether', 'magna', 'shunt', 'vanta'], hackle: ['vanta', 'rime', 'rift', 'aerin', 'magna', 'ember'],
   wren: ['decibel', 'tether', 'aerin', 'rime', 'rift', 'vanta'], decibel: ['wren', 'ember', 'shunt', 'hackle', 'magna', 'tether'],
   quanta: ['coil', 'hackle', 'aerin', 'shunt', 'magna', 'ember'], coil: ['wren', 'ember', 'tether', 'rime', 'vanta', 'rift'],
+  winch: ['lumen', 'hackle', 'magna', 'coil', 'ember', 'shunt'], lumen: ['winch', 'rift', 'shunt', 'aerin', 'decibel', 'wren'],
 };
 export function ladderFor(player: string, tier: Tier): Rung[] {
   const ids = ROSTER.map((c) => c.id);
@@ -81,6 +82,8 @@ const TAUNT: Record<string, string> = {
   decibel: 'Hope you like loud, {p}. This ladder is my stage.',
   quanta: 'Every rung gets bigger, {p}. So do I.',
   coil: "I can reach the top from here, {p}. Can you?",
+  winch: 'Two of us, one of you, {p}. Do the maths.',
+  lumen: 'You are chasing an afterimage, {p}.',
 };
 const BOSS_TAUNT = 'The core is open, {p}. Nothing that climbs this high comes down whole.';
 export function tauntFor(r: Rung, player: string) { return (r.boss ? BOSS_TAUNT : TAUNT[r.opp] ?? 'Step up.').replace('{p}', charById(player).name); }

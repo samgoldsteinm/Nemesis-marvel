@@ -83,6 +83,16 @@ const LINES: Record<string, Line[]> = {
     'No bones about it. Well, bendy ones.',
     "I can hit you from over here. And here. And here.",
   ],
+  winch: [
+    "Two against one, {o}. Me and the drone.",
+    'Built it from scrap. Built you a beating too.',
+    'Every machine breaks down. You first.',
+  ],
+  lumen: [
+    "You won't see me, {o}. Only where I was.",
+    'Light travels fast. I travel faster.',
+    'Blink and you have already lost.',
+  ],
 };
 /** Matchup-specific openers (attacker → defender). */
 const VERSUS: Record<string, string> = {
@@ -102,6 +112,8 @@ const VERSUS: Record<string, string> = {
   'decibel>wren': 'Birds scatter when I sing, Wren.',
   'quanta>coil': "Stretch all you like, Coil. I'll just get bigger.",
   'coil>quanta': 'Big target, Quanta. Easy to reach.',
+  'winch>lumen': "My drone tracks light, Lumen. Let's test it.",
+  'lumen>winch': 'Your little machine can follow me if it likes, Winch.',
 };
 
 /** Victory follow-ups: what the winner says at the end, paying off the intro line they opened with. */
@@ -175,6 +187,16 @@ const FOLLOW: Record<string, string[]> = {
     'Snapped back, {o}. Like a rubber band.',
     'Long day, longer arms.',
     'Ta-da! The audience goes wild.',
+  ],
+  winch: [
+    'Diagnosis, {o}: totally wrecked.',
+    'Good work, buddy. Drone gets the credit.',
+    'Fixed. Well, broken. Same thing today.',
+  ],
+  lumen: [
+    'Too slow, {o}. Always too slow.',
+    'You were fighting my shadow the whole time.',
+    'Light out.',
   ],
 };
 /** Breakthrough lines (the attacker's close-up after knocking someone through a wall into the next zone). Voiced as
@@ -250,6 +272,16 @@ const BREAK: Record<string, string[]> = {
     'Boing. Next room.',
     "Hold that pose. I'll be right there.",
   ],
+  winch: [
+    'Demolition job, {o}. No charge.',
+    'Next room. Drone, keep up.',
+    'That wall was load-bearing. Oops.',
+  ],
+  lumen: [
+    'Through the wall, {o}. I was already there.',
+    'A new room to shine in.',
+    'Light goes through glass. You go through walls.',
+  ],
 };
 /** Follow-ups for the matchup openers. */
 const VERSUS_FOLLOW: Record<string, string> = {
@@ -269,6 +301,8 @@ const VERSUS_FOLLOW: Record<string, string> = {
   'decibel>wren': 'Grounded by a single note.',
   'quanta>coil': 'Out of reach. Out of luck.',
   'coil>quanta': 'Bigger they are, longer the fall.',
+  'winch>lumen': 'Tracked, targeted, toast.',
+  'lumen>winch': 'Your drone is still looking for me.',
 };
 
 /** How each fighter powers up on camera (a few just posture). */
@@ -286,6 +320,8 @@ const POWER: Record<string, PowerUp> = {
   vanta: (f, m) => { for (let i = 0; i < 3; i++) m.fx.vfx?.hit(f.center.add(new THREE.Vector3((i - 1) * 0.35, 0.2 - i * 0.15, 0.3)).addScaledVector(f.forward, 0.4), f.forward, 0xe8c040, 0.6); sfxAny.whiff?.(); },
   tether: (f, m) => { f.vel.y = 9; f.onGround = false; f.setState('air'); m.fx.ring(f.pos.clone(), 1.6, 0xeaffff, 0.3); sfxAny.line?.(); },
   rime: (f, m) => { m.fx.vfx?.groundImpact(f.pos.clone(), 0x9fe8ff, 2.4); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; m.fx.vfx?.shatter(f.pos.clone().add(new THREE.Vector3(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4)), 0xcff6ff, 0.7); } sfxAny.zap?.(); },
+  winch: (f, m) => { m.fx.ring(f.pos.clone(), 1.6, 0x60d0ff, 0.35); m.fx.sparksAt(f.center.add(new THREE.Vector3(0, 0.8, 0)), 16, 0x9fe8ff, 5); sfxAny.zap?.(); },
+  lumen: (f, m) => { m.fx.flash(f.center, 2.2, 0xfff4c0, 0.2); for (let i = 0; i < 3; i++) m.fx.ring(f.pos.clone().setY(f.pos.y + 0.1 + i * 0.7), 0.7, 0xffd870, 0.35); sfxAny.teleport?.(); },
   quanta: (f, m) => { for (let i = 0; i < 3; i++) m.fx.ring(f.pos.clone().setY(f.pos.y + 0.3 + i * 0.6), 0.8 + i * 0.3, 0x20e0d0, 0.4); m.fx.vfx?.cast(f.pos.clone().setY(f.pos.y + 0.05), 0x20e0d0, undefined, 1.4); sfxAny.zap?.(); },
   coil: (f, m) => { for (const s of [-1, 1]) m.fx.trail(f.center.add(new THREE.Vector3(s * 1.2, 0.3, 0)), 0xff7a1a, 0.2, 0.4); m.fx.ring(f.pos.clone(), 1.8, 0xff7a1a, 0.35); sfxAny.whiff?.(); },
   wren: (f, m) => { f.vel.y = 8; f.onGround = false; f.setState('air'); m.fx.ring(f.pos.clone(), 1.8, 0xff4fa0, 0.35); m.fx.dust(f.pos, 14, 0.6, 3); sfxAny.whiff?.(); },
@@ -293,7 +329,7 @@ const POWER: Record<string, PowerUp> = {
   hackle: (f, m) => { for (const s of [-1, 1]) m.fx.sparksAt(f.center.add(new THREE.Vector3(s * 0.35, -0.2, 0.2)).addScaledVector(f.forward, 0.3), 14, 0xf0e6d0, 5); m.fx.ring(f.pos.clone(), 2, 0xff5a20, 0.35); m.fx.shake = 0.5; sfxAny.whiff?.(); },
 };
 /** Who visibly charges (aura) during their shot. */
-const AURA: Record<string, number> = { aerin: 0xb48cff, ember: 0xff6a1a, magna: 0xff5a7a, basalt: 0xff7a3a, rift: 0x7dff6a, rime: 0x9fe8ff, hackle: 0xff3a10, decibel: 0xb0ff40, quanta: 0x20e0d0 };
+const AURA: Record<string, number> = { aerin: 0xb48cff, ember: 0xff6a1a, magna: 0xff5a7a, basalt: 0xff7a3a, rift: 0x7dff6a, rime: 0x9fe8ff, hackle: 0xff3a10, decibel: 0xb0ff40, quanta: 0x20e0d0, lumen: 0xffd870 };
 /** Voice character per fighter for speech synthesis. */
 const VOICE: Record<string, { pitch: number; rate: number; female?: boolean }> = {
   basalt: { pitch: 0.2, rate: 0.82 }, tether: { pitch: 1.2, rate: 1.12 }, aerin: { pitch: 1.15, rate: 1.0, female: true },
@@ -302,6 +338,7 @@ const VOICE: Record<string, { pitch: number; rate: number; female?: boolean }> =
   rime: { pitch: 1.05, rate: 0.95, female: true }, hackle: { pitch: 0.5, rate: 0.9 },
   wren: { pitch: 1.25, rate: 1.1, female: true }, decibel: { pitch: 0.9, rate: 1.05, female: true },
   quanta: { pitch: 0.95, rate: 1.08 }, coil: { pitch: 1.1, rate: 1.12 },
+  winch: { pitch: 0.85, rate: 1.12 }, lumen: { pitch: 1.2, rate: 0.95, female: true },
 };
 
 const SHOT = 3.4; // minimum seconds per fighter (longer lines extend the shot)

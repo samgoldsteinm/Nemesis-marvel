@@ -1098,6 +1098,7 @@ const winchAdorn: Adorn = (b) => {
     drone.add(G(cyl(0.05, 0.05, 0.006, 16), M(0x303030, 0.4, 0.2, 0, 0, THREE.DoubleSide), [x, 0.015, z], undefined, undefined, false));
   }
   drone.position.set(-0.32, 0.5, -0.15);
+  drone.name = 'winchDrone'; // Fighter takes it off the shoulder and flies it (Fighter.drone)
   b.attach('spine', drone);
   return [lens];
 };
@@ -1158,6 +1159,8 @@ export const LOOKS: Record<string, { look: BodyLook; adorn: Adorn }> = {
   decibel: { look: decibelLook, adorn: withMouth('decibel', decibelAdorn) },
   quanta: { look: quantaLook, adorn: withMouth('quanta', quantaAdorn) },
   coil: { look: coilLook, adorn: withMouth('coil', coilAdorn) },
+  winch: { look: winchLook, adorn: withMouth('winch', winchAdorn) },
+  lumen: { look: lumenLook, adorn: withMouth('lumen', lumenAdorn) },
 };
 
 // ================================================================== SURVIVAL MONSTERS (mobs.ts)

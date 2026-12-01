@@ -161,6 +161,26 @@ export const MOVE_DESC: Record<string, Record<string, string>> = {
     'RT+Y': 'Wraps them up, squeezes (stamina drains), spins them and flings them where you aim.',
     'Passive': 'His ledge recovery reaches twice as far: an arm stretches back to the edge.',
   },
+  winch: {
+    'X X X': 'Wrench, wrench and a wrench uppercut that launches.',
+    'X (running)': 'A wrench swing on the run.',
+    'RT+X': 'The drone fires a bolt from wherever it hovers (from his hand while the drone is down).',
+    'RT+X (running)': 'A low slide that launches.',
+    'Hold RT+X': 'Drone Strike: the drone dives at them and explodes; it rebuilds in 6 s.',
+    'LB+X': 'Fires a hook and pulls himself through them; has a short cooldown.',
+    'RT+Y': 'The drone pins them with zaps, then a wrench uppercut launches them.',
+    'Passive': 'The drone lifts him back from a launch (his ledge recovery reaches twice as far). Hit the drone to knock it out for 6 s.',
+  },
+  lumen: {
+    'X X X X X': 'Four very fast jabs into a flash kick that launches; the lowest damage per hit in the cast.',
+    'X (running)': 'A light kick on the run.',
+    'RT+X': 'A burst of light: if they are facing her within about 6 m, they are stunned for half a second.',
+    'RT+X (running)': 'A multi-hit dash straight through them.',
+    'Hold RT+X': 'Mirror Hall: afterimages cut through them three times, the last one launches.',
+    'LB+X': 'Lightstep: an instant 4 m dash (toward the stick) that leaves an afterimage; untouchable for a moment, then a kick.',
+    'RT+Y': 'Opens a light gate under them and drops them from the sky.',
+    'Passive': 'Lightstep makes her untouchable for a moment.',
+  },
 };
 
 /** Energy cost shown next to a move-list entry (from the move data), or '' when it's free. */
