@@ -1495,7 +1495,10 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     // The player's swing lands on every monster in reach.
     G.disableCPU(); for (let i = 0; i < m.fighters.length; i++) G.forced[i] = G.emptyRaw(); // hold the monsters still for this step
     const two = out1.slice(0, 2);
-    two.forEach((f, k) => { f.pos.copy(p.pos).add(new (window.THREE.Vector3)(Math.sin(p.yaw) * 1.1 + (k ? 0.3 : -0.3), 0, Math.cos(p.yaw) * 1.1)); f.setState('ground'); f.invuln = 0; });
+    // Side by side right in front of the player (the player can't be interrupted for this swing).
+    p.setState('ground'); p.invuln = 40; p.vel.set(0, 0, 0);
+    const V3 = window.THREE.Vector3, fw = new V3(Math.sin(p.yaw), 0, Math.cos(p.yaw)), rt = new V3(fw.z, 0, -fw.x);
+    two.forEach((f, k) => { f.pos.copy(p.pos).addScaledVector(fw, 1.0).addScaledVector(rt, k ? 0.35 : -0.35); f.vel.set(0, 0, 0); f.setState('ground'); f.invuln = 0; });
     const h0 = two.map((f) => f.health);
     p.setState('ground'); p.startMove(p.def.moves.chain[0]);
     for (let i = 0; i < 12; i++) G.step(1);

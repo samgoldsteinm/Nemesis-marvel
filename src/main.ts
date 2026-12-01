@@ -2572,6 +2572,8 @@ const hooks = {
   /** Tests: a CPU in every seat (free-for-all bouts). */
   ffaSeats: (pads: number[]) => ffaSeatsFor(pads),
   partyRoom: () => party,
+  /** The fighter roster (tools/balance.cjs reads the ids). */
+  roster: ROSTER,
   replaying: () => replay,
   replaySeek: (t: number) => replaySeek(t),
   netLog: () => netLogLines.slice(-30).join(' / '),
