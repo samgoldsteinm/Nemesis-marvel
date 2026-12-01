@@ -148,7 +148,7 @@ export class HUD {
 
   /** Button names in the prompts follow the active controller layout. */
   refreshLabels() {
-    for (const p of this.panels) (p.querySelector('.fin') as HTMLElement).innerHTML = `<span class="padk"><kbd>${actionLabel('power')}</kbd>+<kbd>${actionLabel('grab')}</kbd> </span>FINISH`;
+    for (const p of this.panels) (p.querySelector('.fin') as HTMLElement).innerHTML = `<span class="padk"><kbd>${actionLabel('power')}</kbd>+<kbd>${actionLabel('grab')}</kbd> </span>FINISH<small class="fin-alt"> · stick away from them: 2nd finisher</small>`;
   }
 
   show(on: boolean) {

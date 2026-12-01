@@ -43,11 +43,11 @@ export class QuickMatch {
   /** Other searchers seen recently (for "N others searching"). */
   private seen = new Map<string, number>();
   me = '';
-  /** Ranked search: its own queue; only players within the rating window (ranked.band) are offered a game. */
-  ranked = false;
+  /** Every Quick Match is rated: players nearer in rating are paired first; the window (ranked.band) opens to
+   *  anyone after ~28 s. Searchers that send no rating (older clients) count as near. */
   rating = 1000;
   private ratings = new Map<string, number>();
-  private get queue() { return this.ranked ? 'rq' : 'q'; }
+  private readonly queue = 'q';
   private bus: Bus | null = null;
   private seekT = 0;
   private pairAt = 0;
@@ -65,10 +65,9 @@ export class QuickMatch {
   get others() { const now = Date.now(); let n = 0; for (const [, t] of this.seen) if (now - t < SEEN_MS) n++; return n; }
   get seconds() { return this.searching ? Math.floor((performance.now() - this.since) / 1000) : 0; }
 
-  start(ranked?: { rating: number }) {
+  start(rating = 1000) {
     if (this.searching) return;
-    this.ranked = !!ranked;
-    this.rating = ranked?.rating ?? 1000;
+    this.rating = rating;
     this.ratings.clear();
     this.searching = true;
     this.stage = 'search';
@@ -103,7 +102,7 @@ export class QuickMatch {
 
   private ticks = 0;
   private pub(topic: string, m: Record<string, unknown>) { this.bus?.pub(NET_NS + topic, JSON.stringify({ ...m, f: this.me, v: PROTO })); }
-  private seek() { if (this.stage === 'search') this.pub(this.queue, this.ranked ? { s: 1, r: this.rating } : { s: 1 }); }
+  private seek() { if (this.stage === 'search') this.pub(this.queue, { s: 1, r: this.rating }); }
 
   /** Lower id offers: host a room and invite `to`. */
   private offer(to: string) {
@@ -119,7 +118,8 @@ export class QuickMatch {
   }
   private canOffer(id: string) {
     const bad = this.avoid.get(id), seen = this.seen.get(id);
-    const near = !this.ranked || Math.abs((this.ratings.get(id) ?? 1e9) - this.rating) <= band(this.seconds);
+    const r = this.ratings.get(id);
+    const near = r === undefined || Math.abs(r - this.rating) <= band(this.seconds);
     return near && this.stage === 'search' && this.me < id && !!seen && Date.now() - seen < SEEN_MS && !(bad && Date.now() - bad < AVOID_MS);
   }
   /** This pairing is over (declined, silent, never connected, partner gone): drop the room, try someone else now. */
@@ -145,7 +145,7 @@ export class QuickMatch {
     } else if (this.stage !== 'search' && age > PAIR_MS) this.giveUp(this.stage + ' with ' + this.pairWith + ' never connected: dropped');
     if (this.ticks % SEEK_EVERY === 0) {
       this.seek();
-      if (this.ranked && this.stage === 'search') for (const id of this.seen.keys()) if (this.canOffer(id)) { this.offer(id); break; }
+      if (this.stage === 'search') for (const id of this.seen.keys()) if (this.canOffer(id)) { this.offer(id); break; }
       this.h.onChange();
     }
   }
@@ -164,7 +164,7 @@ export class QuickMatch {
         return;
       }
       this.seen.set(from, Date.now());
-      if (this.ranked && Number.isFinite(Number(m.r))) this.ratings.set(from, Number(m.r));
+      if (Number.isFinite(Number(m.r))) this.ratings.set(from, Number(m.r));
       if (this.canOffer(from)) this.offer(from);
       this.h.onChange();
       return;

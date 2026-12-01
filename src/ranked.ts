@@ -1,19 +1,21 @@
-// Ranked online (client side). The results service is api/ranked.js (rules in api/_rankcore.js): after a ranked
-// match both players report the result; the rating changes only when the two reports agree. The player's id is
+// Online ranks (client side). Every online 1v1 is rated: the results service is api/ranked.js (rules in
+// api/_rankcore.js); after the match both players report the result; the rating changes only when the two reports agree. The player's id is
 // their friend code; a random token kept on this device proves it (the service binds the id to it on first use).
-// When the service isn't reachable (or not set up yet), ranked shows as unavailable and Quick Match still works.
+// When the service isn't reachable, ranks show as unavailable and online play works as before (unrated).
 
 export interface RankInfo {
   id: string; name?: string; rating: number; games: number; wins: number; season: number; peak: number; tier: string; placement: number;
   last: { season: number; rating: number; peak: number; tier: string } | null;
+  /** All seasons together. */
+  life?: { games: number; wins: number; peak: number };
   delta?: number;
 }
 const URL_ = 'api/ranked';
-export const RANK_LIVES = 2;
 export const TIERS: [string, number, string][] = [['Bronze', 0, '#c98a4b'], ['Silver', 900, '#c7d1db'], ['Gold', 1100, '#ffd76a'], ['Platinum', 1300, '#8ff0e0'], ['Diamond', 1500, '#9fb8ff']];
 export function tierOf(r: number) { let t = TIERS[0]; for (const x of TIERS) if (r >= x[1]) t = x; return t; }
-/** Quick Match rating window after waiting `secs` (same rule as the service: 100, +25 a second, up to 800). */
-export function band(secs: number) { return Math.min(800, 100 + 25 * Math.max(0, secs)); }
+/** Quick Match prefers opponents this close in rating after waiting `secs` (same rule as the service): 100, +25 a
+ *  second; after 28 s anyone, so a small player base still gets games. */
+export function band(secs: number) { const b = 100 + 25 * Math.max(0, secs); return b > 800 ? Infinity : b; }
 
 function token(): string {
   try {
@@ -33,12 +35,12 @@ export const ranked = {
   /** 'unknown' until the first lookup; 'off' when the service can't be reached. */
   status: 'unknown' as 'unknown' | 'ok' | 'off',
   me: null as RankInfo | null,
-  /** The last ranked result (for the results screen): 'pending' while waiting for the other report. */
+  /** The last rated result (for the results screen): 'pending' while waiting for the other report. */
   result: null as null | { match: string; state: 'pending' | 'done' | 'void' | 'error'; me?: RankInfo },
   onChange: () => {},
 };
 
-/** Refresh this player's rating (also tells whether ranked is available). */
+/** Refresh this player's rating (also tells whether the rank service is available). */
 export async function fetchMe(id: string): Promise<RankInfo | null> {
   try {
     const r = await fetch(`${URL_}?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
@@ -50,7 +52,7 @@ export async function fetchMe(id: string): Promise<RankInfo | null> {
   } catch { ranked.status = 'off'; ranked.onChange(); return null; }
 }
 
-/** Report a finished ranked match and wait (up to ~2 min) for the opponent's report to settle it. */
+/** Report a finished online 1v1 and wait (up to ~2 min) for the opponent's report to settle it. */
 export async function reportResult(m: { match: string; id: string; opp: string; winner: string; sum: string; name?: string }) {
   if (ranked.result?.match === m.match) return;
   ranked.result = { match: m.match, state: 'pending' };
@@ -88,13 +90,13 @@ export function rankBadge(r: RankInfo | null): string {
   const [name, , col] = tierOf(r.rating);
   return `<span class="rk-badge" style="--c:${col}"><b>${name}</b> ${r.rating}${r.placement > 0 ? ` · ${5 - r.placement}/5 placement games played` : ''}</span>`;
 }
-/** Results screen line after a ranked match. */
+/** Results screen line after an online 1v1. */
 export function rankResultLine(): string {
   const r = ranked.result;
   if (!r) return '';
-  if (r.state === 'pending') return '<p class="rk-line">Ranked · waiting for your opponent\'s result…</p>';
-  if (r.state === 'void') return '<p class="rk-line">Ranked · the two results didn\'t match, so this game doesn\'t count</p>';
-  if (r.state === 'error') return '<p class="rk-line">Ranked · couldn\'t reach the ranked service; this game doesn\'t count</p>';
+  if (r.state === 'pending') return '<p class="rk-line">Rank · waiting for your opponent\'s result…</p>';
+  if (r.state === 'void') return '<p class="rk-line">Rank · the two results didn\'t match, so this game doesn\'t count</p>';
+  if (r.state === 'error') return '<p class="rk-line">Rank · couldn\'t reach the rank service; this game doesn\'t count</p>';
   const d = r.me!.delta ?? 0;
-  return `<p class="rk-line">Ranked · ${rankBadge(r.me!)} <b class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${d}</b></p>`;
+  return `<p class="rk-line">Rank · ${rankBadge(r.me!)} <b class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${d}</b></p>`;
 }

@@ -1618,7 +1618,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `${missing.length} unvoiced ${missing.slice(0, 4).join(' ')} · wrong speaker ${names.join(' ')} · premise ${premise} · card ${card}, lines shown ${first} → tap → ${second}` };
   });
 
-  await check('Ranked: Elo maths, placement, seasons and tiers; a result counts only when both players report the same winner and final state; ids are bound to their device token; dev service answers', async () => {
+  await check('Online ranks: Elo maths, placement, seasons and tiers, a lifetime record that survives seasons; a result counts only when both players report the same winner and final state; ids are bound to their device token; dev service answers', async () => {
     const C = await import('/api/_rankcore.js');
     const s = C.memoryStore();
     const [a1, b1] = C.elo(1000, 1000, 1);
@@ -1635,13 +1635,14 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const voidOk = v.status === 'void' && (await C.lookup(s, 'AAAAAAAA')).rating === 1032;
     // Placement ends after 5 games (K 64 → 32); a new season halves the distance to 1000.
     const p = C.rollSeason({ rating: 1400, games: 30, wins: 20, season: 1, peak: 1450, last: null }, 2);
-    const seasonOk = p.rating === 1200 && p.games === 0 && p.last.tier === 'Platinum' && C.tierOf(1099) === 'Silver' && C.tierOf(1100) === 'Gold' && C.band(0) === 100 && C.band(60) === 800;
+    const seasonOk = p.rating === 1200 && p.games === 0 && p.last.tier === 'Platinum' && C.tierOf(1099) === 'Silver' && C.tierOf(1100) === 'Gold' && C.band(0) === 100 && C.band(28) === 800 && C.band(29) === Infinity;
+    const lifeOk = p.life.games === 30 && p.life.wins === 20 && p.life.peak === 1450 && p2.me.life.games === 1 && p2.them.life.wins === 1 && C.rollSeason({ ...p2.them, life: { games: 9, wins: 6, peak: 1300 } }, 99).life.games === 9;
     const top = await C.top(s);
     const lbOk = top.top[0].id === 'AAAAAAAA' && top.top[0].name === 'Ana b' && top.top[0].games === 1;
     const dev = await (await fetch('/api/ranked?id=CCCCCCCC')).json();
     const devOk = dev.rating === 1000 && dev.placement === 5;
-    const pass = eloOk && done && voidOk && seasonOk && lbOk && devOk;
-    return { pass, info: `elo ${eloOk} · two reports → done ${done} (forged id refused) · mismatch → void ${voidOk} · seasons/tiers/band ${seasonOk} · leaderboard ${lbOk} · dev service ${devOk}` };
+    const pass = eloOk && done && voidOk && seasonOk && lifeOk && lbOk && devOk;
+    return { pass, info: `elo ${eloOk} · two reports → done ${done} (forged id refused) · mismatch → void ${voidOk} · seasons/tiers/band ${seasonOk} · lifetime ${lifeOk} · leaderboard ${lbOk} · dev service ${devOk}` };
   });
   await check('Versus: one menu entry; the CPU by default, Player 2 when a second controller is connected (switches live while picking), the Opponent toggle overrides', async () => {
     const G = T.G;
@@ -1680,7 +1681,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `ffa+CPU ${ffaOk} (${ffa.fighters} / ${ffa.owners}) · ffa no CPU ${ffa2Ok} · tag 2 players ${tagOk} (${tag.owners}) · tag co-op vs CPUs ${coopOk} · codes ${codeOk}` };
   });
 
-  await check('Replays: the last fight plays back exactly (same winner, same tick, same final state), including a 2v2 Tag bout; Exit returns to the results', async () => {
+  await check('Replays: the last fight plays back exactly (same winner, same tick, same final state), including a 2v2 Tag bout and after scrubbing forward and back; Exit returns to the results', async () => {
     const np = await import('/src/netplay.ts');
     const G = T.G;
     const fight = (setupFn) => {
@@ -1690,15 +1691,18 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       for (let t = 0; t < 30000 && !(m.ended && m.resultReady); t++) { G.step(1); if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
       return { winner: m.ended?.winner.def.id ?? '-', endTick, endSum };
     };
-    const watch = () => {
+    const watch = (scrub = false) => {
       G.act('replay'); const m = G.match; const p = G.replaying();
       if (!p) return null;
       let endSum = 0, endTick = -1;
+      // Scrubbing (right stick / dragging the bar): jump ahead, then back before the start point, then carry on.
+      if (scrub) { for (let t = 0; t < 400; t++) G.step(1); G.replaySeek(p.rep.ticks * 0.6); G.replaySeek(130); seekOk = m.tick === 130 && p.t === 130; }
       for (let t = 0; t < 30000 && G.replaying() && !p.done; t++) { G.step(1); if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
       return { winner: m.ended?.winner.def.id ?? '-', endTick, endSum };
     };
+    let seekOk = false;
     const a = fight(() => G.start('vanta', 'ember', 'versus', 'hard', 'market'));
-    const ra = watch();
+    const ra = watch(true);
     G.act('replay-exit');
     const back = G.screen === 'result' && !G.replaying();
     const b = fight(() => { G.act('tag'); G.act('pick', 'tether'); G.act('confirm'); G.act('pick', 'shunt'); G.act('confirm'); G.act('tagvs', 'cpu'); G.act('arena', 'archive'); G.act('fight'); });
@@ -1706,8 +1710,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     G.act('replay-exit');
     G.setManual(false); G.act('title');
     const same = (x, y) => !!y && x.winner === y.winner && x.endTick === y.endTick && x.endSum === y.endSum && x.endTick > 0;
-    const pass = same(a, ra) && same(b, rb) && back;
-    return { pass, info: `1v1 ${JSON.stringify(a)} → replay ${JSON.stringify(ra)} · tag ${JSON.stringify(b)} → replay ${JSON.stringify(rb)} · exit to results ${back}` };
+    const pass = same(a, ra) && same(b, rb) && back && seekOk;
+    return { pass, info: `seek ${seekOk} · 1v1 ${JSON.stringify(a)} → replay (scrubbed) ${JSON.stringify(ra)} · tag ${JSON.stringify(b)} → replay ${JSON.stringify(rb)} · exit to results ${back}` };
   });
 
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {

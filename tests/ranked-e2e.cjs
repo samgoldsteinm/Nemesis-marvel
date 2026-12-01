@@ -1,8 +1,7 @@
-// Real-time end-to-end test of Ranked over the local relay (?net=local) and the dev server's in-memory ranked
+// Real-time end-to-end test of online ranks over the local relay (?net=local) and the dev server's in-memory rank
 // service (vite.config.ts). Usage: dev server running, then node tests/ranked-e2e.cjs [url]
-//  1. Two players open Play online: both get a rating (1000, placement) and the Ranked button.
-//  2. Both search ranked: they pair through the ranked queue, the room is marked ranked with 2 lives, and each side
-//     knows the other's friend code.
+//  1. Two players open Play online: both see their rank card (1000, placement); there's no separate Ranked queue.
+//  2. Both press Quick Match: they pair, and each side knows the other's friend code.
 //  3. The fight starts in lockstep; both report the same result: both see "done", the winner +32, the loser −32
 //     (placement K 64), and the profile shows the new rating.
 const { chromium } = require('playwright');
@@ -24,15 +23,16 @@ const URL0 = process.argv.find((a) => a.startsWith('http')) || 'http://localhost
     return p;
   };
   const A = await mk('A', `RA${run}AA`), B = await mk('B', `RB${run}BB`);
-  const ready = await Promise.all([A, B].map((p) => p.waitForSelector('[data-act="rk-start"]:not([disabled])', { timeout: 60000 }).then(() => true, () => false)));
+  await A.waitForFunction(() => /1000/.test(document.querySelector('.rk-card')?.textContent ?? ''), null, { timeout: 60000 }).catch(() => {});
   const txt = await A.evaluate(() => document.querySelector('.rk-card')?.innerText.replace(/\s+/g, ' ') ?? '');
-  report('Ranked card: rating loaded, Ranked button enabled', ready.every(Boolean) && /1000/.test(txt) && /placement games/i.test(txt), txt);
+  const noRankedQueue = await A.evaluate(() => !document.querySelector('[data-act="rk-start"]'));
+  report('Rank card: rating loaded, every online 1v1 counts, no separate Ranked queue', /1000/.test(txt) && /placement games/i.test(txt) && /every online 1v1/i.test(txt) && noRankedQueue, txt);
 
-  await A.click('[data-act="rk-start"]'); await B.click('[data-act="rk-start"]');
+  await A.click('[data-act="qm-start"]'); await B.click('[data-act="qm-start"]');
   const paired = await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__game.online.connected && window.__game.screen === 'select' && window.__game.online.session?.them.fid, null, { timeout: 60000 }).then(() => true, () => false)));
-  const st = (p) => p.evaluate(() => { const o = window.__game.online; return { ranked: o.ranked, host: o.isHost, lives: o.session?.lives, me: o.fid, them: o.session?.them.fid, code: o.code }; });
+  const st = (p) => p.evaluate(() => { const o = window.__game.online; return { host: o.isHost, me: o.fid, them: o.session?.them.fid, code: o.code }; });
   const [sa, sb] = [await st(A), await st(B)];
-  report('Ranked queue pairs them: same room, both marked ranked, 2 lives, friend codes exchanged', paired.every(Boolean) && sa.code === sb.code && sa.ranked && sb.ranked && sa.lives === 2 && sb.lives === 2 && sa.them === sb.me && sb.them === sa.me,
+  report('Quick Match pairs them: same room, friend codes exchanged', paired.every(Boolean) && sa.code === sb.code && sa.them === sb.me && sb.them === sa.me,
     `A ${JSON.stringify(sa)} · B ${JSON.stringify(sb)}`);
 
   const H = sa.host ? A : B, G2 = sa.host ? B : A;
@@ -55,7 +55,7 @@ const URL0 = process.argv.find((a) => a.startsWith('http')) || 'http://localhost
     `host ${JSON.stringify(hr?.me ?? hr)} · guest ${JSON.stringify(gr?.me ?? gr)}`);
   await H.evaluate(() => window.__game.act('profile'));
   const prof = await H.evaluate(() => document.querySelector('.rk-card')?.innerText.replace(/\s+/g, ' ') ?? '');
-  report('Profile shows the new rating', /1032/.test(prof) && /Silver/i.test(prof), prof);
+  report('Profile shows the new rating, this season and lifetime', /1032/.test(prof) && /Silver/i.test(prof) && /Lifetime: 1 game/.test(prof), prof);
   report('No page errors', errors.length === 0, errors.slice(0, 4).join(' | ') || 'none');
   await b.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASS');

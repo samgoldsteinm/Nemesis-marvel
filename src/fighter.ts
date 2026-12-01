@@ -459,7 +459,8 @@ export class Fighter {
     if (this.mobAtkCd > 0) this.mobAtkCd--;
     if (this.rageTime > 0) {
       this.energy = 100;
-      this.rageTime -= dt;
+      // The timer holds while a breakthrough cinematic plays (the fight is on hold).
+      if (!this.match.breakthrough) this.rageTime -= dt;
       if (this.rageTime <= 0) {
         this.rageTime = 0;
         this.rage = 0;

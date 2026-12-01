@@ -38,7 +38,7 @@ import { Recorder, Player, type Replay } from './replay';
 import { simRng } from './rng';
 import { bossDef } from './arcade';
 import { Party, isPartyCode, type PartyCfg, type PartyMode } from './party';
-import { ranked, fetchMe, reportResult, rankBadge, rankResultLine, RANK_LIVES, TIERS, board, fetchBoard, tierOf } from './ranked';
+import { ranked, fetchMe, reportResult, rankBadge, rankResultLine, TIERS, board, fetchBoard, tierOf } from './ranked';
 import { checksum } from './netplay';
 import { StoryTalk, fightLines, endingOf } from './story';
 import { speakLine, stopSpoken } from './intro';
@@ -570,7 +570,8 @@ function prewarmZone() {
  * Finishers play at FINISHER_PACE of normal speed (fewer sim ticks per second, the same ticks: presentation only) so
  * every move of a fighter's best sequence reads. Online play keeps real time (both sides tick in lockstep).
  */
-const FINISHER_PACE = 0.72;
+/** Finishers play at half speed offline (presentation only: same ticks, fewer per second) so the moves read. */
+const FINISHER_PACE = 0.5;
 function finisherPace() { return match && !online.active && !partyCfg && match.fighters.some((f) => f.state === 'finisher') ? FINISHER_PACE : 1; }
 function arenaView(id: LayoutId) {
   applyPalette(id);
@@ -621,7 +622,7 @@ function startMatch(withIntro = true, seed?: number) {
   vcam.deck = { hw: BOUNDS.hw, hd: BOUNDS.hd, circle: SHAPE.circle };
   match = new Match(scene, arena, fx, vcam, d);
   if (setup.mode === 'tag') match.setTag(true);
-  match.breakthroughs = !practice;
+  match.breakthroughs = !practice && !survival.run;
   match.onArenaChange = (id) => { arenaView(id); vcam.collider = null; startMusic('fight', id); };
   prewarmZone();
   feel.clear(); feel.attach(match);
@@ -684,9 +685,10 @@ const online = new Online({
   match: () => match,
   simulate: (pair) => {
     forced[0] = pair[0]; forced[1] = pair[1]; simTick(); forced[0] = forced[1] = null;
-    // Ranked: report the final result once (match id = room + seed; both sides send the same final-state checksum).
+    // Every online 1v1 is rated: report the final result once (match id = room + seed; both sides send the same
+    // final-state checksum). Needs both friend codes.
     const s = online.session;
-    if (online.ranked && match?.ended && match.finalBout && s?.them.fid && rankedSent !== match.seed) {
+    if (match?.ended && match.finalBout && s?.them.fid && rankedSent !== match.seed) {
       rankedSent = match.seed;
       const mine = match.ended.winner.idx === online.side;
       void reportResult({ match: `${online.code}-${match.seed}`, id: friends.id, opp: s.them.fid, winner: mine ? friends.id : s.them.fid, sum: (checksum(match) >>> 0).toString(16), name: playerName });
@@ -711,7 +713,7 @@ const qm = new QuickMatch({
   host: () => { online.host(); return online.code; },
   join: (code) => online.join(code),
   drop: () => { online.close(); online.error = ''; if (qm.searching) showScreen('online'); },
-  connected: () => { const c = online.connected; if (c && qm.ranked) { online.ranked = true; if (online.isHost) online.session?.setCfg(online.session.arena, RANK_LIVES); } return c; },
+  connected: () => online.connected,
   onChange: () => { if (screen === 'online') rerender(); },
 });
 ranked.onChange = () => { if (screen === 'online' || screen === 'result' || screen === 'profile' || screen === 'board') rerender(); };
@@ -815,6 +817,47 @@ const replayBar = document.createElement('div');
 replayBar.id = 'replaybar';
 replayBar.innerHTML = '<span class="rb-tag">● REPLAY</span><button class="pill" data-rb="pause">❚❚</button><button class="pill" data-rb="slow">½×</button><button class="pill" data-rb="norm">1×</button><button class="pill" data-rb="fast">2×</button><button class="pill" data-rb="exit">✕ Exit</button><i class="rb-prog"><s></s></i>';
 document.body.appendChild(replayBar);
+/** Replay seeking: restore the keyframe before the target tick and simulate silently up to it. */
+function replaySeek(tick: number) {
+  if (!replay || !match || match.ended) return;
+  const n = replay.seek(Math.min(tick, replay.rep.ticks - 2));
+  fx.hitstop = 0; acc = 0;
+  for (let i = 0; i < n && replay && !replay.done; i++) simTick();
+  updateReplayBar();
+}
+// Drag (or tap) the progress bar to seek.
+{
+  const prog = replayBar.querySelector('.rb-prog') as HTMLElement;
+  const at = (e: PointerEvent) => { if (!replay) return; const r = prog.getBoundingClientRect(); replaySeek(((e.clientX - r.left) / Math.max(1, r.width)) * replay.rep.ticks); };
+  prog.addEventListener('pointerdown', (e) => { e.stopPropagation(); prog.setPointerCapture(e.pointerId); at(e); });
+  prog.addEventListener('pointermove', (e) => { if (prog.hasPointerCapture(e.pointerId)) at(e); });
+}
+/** Controller on the replay bar: left stick (or d-pad) left/right moves between the buttons, A presses, B exits;
+ *  the right stick scrubs through the fight (further = faster). */
+const rbPad = { focus: 2, hold: 0, prevA: false, prevB: false, scrub: 0 };
+function replayPad(dtMs: number) {
+  if (!replay || !match || screen !== 'none') return;
+  const pad = navigator.getGamepads ? Array.from(navigator.getGamepads()).find((g) => g && g.connected) : null;
+  if (!pad) return;
+  const btns = Array.from(replayBar.querySelectorAll<HTMLElement>('[data-rb]'));
+  const lx = Math.abs(pad.axes[0] ?? 0) > 0.5 ? Math.sign(pad.axes[0]) : pad.buttons[14]?.pressed ? -1 : pad.buttons[15]?.pressed ? 1 : 0;
+  if (lx) {
+    if (rbPad.hold <= 0) { rbPad.focus = (rbPad.focus + lx + btns.length) % btns.length; rbPad.hold = rbPad.hold === 0 ? 320 : 150; }
+    else rbPad.hold -= dtMs;
+    if (rbPad.hold <= 0) rbPad.hold = -1;
+  } else rbPad.hold = 0;
+  btns.forEach((b, i) => b.classList.toggle('rb-focus', i === rbPad.focus));
+  const a = !!pad.buttons[0]?.pressed, bk = !!pad.buttons[1]?.pressed;
+  if (a && !rbPad.prevA) btns[rbPad.focus]?.click();
+  if (bk && !rbPad.prevB) endReplay();
+  rbPad.prevA = a; rbPad.prevB = bk;
+  // Right stick: scrub up to 12 s of fight per second held, in steps (each step restores a keyframe).
+  const rx = pad.axes[2] ?? 0;
+  if (Math.abs(rx) > 0.25 && replay) {
+    rbPad.scrub += Math.sign(rx) * (Math.abs(rx) - 0.2) / 0.8 * 12 * 60 * (dtMs / 1000);
+    if (Math.abs(rbPad.scrub) >= 20) { replaySeek(replay.t + Math.trunc(rbPad.scrub)); rbPad.scrub = 0; }
+  } else rbPad.scrub = 0;
+}
 replayBar.addEventListener('click', (e) => {
   const k = (e.target as HTMLElement).closest<HTMLElement>('[data-rb]')?.dataset.rb;
   if (!replay || !k) return;
@@ -1034,7 +1077,7 @@ function renderOnline() {
       <div class="topbar"><button class="pill" data-nav data-act="qm-cancel">← Cancel</button><h2>Quick match</h2><span></span></div>
       <div class="net-body qm-body">
         <div class="qm-radar"><span></span><span></span><span></span></div>
-        <p class="net-status"><span class="dot ${qm.stage !== 'search' ? 'ok' : ''}"></span>${qm.stage === 'search' ? (qm.ranked ? `Searching for a ranked opponent near ${qm.rating}…` : 'Searching for an opponent…') : 'Opponent found, connecting…'}</p>
+        <p class="net-status"><span class="dot ${qm.stage !== 'search' ? 'ok' : ''}"></span>${qm.stage === 'search' ? 'Searching for an opponent…' : 'Opponent found, connecting…'}</p>
         <p class="note">${n ? `${n} other player${n === 1 ? '' : 's'} searching` : 'No one else is searching right now. Keep this open, or invite a friend.'} · ${qm.seconds}s</p>
       </div>
     </div>`;
@@ -1046,8 +1089,8 @@ function renderOnline() {
         ${err}
         <div class="net-me"><span>Playing as</span><b>${playerName || 'no name yet'}</b><button class="pill" data-nav data-act="profile">${playerName ? 'Change name' : 'Set your name'}</button><button class="pill" data-nav data-act="friends">👥 Friends</button></div>
         <div class="net-cards">
-          <div class="net-card"><h3>Quick match</h3><p>Play the next person who's also searching. No code needed.</p><button class="btn2 primary" data-nav data-act="qm-start">Find opponent</button></div>
-          <div class="net-card rk-card"><h3>Ranked</h3>${ranked.status === 'off' ? '<p>Ranked play is unavailable right now (the ranked service can\'t be reached).</p><button class="btn2" disabled>Unavailable</button>' : `<p>Rated 1v1 against players near your level · ${RANK_LIVES} lives · season ${ranked.me?.season ?? '…'}.</p><p>${ranked.me ? rankBadge(ranked.me) : 'Loading your rating…'}</p><button class="btn2 primary" data-nav data-act="rk-start" ${ranked.me ? '' : 'disabled'}>Find ranked match</button><button class="btn2" data-nav data-act="rk-board">🏆 Leaderboard</button>`}</div>
+          <div class="net-card"><h3>Quick match</h3><p>Play the next person who's also searching (players near your rank first). No code needed.</p><button class="btn2 primary" data-nav data-act="qm-start">Find opponent</button></div>
+          <div class="net-card rk-card"><h3>Your rank</h3>${ranked.status === 'off' ? '<p>Ranks are unavailable right now (the rank service can\'t be reached). Online games still work, unrated.</p>' : `<p>${ranked.me ? rankBadge(ranked.me) : 'Loading your rank…'}</p><p class="note">Every online 1v1 counts: Quick Match and games with friends · season ${ranked.me?.season ?? '…'}.</p><button class="btn2" data-nav data-act="rk-board">🏆 Leaderboard</button>`}</div>
           <div class="net-card pt-card"><h3>Party room</h3><p>Up to 4 players: free-for-all or 2v2 Tag. Friends join with the 6-letter code.</p><button class="btn2 primary" data-nav data-act="party-host">Host a party</button></div>
           <div class="net-card"><h3>Host a match</h3><p>Get a room code and send it (or the link) to a friend.</p><button class="btn2 primary" data-nav data-act="online-host">Host</button></div>
           <div class="net-card"><h3>Join a match</h3><p>Enter the code your friend gave you (5 letters for 1v1, 6 for a party).</p>
@@ -1181,6 +1224,30 @@ function setFocus(i: number) {
   f[focusIdx].scrollIntoView({ block: 'nearest' });
 }
 
+/** Move the highlight to the nearest item in that direction (screen space: dy 1 = down), so the stick or arrows go
+ *  where they point on side-by-side buttons as well as lists. Nothing that way: step through the list (wraps). */
+function moveFocus(dx: number, dy: number) {
+  const f = focusables();
+  if (!f.length) return;
+  const cur = f[focusIdx]?.getBoundingClientRect();
+  if (!cur) { setFocus(0); return; }
+  const cx = cur.left + cur.width / 2, cy = cur.top + cur.height / 2;
+  let best = -1, bestScore = Infinity;
+  f.forEach((e, i) => {
+    if (i === focusIdx) return;
+    const r = e.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const ex = r.left + r.width / 2, ey = r.top + r.height / 2;
+    // Distance along the direction (from the near edge, so wide buttons count as "beside") and across it.
+    const along = dx ? (dx > 0 ? r.left - cur.right : cur.left - r.right) : (dy > 0 ? r.top - cur.bottom : cur.top - r.bottom);
+    const centreAlong = dx ? (ex - cx) * dx : (ey - cy) * dy;
+    if (centreAlong <= 4 || along < -Math.min(cur.width, cur.height) * 0.5) return;
+    const across = dx ? Math.abs(ey - cy) : Math.abs(ex - cx);
+    const score = Math.max(0, along) + across * 2.2;
+    if (score < bestScore) { bestScore = score; best = i; }
+  });
+  setFocus(best >= 0 ? best : focusIdx + (dx || dy));
+}
 function showScreen(s: Screen) {
   screen = s;
   if (s === 'none') { menu.classList.add('hidden'); return; }
@@ -1497,7 +1564,7 @@ function renderResult() {
         <p class="kicker">${how}</p>
         <h1 class="result-big">${label}</h1>
         <p class="sub">${e.winner.def.name} takes the bout.</p>
-        ${online.ranked ? rankResultLine() : ''}
+        ${online.active && ranked.result?.match === `${online.code}-${match.seed}` ? rankResultLine() : ''}
         <div class="rstats">${stat(match.fighters[0])}${stat(match.fighters[1])}</div>${lifeRows}
         ${lastUnlocks.length ? `<div class="ar-new">${lastUnlocks.map((u) => `<span>🔓 NEW · ${u}</span>`).join('')}</div>` : ''}
         <div class="row-btns">${online.active ? `
@@ -1515,13 +1582,13 @@ function renderResult() {
 }
 
 let boardReturn: Screen = 'online';
-/** Ranked leaderboard: this season's top 20, your own rating underneath. */
+/** Leaderboard: this season's top 20 by online rank, your own rating underneath. */
 function renderBoard() {
   const me = ranked.me, rows = board.rows ?? [];
   const days = board.ends ? Math.max(0, Math.ceil((board.ends - Date.now()) / 86400000)) : 0;
   const body = board.state === 'loading' && !board.rows ? '<p class="note">Loading…</p>'
-    : board.state === 'off' ? '<p class="note">The ranked service cannot be reached right now.</p>'
-    : !rows.length ? '<p class="note">No ranked games yet this season. Play one to be first on the board.</p>'
+    : board.state === 'off' ? '<p class="note">The rank service cannot be reached right now.</p>'
+    : !rows.length ? '<p class="note">No online games yet this season. Play one to be first on the board.</p>'
     : `<ol class="lb-list">${rows.map((r, i) => { const [tn, , col] = tierOf(r.rating); return `<li class="${r.id === friends.id ? 'me' : ''}"><span class="lb-n">${i + 1}</span><b>${r.name || 'Player ' + r.id.slice(0, 4)}</b><span class="lb-t" style="color:${col}">${tn}</span><span class="lb-r">${r.rating}</span><small>${r.wins}–${r.games - r.wins}</small></li>`; }).join('')}</ol>`;
   return `
     <div class="screen online-screen board-screen">
@@ -1529,16 +1596,19 @@ function renderBoard() {
       <div class="net-body">${body}${me ? `<p class="lb-me">You: ${rankBadge(me)} · ${me.wins}–${me.games - me.wins}</p>` : ''}</div>
     </div>`;
 }
-/** Profile: ranked rating, tier, placement, season and last season's finish. */
+/** Profile: online rank (tier, placement), this season, last season's finish and the lifetime record. */
 function rankCard() {
   if (ranked.status === 'unknown' && !rankFetching) { rankFetching = true; void fetchMe(friends.id).finally(() => { rankFetching = false; }); }
   const r = ranked.me;
-  if (ranked.status === 'off' || !r) return `<div class="net-card"><h3>Ranked</h3><p>${ranked.status === 'off' ? 'The ranked service cannot be reached right now.' : 'Loading…'}</p></div>`;
-  return `<div class="net-card rk-card"><h3>Ranked · season ${r.season}</h3>
+  if (ranked.status === 'off' || !r) return `<div class="net-card"><h3>Online rank</h3><p>${ranked.status === 'off' ? 'The rank service cannot be reached right now.' : 'Loading…'}</p></div>`;
+  const L = r.life ?? { games: r.games, wins: r.wins, peak: r.peak };
+  const wl = (g: number, w: number) => `${g} game${g === 1 ? '' : 's'} · ${w}–${g - w}${g ? ` (${Math.round((100 * w) / g)} % wins)` : ''}`;
+  return `<div class="net-card rk-card"><h3>Online rank · season ${r.season}</h3>
     <p>${rankBadge(r)}</p>
-    <p class="note">${r.games} ranked game${r.games === 1 ? '' : 's'} · ${r.wins} win${r.wins === 1 ? '' : 's'} · season best ${r.peak}${r.last ? ` · last season: ${r.last.tier} (best ${r.last.peak})` : ''}</p>
+    <p class="note"><b>This season:</b> ${wl(r.games, r.wins)} · best ${r.peak}${r.last ? ` · <b>last season:</b> ${r.last.tier} (best ${r.last.peak})` : ''}</p>
+    <p class="note"><b>Lifetime:</b> ${wl(L.games, L.wins)} · best ever ${L.peak} (${tierOf(L.peak)[0]})</p>
     <button class="btn2" data-nav data-act="rk-board">🏆 Leaderboard</button>
-    <p class="note">Tiers: ${TIERS.map(([n, at, c]) => `<span style="color:${c}">${n} ${at || ''}</span>`).join(' · ')}. Reach Gold in a season for the Contender colours.</p></div>`;
+    <p class="note">Every online 1v1 counts toward your rank. Tiers: ${TIERS.map(([n, at, c]) => `<span style="color:${c}">${n} ${at || ''}</span>`).join(' · ')}. Reach Gold in a season for the Contender colours.</p></div>`;
 }
 function render(s: Screen): string {
   if (s === 'start') return renderStart();
@@ -1676,10 +1746,9 @@ function act(a: string, arg?: string) {
     case 'tut-retry': tutorial.restartLesson(); act('resume'); break;
     case 'start': startPressed(); break;
     case 'online': online.error = ''; showScreen('online'); break;
-    case 'qm-start': if (online.active) online.close(); online.error = ''; qm.start(); showScreen('online'); break;
+    case 'qm-start': if (online.active) online.close(); online.error = ''; ranked.result = null; qm.start(ranked.me?.rating ?? 1000); showScreen('online'); break;
     case 'rk-board': if (screen !== 'board') boardReturn = screen; showScreen('board'); void fetchBoard(); break;
     case 'rk-board-back': showScreen(boardReturn); break;
-    case 'rk-start': if (!ranked.me) break; if (online.active) online.close(); online.error = ''; ranked.result = null; qm.start({ rating: ranked.me.rating }); showScreen('online'); break;
     case 'qm-cancel': qm.stop(false); online.close(); online.error = ''; showScreen('online'); break;
     case 'online-host': online.host(); break;
     case 'online-join': { const el = document.getElementById('roomCode') as HTMLInputElement | null; const v = (el?.value ?? '').trim().toUpperCase(); if (isPartyCode(v)) { online.close(); party.join(v); } else online.join(v); break; }
@@ -2010,7 +2079,7 @@ function menuInput(dtMs: number) {
   else if (screen !== 'padsetup') {
     const nav = padListNav(dtMs);
     padUsed = nav.used;
-    if (nav.step) { setFocus(focusIdx + nav.step); sfx.menu(); }
+    if (nav.dx || nav.dy) { moveFocus(nav.dx, nav.dy); sfx.menu(); }
     // padListNav isn't polled on Press Start, so its previous-confirm state is stale there: the A that left Press
     // Start (still held on the first title frame) reads as a fresh press. startPressed's navCooldown covers it.
     if (nav.confirm && navCooldown <= 0) { const el = focusables()[focusIdx]; if (el) { initAudio(); el.click(); } }
@@ -2027,8 +2096,8 @@ function menuInput(dtMs: number) {
     const fr = menuTrack[i].frame;
     if (navCooldown > 0) continue;
     if (screen === 'map' && Math.abs(fr.mx) > 0.5) { act('arenaStep', fr.mx > 0 ? '1' : '-1'); navCooldown = 200; continue; }
-    const step = fr.my > 0.5 || fr.mx < -0.5 ? -1 : fr.my < -0.5 || fr.mx > 0.5 ? 1 : 0;
-    if (step) { setFocus(focusIdx + step); navCooldown = 150; sfx.menu(); }
+    const kx = fr.mx > 0.5 ? 1 : fr.mx < -0.5 ? -1 : 0, ky = fr.my > 0.5 ? -1 : fr.my < -0.5 ? 1 : 0;
+    if (kx || ky) { moveFocus(kx, ky); navCooldown = 150; sfx.menu(); }
     if (fr.b.attack.pressed) { const el = focusables()[focusIdx]; if (el) { initAudio(); el.click(); } navCooldown = 180; }
     if (fr.b.jump.pressed) { navCooldown = 180; menuBack(); }
   }
@@ -2352,6 +2421,7 @@ function frame(now: number) {
   }
 
   if (!match) arena.setCutaway(null);
+  replayPad(rawDt * 1000);
   if (replay && match && (match.tick % 6 === 0 || replay.paused)) updateReplayBar();
   trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame(); trials.frame();
   updateControlOverlay();
@@ -2472,6 +2542,7 @@ const hooks = {
   ffaSeats: (pads: number[]) => ffaSeatsFor(pads),
   partyRoom: () => party,
   replaying: () => replay,
+  replaySeek: (t: number) => replaySeek(t),
   netLog: () => netLogLines.slice(-30).join(' / '),
   allCpus(diff: Difficulty = 'hard') { if (match) cpus = match.fighters.map((f) => new CPU(f, match!, diff)); },
   enableCPUs(diff: Difficulty = 'normal') { if (match) cpus = [new CPU(match.fighters[0], match, diff), new CPU(match.fighters[1], match, diff)]; },

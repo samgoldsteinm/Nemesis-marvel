@@ -1,4 +1,4 @@
-// Ranked online: the rating rules and the results record, shared by the serverless function (api/ranked.js) and the
+// Online ranks (every online 1v1 is rated): the rating rules and the results record, shared by the serverless function (api/ranked.js) and the
 // in-browser tests (tests/checks.cjs imports this file through the dev server). Plain JavaScript, no imports.
 //
 // How a ranked result is trusted: both players report the finished match (match id = room code + seed, both ids,
@@ -33,14 +33,16 @@ export function elo(a, b, aWon, ka = K, kb = K) {
 export function seasonOf(ms) { return 1 + Math.floor((ms - SEASON_EPOCH) / SEASON_MS); }
 export function seasonEnds(season) { return SEASON_EPOCH + season * SEASON_MS; }
 export function tierOf(r) { let t = TIERS[0][0]; for (const [n, at] of TIERS) if (r >= at) t = n; return t; }
-/** Quick Match: how far apart two ratings may be after waiting `secs` (widens while nobody close is searching). */
-export function band(secs) { return Math.min(800, 100 + 25 * Math.max(0, secs)); }
+/** Quick Match prefers opponents this close in rating after waiting `secs`: 100, +25 a second; after 28 s anyone. */
+export function band(secs) { const b = 100 + 25 * Math.max(0, secs); return b > 800 ? Infinity : b; }
 
-export function freshPlayer(season) { return { rating: START, games: 0, wins: 0, season, peak: START, last: null }; }
+export function freshPlayer(season) { return { rating: START, games: 0, wins: 0, season, peak: START, last: null, life: { games: 0, wins: 0, peak: START } }; }
+/** Lifetime record (all seasons). Records from before it existed start from the current season's numbers. */
+export function lifeOf(p) { return p.life ?? { games: p.games ?? 0, wins: p.wins ?? 0, peak: Math.max(p.peak ?? START, p.last?.peak ?? START) }; }
 /** A new season: ratings move halfway back to the start, placement starts over; the old season is kept as `last`. */
 export function rollSeason(p, season) {
   if (p.season === season) return p;
-  return { rating: Math.round(START + (p.rating - START) / 2), games: 0, wins: 0, season, peak: START, last: { season: p.season, rating: p.rating, peak: p.peak, tier: tierOf(p.peak) } };
+  return { rating: Math.round(START + (p.rating - START) / 2), games: 0, wins: 0, season, peak: START, last: { season: p.season, rating: p.rating, peak: p.peak, tier: tierOf(p.peak) }, life: lifeOf(p), name: p.name };
 }
 
 async function sha256(s) {
@@ -51,10 +53,10 @@ async function player(store, id, season) {
   const p = (await store.get(`p:${id}`)) ?? freshPlayer(season);
   return rollSeason(p, season);
 }
-export function publicPlayer(id, p) { return { id, name: p.name ?? '', rating: p.rating, games: p.games, wins: p.wins, season: p.season, peak: p.peak, tier: tierOf(p.rating), placement: Math.max(0, PLACEMENT - p.games), last: p.last ?? null }; }
+export function publicPlayer(id, p) { return { id, name: p.name ?? '', rating: p.rating, games: p.games, wins: p.wins, season: p.season, peak: p.peak, tier: tierOf(p.rating), placement: Math.max(0, PLACEMENT - p.games), last: p.last ?? null, life: lifeOf(p) }; }
 
 /**
- * A player's report of a finished ranked match. Returns { status: 'pending' | 'done' | 'void', me?, them? } or
+ * A player's report of a finished online 1v1. Returns { status: 'pending' | 'done' | 'void', me?, them? } or
  * { error, code } for a bad request.
  */
 export async function report(store, body, now = Date.now()) {
@@ -88,7 +90,7 @@ export async function report(store, body, now = Date.now()) {
   const aWon = winner === id ? 1 : 0;
   const [ra, rb] = elo(a.rating, b.rating, aWon, ka, kb);
   const da = ra - a.rating, db = rb - b.rating;
-  const upd = (p, r, won, nm) => ({ ...p, name: nm || p.name || '', rating: r, games: p.games + 1, wins: p.wins + won, peak: Math.max(p.peak, r) });
+  const upd = (p, r, won, nm) => { const l = lifeOf(p); return { ...p, name: nm || p.name || '', rating: r, games: p.games + 1, wins: p.wins + won, peak: Math.max(p.peak, r), life: { games: l.games + 1, wins: l.wins + won, peak: Math.max(l.peak, r) } }; };
   const na = upd(a, ra, aWon, name), nb = upd(b, rb, 1 - aWon, pend.name);
   await store.set(`p:${id}`, na); await store.set(`p:${opp}`, nb);
   await store.zadd(`lb:${season}`, ra, id); await store.zadd(`lb:${season}`, rb, opp);

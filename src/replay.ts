@@ -66,6 +66,15 @@ export class Player {
     const f = this.rep.frames[this.t++];
     return f.map(decodeRaw);
   }
+  /** Seek: the keyframe at or before `tick` (the next call to `next` restores it); returns how many ticks the caller
+   *  must then simulate to reach `tick`. */
+  seek(tick: number): number {
+    const target = Math.max(0, Math.min(this.rep.ticks - 1, Math.round(tick)));
+    let k = target - (target % KEY_EVERY);
+    while (k > 0 && !this.rep.keys.has(k)) k -= KEY_EVERY;
+    this.t = k;
+    return target - k;
+  }
   /** Jump back to the start (the caller restarts the match with the replay's seed first). */
   rewind() { this.t = 0; }
 }

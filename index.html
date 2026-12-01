@@ -750,6 +750,7 @@
   .flags .danger { background: #ffd34a; color: #a00; border: 1px solid #000; }
   .flags .rage { background: #e02010; color: #fff; border: 1px solid #000; }
   .flags .fin { background: #111; color: #fff; border: 1px solid #ffd34a; }
+  .flags .fin .fin-alt { font-size: .78em; color: #ffd34a; font-weight: 600; letter-spacing: 0; }
   .flags kbd { font: inherit; background: #c02020; color: #fff; padding: 0 3px; border-radius: 2px; }
   .flags .note { color: #ffe0a0; text-shadow: 1px 1px 0 #000; transform: none; }
   .ctl { color: var(--dim); font-size: 10px; font-weight: 400; margin-top: 1px; }
@@ -908,8 +909,9 @@
   #replaybar.on { display: flex; }
   #replaybar .rb-tag { font: 700 12px var(--cond); color: #ff4a5a; letter-spacing: .12em; margin-right: 4px; animation: hmglow 1.6s ease-in-out infinite; }
   #replaybar .pill.on { color: #ffd76a; border-color: #ffd76a; }
-  #replaybar .rb-prog { position: relative; width: 120px; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; overflow: hidden; }
-  #replaybar .rb-prog s { position: absolute; left: 0; top: 0; bottom: 0; background: #ffd76a; }
+  #replaybar .rb-prog { position: relative; width: 140px; height: 4px; padding: 10px 0; background: rgba(255,255,255,0.2); background-clip: content-box; border-radius: 2px; overflow: hidden; cursor: pointer; touch-action: none; }
+  #replaybar .rb-prog s { position: absolute; left: 0; top: 10px; bottom: 10px; background: #ffd76a; }
+  #replaybar .pill.rb-focus { outline: 2px solid #fff; outline-offset: 2px; }
   #intro { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
   #intro.noskip .iskip { display: none; } /* breakthrough close-up: timed by the fight, not skippable */
   #intro.on { display: block; }

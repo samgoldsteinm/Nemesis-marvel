@@ -135,24 +135,29 @@ export function updatePadCursor(root: HTMLElement, screenKey: string, dtMs: numb
  * Returns the step (-1 / 1 / 0) and button edges for the caller to apply to its focus list.
  */
 const LN = { y: 0, t: 0, conf: false, back: false };
-export function padListNav(dtMs: number): { step: number; confirm: boolean; back: boolean; used: boolean } {
+export function padListNav(dtMs: number): { dx: number; dy: number; confirm: boolean; back: boolean; used: boolean } {
   hidePadCursor();
   let pads: (Gamepad | null)[] = [];
-  try { pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : []; } catch { return { step: 0, confirm: false, back: false, used: false }; }
+  try { pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : []; } catch { return { dx: 0, dy: 0, confirm: false, back: false, used: false }; }
   let gp: Gamepad | null = null;
   for (const g of pads) if (g && g.connected && (!gp || g.timestamp > gp.timestamp)) gp = g;
-  if (!gp) return { step: 0, confirm: false, back: false, used: false };
+  if (!gp) return { dx: 0, dy: 0, confirm: false, back: false, used: false };
   const btn = (i: number) => !!gp!.buttons[i] && (gp!.buttons[i].pressed || gp!.buttons[i].value > 0.5);
-  const ay = gp.axes[1] ?? 0;
-  const dir = btn(12) || ay < -0.55 ? -1 : btn(13) || ay > 0.55 ? 1 : 0;
-  let step = 0;
+  // Left stick / D-pad in any direction: the stronger axis wins (the menu moves to the item that way).
+  const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
+  const vy = btn(12) ? -1 : btn(13) ? 1 : 0, vx = btn(14) ? -1 : btn(15) ? 1 : 0;
+  let sx = vx || (Math.abs(ax) > 0.55 && Math.abs(ax) >= Math.abs(ay) ? Math.sign(ax) : 0);
+  const sy = vy || (Math.abs(ay) > 0.55 && Math.abs(ay) > Math.abs(ax) ? Math.sign(ay) : 0);
+  if (sy) sx = 0;
+  const code = sx * 3 + sy;
+  let dx = 0, dy = 0;
   LN.t -= dtMs;
-  if (dir !== LN.y) { LN.y = dir; if (dir) { step = dir; LN.t = 380; } } // first press: immediate; hold: repeat
-  else if (dir && LN.t <= 0) { step = dir; LN.t = 140; }
+  if (code !== LN.y) { LN.y = code; if (code) { dx = sx; dy = sy; LN.t = 380; } } // first press: immediate; hold: repeat
+  else if (code && LN.t <= 0) { dx = sx; dy = sy; LN.t = 140; }
   const mb = menuButtons(gp);
   const c = padSrcDown(gp, mb.confirm), b = padSrcDown(gp, mb.back);
   const confirm = c && !LN.conf, back = b && !LN.back;
   LN.conf = c; LN.back = b;
   S.prevConfirm = c; S.prevBack = b; // don't double-fire when switching to a cursor screen
-  return { step, confirm, back, used: !!step || confirm || back };
+  return { dx, dy, confirm, back, used: !!(dx || dy) || confirm || back };
 }
