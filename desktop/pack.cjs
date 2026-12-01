@@ -40,7 +40,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf
   fs.rmSync(path.join(final, 'version'), { force: true });
   fs.writeFileSync(path.join(final, 'README.txt'),
     'Breakline for Windows\r\n\r\nRun Breakline.exe. F11 or Alt+Enter switches fullscreen. Settings are saved per Windows user.\r\n' +
-    'Online play works with the browser version: https://rooftop-nemesis-crust-rush.vercel.app/\r\n');
+    'Online play works with the browser version: https://rooftop-nemesis.vercel.app/\r\n');
   const zip = path.join(out, 'Breakline-Windows.zip');
   // Windows' own tar (bsdtar) writes zip files; elsewhere use zip.
   if (process.platform === 'win32') execFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', 'Breakline-Windows.zip', 'Breakline'], { cwd: out, stdio: 'inherit' });

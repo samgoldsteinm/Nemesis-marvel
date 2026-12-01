@@ -25,7 +25,7 @@ npm run pack             # out/Breakline/Breakline.exe and out/Breakline-Windows
 
 `.github/workflows/pc.yml` does the same on a GitHub Windows machine for every push that changes the game, starts the
 .exe once, and replaces `Breakline-Windows.zip` on the `pc` release. The download page is `public/pc.html`
-(https://rooftop-nemesis-crust-rush.vercel.app/pc.html).
+(https://rooftop-nemesis.vercel.app/pc.html).
 
 ## Steam later
 
