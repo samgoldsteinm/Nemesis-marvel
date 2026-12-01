@@ -2297,6 +2297,7 @@ function renderSettings() {
           ${row('Colour-blind HUD', seg('a11y-cvd', a11y.cvd ? '1' : '0', [['1', 'On'], ['0', 'Off']]), 'Blue / orange players, striped health bar')}
         </section>
         <section class="set-sec set-keys"><h3>Keyboard</h3>${keysPanel()}</section>
+        <p class="set-ver">BREAKLINE · version ${__APP_VERSION__} · build ${__APP_BUILD__}</p>
       </div>
     </div>`;
 }

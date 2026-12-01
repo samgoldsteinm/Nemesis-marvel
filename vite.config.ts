@@ -1,4 +1,14 @@
 import { defineConfig, type Plugin } from 'vite';
+import { readFileSync } from 'fs';
+import { execSync } from 'child_process';
+// Version shown in Settings = the number of commits. `version.json` holds it (tools/version.cjs bumps it before each
+// commit), because a deploy may build from a shallow clone where git can't count; a full local clone uses git's count
+// when that is higher. The commit hash comes from Vercel's VERCEL_GIT_COMMIT_SHA, or git.
+const sh = (c: string) => { try { return execSync(c, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return ''; } };
+const fileCount = Number(JSON.parse(readFileSync(new URL('./version.json', import.meta.url), 'utf-8')).commits) || 0;
+const gitCount = sh('git rev-parse --is-shallow-repository') === 'false' ? Number(sh('git rev-list --count HEAD')) || 0 : 0;
+const VERSION = String(Math.max(fileCount, gitCount));
+const BUILD = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7) || sh('git rev-parse --short HEAD') || 'dev';
 // Dev only: /api/ranked answered from memory with the same rules as the deployed function (api/ranked.js).
 function rankedDev(): Plugin {
   return {
@@ -21,4 +31,4 @@ function rankedDev(): Plugin {
     },
   };
 }
-export default defineConfig({ base: './', server: { host: true, port: 5173 }, build: { target: 'es2020', chunkSizeWarningLimit: 1200 }, plugins: [rankedDev()] });
+export default defineConfig({ define: { __APP_VERSION__: JSON.stringify(VERSION), __APP_BUILD__: JSON.stringify(BUILD) }, base: './', server: { host: true, port: 5173 }, build: { target: 'es2020', chunkSizeWarningLimit: 1200 }, plugins: [rankedDev()] });
