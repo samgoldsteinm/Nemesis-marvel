@@ -1,3 +1,4 @@
+import { renderCredits } from './credits';
 import { Online } from './online';
 import { playerName, setPlayerName, nameOr, NAME_MAX } from './profile';
 import { Friends, fmtCode, cleanCode } from './friends';
@@ -516,7 +517,7 @@ let resumeCd = 0, onlinePausedPrev = false, resumePausePrev = false;
 const resumeEl = document.createElement('div');
 resumeEl.id = 'resumecd';
 document.body.appendChild(resumeEl);
-type Screen = 'board' | 'party' | 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
+type Screen = 'board' | 'party' | 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'credits' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
 // Boot on Press Start (loading): anything that redraws the current screen before the models and portraits are in
 // (a resize or phone rotation, a pad connecting) used to draw the title menu with blank pictures first.
 let screen: Screen = 'start' as Screen;
@@ -1746,6 +1747,7 @@ function render(s: Screen): string {
   if (s === 'map') { if (online.active) syncOnlineSelect(); return renderMap(); }
   if (s === 'result') return renderResult();
   if (s === 'settings') return renderSettings();
+  if (s === 'credits') return renderCredits();
   if (s === 'pause') return `
     <div class="screen pause-screen${trainer.active ? ' tr-pause' : ''}">
       <div class="card">
@@ -2002,6 +2004,8 @@ function act(a: string, arg?: string) {
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
       break;
     }
+    case 'credits': showScreen('credits'); break;
+    case 'credits-back': showScreen('settings'); break;
     case 'settings-back': rebinding = null; showScreen(settingsReturn); if (online.active && (settingsReturn === 'select' || settingsReturn === 'map')) onlineRefresh(); break;
     case 'opt': { // Settings screen on/off rows: arg "key:1|0" (no-op when already in that state)
       const [k, v] = (arg ?? '').split(':'); const on = v === '1';
@@ -2165,6 +2169,7 @@ function menuBack() {
   else if (screen === 'map') act('mapback');
   else if (screen === 'moves') act('back');
   else if (screen === 'settings') act('settings-back');
+  else if (screen === 'credits') act('credits-back');
   else if (screen === 'profile') act('profile-back');
   else if (screen === 'friends') act('fr-back');
   else if (screen === 'rewards') act('rw-back');
@@ -2188,7 +2193,7 @@ function menuInput(dtMs: number) {
   // The pad cursor is only for screens with things laid out in 2D (fighter select, arena select, settings, online);
   // list menus (title, pause, results) use highlighted items stepped with the stick / D-pad.
   // The pad cursor on screens with many buttons (pause: the training/trials/tutorial options; trials list).
-  const cursorScreen = screen === 'board' || screen === 'party' || screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade' || (screen === 'pause' && trainer.active) || screen === 'trials' || screen === 'training';
+  const cursorScreen = screen === 'board' || screen === 'party' || screen === 'select' || screen === 'map' || screen === 'moves' || screen === 'settings' || screen === 'credits' || screen === 'online' || screen === 'profile' || screen === 'friends' || screen === 'rewards' || screen === 'arcade' || (screen === 'pause' && trainer.active) || screen === 'trials' || screen === 'training';
   let padUsed = false;
   if (cursorScreen) padUsed = updatePadCursor(menu, screen, dtMs, () => { if (navCooldown <= 0) { navCooldown = 180; sfx.menu(); menuBack(); } });
   else if (screen !== 'padsetup') {
@@ -2397,6 +2402,9 @@ function renderSettings() {
           ${row('Network log', `<button class="pill" data-nav data-act="netlog-copy">📋 Copy network log</button>`, `After an online match that lagged or froze, copy this and send it over (${netLogSaved().length} lines kept)`)}
         </section>
         <section class="set-sec set-keys"><h3>Keyboard</h3>${keysPanel()}</section>
+        <section class="set-sec"><h3>About</h3>
+          ${row('Credits', `<button class="pill" data-nav data-act="credits">Credits &amp; licences</button>`, 'Third-party models, fonts, voices and tools used in the game')}
+        </section>
         <p class="set-ver">BREAKLINE · version ${__APP_VERSION__} · build ${__APP_BUILD__}</p>
       </div>
     </div>`;
@@ -2536,7 +2544,7 @@ function frame(now: number) {
   if (online.active) {
     // Online: the lockstep decides when ticks run (both players' inputs known); menus never pause the simulation.
     // This side's pause menu (or How to play opened from it) pauses the match for both players.
-    online.setPaused(online.phase === 'fight' && !!match && !match.ended && (screen === 'pause' || (screen === 'moves' && movesReturn === 'pause') || (screen === 'settings' && settingsReturn === 'pause')));
+    online.setPaused(online.phase === 'fight' && !!match && !match.ended && (screen === 'pause' || (screen === 'moves' && movesReturn === 'pause') || ((screen === 'settings' || screen === 'credits') && settingsReturn === 'pause')));
     // Paused by the opponent: our own pause button still opens our menu.
     if (online.paused && screen === 'none' && match) { const r = readDevices(bindings()[0]); if (r.pause && !onlinePausePrev) { paused = true; showScreen('pause'); endInputRead(); navCooldown = 250; } onlinePausePrev = r.pause; }
     if (fx.hitstop > 0 && !online.paused) fx.hitstop = Math.max(0, fx.hitstop - rawDt);

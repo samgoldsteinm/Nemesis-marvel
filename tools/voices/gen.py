@@ -216,6 +216,8 @@ def P_lumen(x):    # airy, a slight chorus, bright hall
     chorus = np.interp(np.clip(np.arange(len(x)) - d, 0, len(x) - 1), np.arange(len(x)), x)
     y = 0.8 * x + 0.3 * chorus + 0.25 * bq(x, 'high', 5500)
     return reverb(y, 1.3, 0.24, damp=9000)
+# Voice models: only ones whose data and base model allow commercial use (see public/voices/LICENSE.txt).
+# en_US-arctic-medium speakers (CMU ARCTIC licence): 1 rms (Hackle), 3 ksp (Quanta), 7 bdl (Winch).
 PERSONA = {
     'basalt': ('en_US-john-medium', SynthesisConfig(length_scale=1.12, noise_scale=0.55, noise_w_scale=0.7), P_basalt),
     'tether': ('en_US-bryce-medium', SynthesisConfig(length_scale=0.88, noise_scale=0.7, noise_w_scale=0.9), P_tether),
@@ -226,13 +228,13 @@ PERSONA = {
     'ember': ('en_US-joe-medium', SynthesisConfig(length_scale=1.05, noise_scale=0.6, noise_w_scale=0.8), P_ember),
     'rift': ('en_GB-alba-medium', SynthesisConfig(length_scale=1.08, noise_scale=0.6, noise_w_scale=0.8), P_rift),
     'rime': ('en_GB-jenny_dioco-medium', SynthesisConfig(length_scale=1.04, noise_scale=0.5, noise_w_scale=0.6), P_rime),
-    'winch': ('en_US-hfc_male-medium', SynthesisConfig(length_scale=0.92, noise_scale=0.65, noise_w_scale=0.8), P_winch),
-    'lumen': ('en_US-lessac-medium', SynthesisConfig(length_scale=1.04, noise_scale=0.5, noise_w_scale=0.6), P_lumen),
-    'quanta': ('en_US-kusal-medium', SynthesisConfig(length_scale=0.95, noise_scale=0.6, noise_w_scale=0.7), P_quanta),
+    'winch': ('en_US-arctic-medium', SynthesisConfig(speaker_id=7, length_scale=0.92, noise_scale=0.65, noise_w_scale=0.8), P_winch),
+    'lumen': ('en_US-kathleen-medium', SynthesisConfig(length_scale=1.04, noise_scale=0.5, noise_w_scale=0.6), P_lumen),
+    'quanta': ('en_US-arctic-medium', SynthesisConfig(speaker_id=3, length_scale=0.95, noise_scale=0.6, noise_w_scale=0.7), P_quanta),
     'coil': ('en_GB-northern_english_male-medium', SynthesisConfig(length_scale=0.94, noise_scale=0.7, noise_w_scale=0.9), P_coil),
     'wren': ('en_US-amy-medium', SynthesisConfig(length_scale=0.92, noise_scale=0.7, noise_w_scale=0.9), P_wren),
-    'decibel': ('en_US-hfc_female-medium', SynthesisConfig(length_scale=0.98, noise_scale=0.7, noise_w_scale=0.9), P_decibel),
-    'hackle': ('en_US-ryan-medium', SynthesisConfig(length_scale=1.02, noise_scale=0.65, noise_w_scale=0.8), P_hackle),
+    'decibel': ('en_US-ljspeech-medium', SynthesisConfig(length_scale=0.98, noise_scale=0.7, noise_w_scale=0.9), P_decibel),
+    'hackle': ('en_US-arctic-medium', SynthesisConfig(speaker_id=1, length_scale=1.02, noise_scale=0.65, noise_w_scale=0.8), P_hackle),
 }
 
 def synth(v, text, cfg):

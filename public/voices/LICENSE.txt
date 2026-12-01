@@ -1,14 +1,28 @@
-Fighter voice lines in this folder were synthesised with Piper TTS (https://github.com/rhasspy/piper)
+Fighter voice lines in this folder were synthesised with Piper TTS (https://github.com/rhasspy/piper, MIT)
 and then processed (pitch, filters, effects) to give each fighter their own voice.
 
-Voice models used (rhasspy/piper-voices on Hugging Face) and their licences:
-- BASALT  en_US-john-medium     public domain
-- TETHER  en_US-bryce-medium    public domain
-- AERIN   en_GB-cori-high       public domain
-- SHUNT   en_US-mike-medium     CC0
-- VANTA   en_US-kristin-medium  public domain
-- MAGNA   en_US-norman-medium   public domain
-- EMBER   en_US-joe-medium      CC0
-- RIFT    en_GB-alba-medium     CC BY 4.0 — voice from the Alba dataset; attribution: "Voice model en_GB-alba-medium (rhasspy/piper-voices), CC BY 4.0"
+Every voice model below was checked (model card, dataset licence, and the base model it was fine-tuned from)
+for commercial use. Voice models are from rhasspy/piper-voices on Hugging Face.
 
-Piper itself is MIT-licensed. No attribution is required for the public-domain/CC0 voices.
+- BASALT  en_US-john-medium        LibriVox, public domain
+- TETHER  en_US-bryce-medium       author's own recordings, public domain
+- AERIN   en_GB-cori-high          LibriVox, public domain
+- SHUNT   en_US-mike-medium        OHF voice-datasets, CC0 (base: rdh, CC0)
+- VANTA   en_US-kristin-medium     LibriVox, public domain
+- MAGNA   en_US-norman-medium      LibriVox, public domain
+- EMBER   en_US-joe-medium         OHF voice-datasets, CC0 (base: rdh, CC0)
+- RIFT    en_GB-alba-medium        Alba dataset (CSTR, University of Edinburgh), CC BY 4.0 — attribution required
+- RIME    en_GB-jenny_dioco-medium Jenny (Dioco) dataset: commercial use permitted with attribution ("Jenny (Dioco)")
+- WREN    en_US-amy-medium         Mycroft mimic3-voices, CC BY-SA 4.0 — attribution required
+- COIL    en_GB-northern_english_male-medium  OpenSLR 83 (Google), CC BY-SA 4.0 — attribution required
+- HACKLE  en_US-arctic-medium, speaker rms   CMU ARCTIC licence (any use, commercial or otherwise)
+- QUANTA  en_US-arctic-medium, speaker ksp   CMU ARCTIC licence
+- WINCH   en_US-arctic-medium, speaker bdl   CMU ARCTIC licence
+- LUMEN   en_US-kathleen-medium    OHF voice-datasets, CC0
+- DECIBEL en_US-ljspeech-medium    LJ Speech, public domain
+(arctic, kathleen, amy, jenny_dioco, alba: fine-tuned from hifi_tts_92 — NVIDIA Hi-Fi Multi-Speaker English TTS Dataset, CC BY 4.0.)
+
+Replaced 2026-12-01 because their data is research-only or non-commercial: lessac (Lumen), ryan (Hackle),
+hfc_male (Winch), hfc_female (Decibel), kusal (Quanta, fine-tuned from lessac). Don't bring them back.
+
+All the attributions above are shown in the game's Credits screen (Settings → About → Credits; src/credits.ts).
