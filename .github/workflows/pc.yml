@@ -67,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           v=$(node -p "require('./version.json').commits")
-          notes="Breakline for Windows, game version ${v} (${GITHUB_SHA::7}). Unzip and run Breakline.exe. Download page: https://playbreakline.vercel.app/pc.html"
+          notes="Breakline for Windows, game version ${v} (${GITHUB_SHA::7}). Unzip and run Breakline.exe. Download page: https://breakline.live/pc.html"
           if ! gh release view pc -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create pc -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Breakline for Windows" --notes "$notes" --latest
           fi
