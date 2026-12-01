@@ -849,6 +849,17 @@
   #ffahud .fh em { font: 600 11px var(--cond, sans-serif); color: #ffd76a; font-style: normal; letter-spacing: .08em; }
   #ffahud .fh.out { opacity: .4; }
   #hud.ffa .hud-p { display: none; }
+  #hud.horde .hud-p.p1, #hud.horde .hud-combo.c1 { display: none; }
+  #survhud { position: fixed; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 12; display: none; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+  #survhud.on { display: flex; }
+  #survhud .sv-top { display: flex; align-items: baseline; gap: 10px; padding: 4px 14px; background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.15); border-radius: 6px; font: 600 13px var(--cond); color: #ddd; letter-spacing: .05em; text-transform: uppercase; }
+  #survhud .sv-top b { font: 400 22px var(--display); color: #ff6a3a; letter-spacing: .04em; }
+  #survhud .sv-chips { display: flex; gap: 6px; }
+  #survhud .sv-chip { padding: 2px 8px; border-radius: 4px; background: rgba(0,0,0,.7); border: 1px solid var(--c); color: var(--c); font: 700 12px var(--cond); letter-spacing: .05em; }
+  #survhud .sv-banner { margin-top: 14vh; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  #survhud .sv-banner b { font: 400 clamp(48px, 9vw, 110px)/0.9 var(--display); color: #fff; text-shadow: 4px 4px 0 #000, 0 0 30px #ff4a1a; transform: skewX(-8deg); }
+  #survhud .sv-banner small { font: 700 clamp(14px, 2vw, 22px) var(--cond); color: #ffd34a; text-shadow: 2px 2px 0 #000; letter-spacing: .08em; text-transform: uppercase; }
+  #survhud .sv-pick { margin-top: 8vh; padding: 6px 14px; background: rgba(0,0,0,.75); border: 2px solid var(--c); border-radius: 6px; color: var(--c); font: 700 16px var(--cond); letter-spacing: .06em; }
   /* 2v2 Tag (tag.ts): the benched partner under each side's bars. */
   .hud-p .tagp { display: flex; align-items: center; gap: 6px; margin-top: 3px; font: 600 11px var(--cond, sans-serif); letter-spacing: .05em; }
   .hud-p.p1 .tagp { flex-direction: row-reverse; }

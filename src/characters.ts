@@ -23,7 +23,7 @@ export interface HitSpec {
 export type Special =
   | 'thunderclap' | 'groundPound' | 'bolt' | 'snare' | 'pulse' | 'blinkStrike' | 'counter' | 'dash'
   | 'quake' | 'tripleSnare' | 'bigbolt' | 'mines' | 'slingshot' | 'propSwing'
-  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk';
+  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag';
 
 /** Which limb draws the strike swoosh. */
 export type Limb = 'rh' | 'lh' | 'rf' | 'lf' | 'both';
@@ -97,6 +97,10 @@ export interface CharacterDef {
   bleeds?: boolean;
   /** Heals part of the lasting damage taken after a couple of seconds without being hit (Hackle). */
   regen?: boolean;
+  /** A Survival monster (mobs.ts): never in Danger, no finishers either way, no Rage. */
+  mob?: boolean;
+  /** Light hits don't interrupt its attacks (Survival's Brute). */
+  armored?: boolean;
   adorn?: (b: SkinnedBody, rig: Rig) => THREE.MeshStandardMaterial[];
 }
 
@@ -132,6 +136,9 @@ const counter = (): MoveDef => ({
   id: 'counter', limb: 'lf', wind: P.crossW, strike: P.kickS, startup: 3, active: 5, recovery: 14, lunge: 6, special: 'counter',
   hit: { fwd: 1.0, up: 1.2, radius: 0.8, stamina: 10, health: 3, kbF: 9, kbU: 6, stun: 30, launch: true, heavy: true, breaksWalls: 20 },
 });
+
+/** The shared move builders (Survival's monsters use them too). */
+export const SHARED_MOVES = { jab, cross, launcher, airRise, airDive, counter };
 
 /** A melee swing with a held light prop (A while carrying). */
 export const PROP_SWING: MoveDef = {
@@ -577,7 +584,7 @@ const shunt: CharacterDef = {
 };
 
 // ------------------------------------------------------------------ generic procedural fallback body
-function genericBuild(mainC: number, trimC: number, glowC: number, bulky = false) {
+export function genericBuild(mainC: number, trimC: number, glowC: number, bulky = false) {
   return (rig: Rig) => {
     const main = mat(mainC, 0.5, 0.2), trim = mat(trimC, 0.45, 0.4), glow = mat(glowC, 0.2, 0, glowC, 1.6);
     const j = rig.joints;

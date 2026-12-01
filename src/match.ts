@@ -17,6 +17,7 @@ const PROJ: Record<ProjKind, { speed: number; color: number; scale: number; trai
   fireball: { speed: 20, color: 0xffa040, scale: 2.2, trail: 0xff6a1a, light: 0xff7a2a },
   rift: { speed: 26, color: 0x9dff8a, scale: 1.3, trail: 0x5aff4a, light: 0x7dff6a },
   frost: { speed: 27, color: 0xcff6ff, scale: 1.3, trail: 0x9fe8ff, light: 0x9fe8ff },
+  slag: { speed: 16, color: 0xb0ff50, scale: 1.6, trail: 0x6acc20, light: 0x9aff40 },
 };
 const FIRE_COL = new THREE.Color(0xff7a2a);
 
@@ -33,7 +34,7 @@ export type FeelEvent =
   | { kind: 'ko' | 'ringout'; victim: Fighter; by: Fighter; final: boolean }
   | { kind: 'finisher'; victim: Fighter; by: Fighter; final: boolean };
 
-export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift' | 'frost';
+export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift' | 'frost' | 'slag';
 interface Projectile {
   kind: ProjKind;
   owner: Fighter;
@@ -96,6 +97,10 @@ export class Match {
   /** Fighter indices in the order they were eliminated (first out first). */
   eliminated: number[] = [];
   get multi() { return this.fighters.length > 2; }
+  /** Survival (survival.ts): fighter 0 against a pool of monster slots; the run ends when fighter 0 goes down. */
+  horde = false;
+  /** Survival: a monster went down. */
+  onMobDown: (() => void) | null = null;
   // ---- 2v2 Tag (tag.ts): fighters 0/1 start on the floor, 2/3 are their partners on the bench.
   tag = false;
   /** The fighter on the floor for each side. */
@@ -280,6 +285,21 @@ export class Match {
   /** Free-for-all K.O.: a life lost; back after a moment, or out for good; the last fighter (team) standing wins. */
   private knockOut(winner: Fighter, loser: Fighter, how: EndHow) {
     if (this.ended || this.knocked[loser.idx]) return;
+    if (this.horde) {
+      const by = loser.lastAttacker && loser.lastAttacker !== loser ? loser.lastAttacker : winner;
+      this.knocked[loser.idx] = true;
+      if (loser.idx === 0) {
+        this.lives[0] = 0;
+        this.ended = { winner: by, loser, how, tick: this.tick };
+        this.emitFeel({ kind: how === 'finisher' ? 'ko' : how, victim: loser, by, final: true });
+        this.log(`END survival ${how}`);
+      } else {
+        this.respawnAt[loser.idx] = this.tick + 70; // survival.ts takes the body off the floor
+        if (how === 'ko') sfx.ko();
+        this.onMobDown?.();
+      }
+      return;
+    }
     this.knocked[loser.idx] = true;
     const by = loser.lastAttacker && loser.lastAttacker !== loser ? loser.lastAttacker : winner;
     this.lives[loser.idx] = Math.max(0, this.lives[loser.idx] - 1);
@@ -299,6 +319,7 @@ export class Match {
   }
   /** Free-for-all: knocked-out fighters come back at a spawn (or leave the floor when out of lives). */
   private respawns() {
+    if (this.horde) return; // survival.ts spawns and clears monsters
     for (const f of this.fighters) {
       const at = this.respawnAt[f.idx];
       if (!at || this.tick < at || this.ended) continue;
@@ -363,26 +384,32 @@ export class Match {
   }
 
   // ------------------------------------------------------------------ combat resolution
+  /** Who `att`'s blows can land on: its opponent; in Survival the player hits every monster on the floor. */
+  hitTargets(att: Fighter): Fighter[] {
+    if (!this.horde || att.idx !== 0) return [att.opp];
+    return this.fighters.filter((g) => g.idx > 0 && g.state !== 'out' && !this.knocked[g.idx]);
+  }
   resolveMelee(att: Fighter, m: MoveDef) {
     const spec = m.hit!;
     const c = att.pos.clone().addScaledVector(att.forward, spec.fwd);
     c.y += spec.up * (att.def.height / 1.9);
-    const o = att.opp;
-    if (!att.moveHitDone && this.sphereVsFighter(c, spec.radius, o)) {
-      att.moveHitDone = true;
+    let landed = false;
+    for (const o of this.hitTargets(att)) {
+      if (att.moveHitDone || !this.sphereVsFighter(c, spec.radius, o)) continue;
+      landed = true;
       const dir = o.pos.clone().sub(att.pos).setY(0);
       if (dir.lengthSq() < 1e-4) dir.copy(att.forward);
       dir.normalize();
       const r = o.receiveHit(att, spec, dir, { source: 'melee' });
       if (r !== 'miss') this.log(`${att.def.id} ${m.id} -> ${r}`);
     }
+    if (landed) att.moveHitDone = true;
     this.meleeVsScenery(att, c, spec);
   }
 
   resolveArea(att: Fighter, m: MoveDef, center: THREE.Vector3, groundOnly = false) {
     const spec = m.hit!;
-    const o = att.opp;
-    if (this.sphereVsFighter(center, spec.radius, o) && (!groundOnly || o.pos.y < center.y + 1.6)) {
+    for (const o of this.hitTargets(att)) if (this.sphereVsFighter(center, spec.radius, o) && (!groundOnly || o.pos.y < center.y + 1.6)) {
       const dir = o.pos.clone().sub(att.pos).setY(0);
       if (dir.lengthSq() < 0.01) dir.copy(att.forward);
       dir.normalize();
@@ -518,7 +545,7 @@ export class Match {
       const kill = (impact = true) => { p.alive = false; p.mesh.visible = false; p.vis?.stop(impact); p.vis = undefined; };
       if (p.life <= 0) { kill(false); continue; }
       for (const f of this.fighters) {
-        if (f === p.owner || !this.sphereVsFighter(p.pos, 0.25, f)) continue;
+        if (f === p.owner || (this.horde && this.teams[f.idx] === this.teams[p.owner.idx]) || f.state === 'out' || !this.sphereVsFighter(p.pos, 0.25, f)) continue;
         const dir = p.vel.clone().setY(0).normalize();
         if ((f.state === 'sblock' || (f.state === 'guard' && f.def.id === 'rift')) && f.forward.dot(dir) < 0) {
           // Super block deflects projectiles back at the shooter.
@@ -543,6 +570,9 @@ export class Match {
         } else if (p.kind === 'bigbolt') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 12, kbF: 10, kbU: 7, stun: 34, launch: true, heavy: true }, dir, { source: 'projectile' });
           this.fx.flash(p.pos, 1.4, 0xc9a8ff, 0.2);
+        } else if (p.kind === 'slag') {
+          f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 6, health: 4, kbF: 5, kbU: 3, stun: 22, launch: !f.onGround }, dir, { source: 'projectile' });
+          this.fx.sparksAt(p.pos, 16, 0xb0ff50, 5);
         } else if (p.kind === 'frost') {
           // Frost Lance: lasting damage; the Chill comes from the owner's passive.
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 5, health: 5, kbF: 4, kbU: f.onGround ? 0 : 5, stun: 20, launch: !f.onGround }, dir, { source: 'projectile' });

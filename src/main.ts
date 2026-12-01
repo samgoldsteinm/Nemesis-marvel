@@ -43,7 +43,7 @@ import { checksum } from './netplay';
 import { StoryTalk, fightLines, endingOf } from './story';
 import { speakLine, stopSpoken } from './intro';
 import { defaultPartner, nextPartner, renderTagResult } from './tag';
-import { waveFor, survival, survivalBegin, survivalEnd, survivalOppDef, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalCpuLabel } from './survival';
+import { survival, survivalBegin, survivalEnd, survivalDefs, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalHud } from './survival';
 // Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
 import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, arcadeBossName, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
 import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked } from './progress';
@@ -490,7 +490,8 @@ const modsAllowed = () => (setup.mode === 'cpu' || setup.mode === 'versus' || se
 try { const l = Number(localStorage.getItem('bl.lives')); if ([1, 2, 3, 5].includes(l)) setup.lives = l; } catch { /* storage optional */ }
 let match: Match | null = null;
 let cpus: (CPU | null)[] = [null, null];
-const trackers = [new EdgeTracker(), new EdgeTracker(), new EdgeTracker(), new EdgeTracker()];
+// One per fighter (Survival has up to 8: the player and the monster slots).
+const trackers = Array.from({ length: 10 }, () => new EdgeTracker());
 /** CPU controllers for a match: the CPU seat in CPU modes; every seat but the player's in a free-for-all. */
 /** Free-for-all seats: seat 1 is always player 1; seats 2–4 are players on pads 2–4 when those are connected
  *  (read at the start of each match), CPUs otherwise. Labels for the HUD/results: P1…P4 or CPU. */
@@ -500,6 +501,7 @@ function ffaSeatsFor(pads: number[]): string[] {
   return [0, 1, 2, 3].map((i) => (i === 0 ? 'P1' : pads.includes(i) ? `P${++n}` : 'CPU'));
 }
 function makeCpus(m: Match): (CPU | null)[] {
+  if (survival.run) return m.fighters.map((f, i) => (i === 0 ? null : new CPU(f, m, 'normal')));
   if (partyCfg) return m.fighters.map((f, i) => ((partyCfg!.owners[i] ?? -1) < 0 ? new CPU(f, m, partyCfg!.diff) : null));
   if (m.tag) return m.fighters.map((f) => (m.teams[f.idx] === 1 && setup.tagVs === 'cpu' ? new CPU(f, m, setup.diff) : null));
   if (m.multi) return m.fighters.map((f, i) => (i === 0 || ffaHuman[i] ? null : new CPU(f, m, setup.diff)));
@@ -553,6 +555,16 @@ function setZoom(z: number) {
 }
 const introEl = document.getElementById('intro')!;
 const finCine = new FinisherCine(document.body);
+const survHud = document.createElement('div');
+survHud.id = 'survhud';
+document.body.appendChild(survHud);
+let survHudKey = '';
+function updateSurvivalHud() {
+  const html = match && screen === 'none' ? survivalHud(match) : '';
+  document.getElementById('hud')?.classList.toggle('horde', !!match?.horde);
+  if (html === survHudKey) return;
+  survHudKey = html; survHud.innerHTML = html; survHud.classList.toggle('on', !!html);
+}
 /** The second-finisher prompt names the local player's button (not for CPUs or the online opponent). */
 finCine.altPrompt = (f) => {
   if (!match || replay || cpus[f.idx]) return null;
@@ -616,7 +628,8 @@ function startMatch(withIntro = true, seed?: number) {
     : setup.mode === 'ffa'
     ? ffaLineup(setup.p1).map((id, i) => skinDef(charById(id), i === 0 ? setup.alts[0] : ''))
     : setup.mode === 'tag' ? [skinDef(charById(setup.p1), setup.alts[0]), skinDef(charById(setup.p2), setup.alts[1]), ...tagPartners().map((id) => charById(id))]
-    : [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? survivalOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
+    : survival.run ? survivalDefs(skinDef(charById(setup.p1), setup.alts[0]))!
+    : [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
   if (setup.mode === 'ffa' || setup.mode === 'tag') withIntro = false; // the fight intro is a one-on-one
   if (partyCfg) ffaHuman = [0, 1, 2, 3].map((i) => (partyCfg!.owners[i] ?? -1) >= 0);
   else if (setup.mode === 'ffa') { const pads = connectedPads(); ffaHuman = [0, 1, 2, 3].map((i) => i === 0 || pads.includes(i)); }
@@ -642,7 +655,7 @@ function startMatch(withIntro = true, seed?: number) {
   trackers.forEach((t) => t.reset());
   const me = nameOr('YOU'), them = online.theirName || 'ONLINE';
   if (practice) { trainer.begin(match); if (setup.mode === 'tutorial') tutorial.begin(match); if (setup.mode === 'trials') trials.begin(match, trialIdx); }
-  if (partyCfg) hud.setNames(match, [partyCfg.names[0] ?? 'P1', partyCfg.names[1] ?? 'P2']); else hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : setup.mode === 'trials' ? 'TRIALS' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : survival.run ? survivalCpuLabel() : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : setup.mode === 'tag' && setup.tagVs === 'cpu' ? [me, `CPU · ${setup.diff}`] : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
+  if (partyCfg) hud.setNames(match, [partyCfg.names[0] ?? 'P1', partyCfg.names[1] ?? 'P2']); else hud.setNames(match, practice ? [me, setup.mode === 'tutorial' ? 'TUTORIAL' : setup.mode === 'trials' ? 'TRIALS' : 'DUMMY'] : setup.mode === 'cpu' ? [me, arcade.run ? arcadeCpuLabel() : survival.run ? 'MONSTERS' : `CPU · ${setup.diff}`] : setup.mode === 'online' ? (online.side === 0 ? [me, them] : [them, me]) : setup.mode === 'tag' && setup.tagVs === 'cpu' ? [me, `CPU · ${setup.diff}`] : [playerName ? `${playerName} · P1` : 'PAD 1 / WASD', 'PAD 2 / ARROWS']);
   hud.show(true);
   keysHint.innerHTML = keysLine(0) + (setup.mode === 'versus' || (setup.mode === 'tag' && setup.tagVs === 'versus') ? '<br>P2: ' + keysLine(1) : '') + (setup.mode === 'tag' ? '<br>Tag: hold Guard + press Jump' : '');
   if (connectedPads().length) noteInput('pad');
@@ -777,7 +790,7 @@ function replayTitle() {
   return names.length > 2 ? `${match.tag ? '2v2 Tag' : 'Free-for-all'} · ${names.join(', ')}` : `${names[0]} vs ${names[1]}`;
 }
 /** Replays are offline only (watching one rebuilds the match, which an online room can't allow). */
-const canReplay = () => !!((recorder.cur && recorder.cur.ticks > 30) || recorder.last) && !online.active && !party.active && !replay;
+const canReplay = () => !!((recorder.cur && recorder.cur.ticks > 30) || recorder.last) && !online.active && !party.active && !replay && !survival.run;
 let replayBack: () => void = () => {};
 function startReplay() {
   recorder.finish();
@@ -1375,7 +1388,7 @@ function renderStart() {
 }
 const TITLE_ITEMS: [string, string, string, string][] = [
   ['arcade', '', 'Arcade', 'Climb a ladder of 7 fights · beat the boss'],
-  ['survival', '', 'Survival', 'Endless waves · how far can you go?'],
+  ['survival', '', 'Survival', 'Waves of monsters · how far can you go?'],
   ['vs', '', 'Versus', 'One on one · the CPU, or Player 2 with a second controller'],
   ['ffa', '', 'Free-for-all', 'Four fighters, one floor · last one standing'],
   ['tag', '', '2v2 Tag', 'Two fighters a side · Guard + Jump tags your partner in'],
@@ -1427,7 +1440,7 @@ const statsOpen: [boolean, boolean] = [false, false];
 function selHalf(side: 0 | 1) {
   const id = side === 0 ? setup.p1 : setup.p2;
   const def = charById(id);
-  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : ffaPicking ? 'CPU · + 2 MORE' : survival.picking ? 'WAVE 1' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' || (setup.mode === 'tag' && setup.tagVs === 'cpu') ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
+  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : ffaPicking ? 'CPU · + 2 MORE' : survival.picking ? 'MONSTERS' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' || (setup.mode === 'tag' && setup.tagVs === 'cpu') ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
   const active = selectSide === side && !(locked[0] && locked[1]);
   const art = comicOf(def);
   const alt = setup.alts[side], altOn = online.active ? side === online.side : !((arcade.picking || survival.picking || ffaPicking) && side === 1);
@@ -1472,7 +1485,7 @@ function renderSelect() {
         }).join('')}
       </div>
       <div class="options sel-opts">
-        <span class="sel-next">${ffaPicking ? 'Free-for-all: four fighters · pads 2–4 join as players, CPUs fill the empty seats · next: the arena' : survival.picking ? 'Survival: waves of CPU fighters until you fall · a boss every 5th' : arcade.picking ? 'Arcade: 6 fights and a boss · next: the ladder' : locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
+        <span class="sel-next">${ffaPicking ? 'Free-for-all: four fighters · pads 2–4 join as players, CPUs fill the empty seats · next: the arena' : survival.picking ? 'Survival: waves of monsters until you fall · health refills each wave · grab the pickups' : arcade.picking ? 'Arcade: 6 fights and a boss · next: the ladder' : locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
         ${net && locked[0] && locked[1] ? '<button class="fight" disabled>Arena…</button>' : locked[0] && locked[1]
           ? '<button class="fight" data-nav data-act="fight">ARENA ▶</button>'
           : `<button class="fight confirm" data-nav data-act="confirm">${net && locked[online.side] ? 'Waiting…' : `✓ Lock in<span class="cname"> ${charById(selectSide === 0 ? setup.p1 : setup.p2).name}</span>`}</button>`}
@@ -1552,7 +1565,7 @@ function renderResult() {
   if (party.active) return partyResult();
   if (match.multi) return withReplay(renderFfaResult(match, ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i]))));
   if (arcade.run && !online.active) return withReplay(renderArcadeResult(how));
-  if (survival.run && !online.active) return withReplay(renderSurvivalResult(how));
+  if (survival.run && !online.active) return renderSurvivalResult(how);
   const wIdx = e.winner.idx;
   const label = setup.mode === 'cpu' ? (wIdx === 0 ? 'You win!' : 'CPU wins') : setup.mode === 'online' ? (wIdx === online.side ? 'You win!' : `${online.theirName || 'Opponent'} wins`) : `Player ${wIdx + 1} wins!`;
   // Every life of the match: finished ones from match.lifeStats, the last one from the fighters' current stats.
@@ -1791,17 +1804,16 @@ function act(a: string, arg?: string) {
     case 'side': if (arcade.picking || survival.picking || ffaPicking) break; selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
     // ---- Arcade (arcade.ts) / Rewards (rewards.ts)
     // ---- Survival (survival.ts): pick a fighter, then waves until you fall
-    case 'survival': arcadeEnd(); survivalEnd(); survival.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; setup.p2 = waveFor(1, setup.p1).opp; showScreen('select'); break;
+    case 'survival': arcadeEnd(); survivalEnd(); survival.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
     case 'surv-fight': {
       const r = survival.run;
       if (!r) break;
-      setup.mode = 'cpu'; setup.p1 = r.player; setup.alts = [r.alt, '']; setup.p2 = r.cur.opp; setup.arena = r.cur.arena; setup.diff = r.cur.diff;
+      setup.mode = 'cpu'; setup.p1 = r.player; setup.alts = [r.alt, '']; setup.arena = r.arena; setup.diff = 'normal';
       clearLastUnlocks();
-      goLandscape(); startMatch();
-      if (match) survivalStart(match);
+      goLandscape(); startMatch(false);
+      if (match) { survivalStart(match); hud.setNames(match, [nameOr('YOU'), 'MONSTERS']); }
       break;
     }
-    case 'surv-next': act('surv-fight'); break;
     case 'surv-again': { const r = survival.run; if (!r) break; survivalBegin(r.player, r.alt); act('surv-fight'); break; }
     case 'surv-quit': survivalEnd(); act('title'); break;
     // ---- Free-for-all (ffa.ts): pick your fighter, then the arena; three CPU fighters join
@@ -1851,7 +1863,6 @@ function act(a: string, arg?: string) {
       if (selectSide === 0) setup.p1 = arg!; else setup.p2 = arg!;
       setup.alts[selectSide] = selectSide === 0 ? lastAlt(arg!) : '';
       if (arcade.picking) setup.p2 = ladderFor(setup.p1, arcade.tier)[0].opp;
-      if (survival.picking) setup.p2 = waveFor(1, setup.p1).opp;
       if (ffaPicking) setup.p2 = ffaLineup(setup.p1)[1];
       locked[selectSide] = false;
       rerender();
@@ -2431,6 +2442,7 @@ function frame(now: number) {
 
   if (!match) arena.setCutaway(null);
   replayPad(rawDt * 1000);
+  updateSurvivalHud();
   if (replay && match && (match.tick % 6 === 0 || replay.paused)) updateReplayBar();
   trainer.frame(!!match && screen === 'none' && !intro && !victory); tutorial.frame(); trials.frame();
   updateControlOverlay();

@@ -519,6 +519,42 @@ export class CPU {
         if (close && oOpen && o.state !== 'guard' && rnd < 0.35) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
         return false;
       }
+      case 'husk': {
+        // Shamble in and claw; now and then a lunging bite. Never guards.
+        if (close && oOpen) {
+          if (rnd < 0.35) { this.set('sway', 26, {}); return true; } // a beat between swings: a crowd, not a blender
+          if (rnd < 0.5) { this.faceO(); this.set('bite', 20, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+          this.set('claws', 22, { press: ['attack'], tapEvery: 11 });
+          return true;
+        }
+        if (dist < 6 && dist > 3 && mobReady && oOpen && rnd < 0.15) { this.faceO(); this.set('leap', 20, { press: ['mobility', 'attack'] }); return true; }
+        this.set('shamble', 20, { move: this.toward() });
+        return true;
+      }
+      case 'spitter': {
+        // Keep 5–9 m away and lob slag; hop back when cornered.
+        if (dist < 4) {
+          if (mobReady && rnd < 0.35) { this.faceO(); this.set('hop-back', 18, { press: ['mobility', 'attack'] }); return true; }
+          if (close && rnd < 0.4) { this.set('swipe', 16, { press: ['attack'], tapEvery: 8 }); return true; }
+          this.set('back-off', 18, { move: this.away() });
+          return true;
+        }
+        if (dist < 11 && rnd < 0.55) { this.faceO(); this.set('spit', 30, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        this.set(dist > 9 ? 'close-in' : 'circle', 22, { move: dist > 9 ? this.toward() : this.sideStep() });
+        return true;
+      }
+      case 'brute': {
+        // Lumber in; heavy chain or a floor slam up close, a charge from mid range.
+        if (close && oOpen) {
+          if (rnd < 0.3 && f.onGround) { this.set('slam', 30, { hold: ['power'], seq: [[1, ['attack']]], commit: true }); return true; }
+          if (rnd < 0.45 && o.state === 'guard') { this.set('grab', 6, { press: ['grab'] }); return true; }
+          this.set('maul', 40, { press: ['attack'], tapEvery: 12 });
+          return true;
+        }
+        if (dist < 8 && dist > 4 && mobReady && oOpen && rnd < 0.2) { this.faceO(); this.set('charge', 30, { press: ['mobility', 'attack'], commit: true }); return true; }
+        this.set('lumber', 24, { move: this.toward() });
+        return true;
+      }
       case 'rime': {
         // Zone and freeze: hold mid-range and lance; once they're Chilled, slide in and press; Permafrost up close.
         const chilled = o.chillT > 0;

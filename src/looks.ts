@@ -1155,3 +1155,74 @@ export const LOOKS: Record<string, { look: BodyLook; adorn: Adorn }> = {
   rime: { look: rimeLook, adorn: withMouth('rime', rimeAdorn) },
   hackle: { look: hackleLook, adorn: withMouth('hackle', hackleAdorn) },
 };
+
+// ================================================================== SURVIVAL MONSTERS (mobs.ts)
+// Creatures of the Breakline: ash-grey bodies split by glowing cracks, each type in its own colour so they read at
+// a glance in a crowd (Husk orange, Spitter toxic green, Brute crimson).
+const huskLook: BodyLook = {
+  height: 1.78, bulk: 0.92, body: 0x2a2826, joints: 0xff6a20, jointGlow: 1.1, bodyRough: 0.95, bodyMetal: 0,
+  eyeGlow: 0xff7a2a,
+  paint: {
+    skin: 0x3a3634, hair: 0x1a1816, top: 0x34302e, chest: 0x3a3634, upper: 0x34302e, sleeve: 0x34302e, hands: 0x2a2624,
+    pants: 0x2a2624, calf: 0x24201e, boots: 0x1a1816,
+    detail: { kind: 'stone', amount: 0.5 },
+    cracks: { color: 0xff5a10, amount: 2.2, scale: 9, width: 0.04, regions: ['neck', 'torso', 'upper', 'fore', 'hand', 'hips', 'thigh', 'calf'] },
+  },
+};
+const huskAdorn: Adorn = (b) => {
+  const ash = M(0x2a2624, 0.95, 0), ember = M(0xff6a20, 0.4, 0, 0xff4a10, 2.0);
+  // Faceless head: two ember slits for eyes and a jagged crest down the back.
+  HA(b, G(sph(0.11, 12, 8), ash, [0, 0.17, -0.005], undefined, [0.95, 1.05, 1.05]));
+  for (const s of [-1, 1]) HA(b, G(boxG(0.04, 0.008, 0.01), ember, [s * 0.035, 0.18, 0.1], [0, 0, s * -0.25], undefined, false));
+  for (let i = 0; i < 5; i++) b.attach('spine', G(cone(0.035, 0.16 - i * 0.015, 5), ash, [0, 0.28 - i * 0.12, -0.15 - i * 0.005], [-2.3, 0, 0]));
+  // Long ash claws.
+  for (const j of ['lFore', 'rFore'] as const) for (const dx of [-0.025, 0.025]) b.attach(j, G(cone(0.01, 0.12, 4), ash, [dx, -0.33, 0.03], [Math.PI - 0.3, 0, 0], undefined, false));
+  return [ember];
+};
+
+const spitterLook: BodyLook = {
+  height: 1.72, bulk: 0.82, body: 0x1e2a18, joints: 0x9aff40, jointGlow: 1.2, bodyRough: 0.85, bodyMetal: 0.05,
+  model: 'imp', skinDesat: 0.7, skinTint: 0x5a7a4a, eyeGlow: 0xb0ff50,
+  paint: {
+    skin: 0x2a3a22, hair: 0x121a10, top: 0x1e2a18, chest: 0x2a3a22, upper: 0x1e2a18, sleeve: 0x1e2a18, hands: 0x18220e,
+    pants: 0x161e12, calf: 0x121a0e, boots: 0x0e140a,
+    detail: { kind: 'stone', amount: 0.35 },
+    cracks: { color: 0x9aff40, amount: 2.4, scale: 8, width: 0.04, regions: ['neck', 'torso', 'upper', 'fore', 'thigh', 'calf'] },
+  },
+};
+const spitterAdorn: Adorn = (b) => {
+  const sac = M(0x9aff40, 0.3, 0, 0x6acc20, 1.0), hide = M(0x1a2414, 0.9, 0);
+  // A glowing slag sac at the throat and blisters on the back; hunched spines.
+  b.attach('spine', G(sph(0.05, 12, 8), sac, [0, 0.3, 0.09], undefined, [1.2, 0.9, 0.9], false));
+  for (const [x, y] of [[-0.08, 0.15], [0.07, 0.05], [-0.04, -0.05], [0.09, 0.2]]) b.attach('spine', G(sph(0.022, 8, 6), sac, [x, y, -0.16], undefined, undefined, false));
+  for (let i = 0; i < 4; i++) b.attach('spine', G(cone(0.03, 0.12, 5), hide, [0, 0.25 - i * 0.12, -0.16], [-2.4, 0, 0]));
+  return [sac];
+};
+
+const bruteLook: BodyLook = {
+  height: 2.5, bulk: 1.38, body: 0x2a2226, joints: 0xff2a50, jointGlow: 1.2, bodyRough: 0.95, bodyMetal: 0.05,
+  model: 'orc_m', skinDesat: 0.75, skinTint: 0x6a5a5e, eyeGlow: 0xff3a5a,
+  paint: {
+    skin: 0x3a3034, hair: 0x140e10, top: 0x2a2226, chest: 0x342a2e, upper: 0x2a2226, sleeve: 0x2a2226, hands: 0x241c20,
+    pants: 0x1e181a, calf: 0x1a1416, boots: 0x141012,
+    detail: { kind: 'stone', amount: 0.6 },
+    cracks: { color: 0xff2a50, amount: 2.4, scale: 7, width: 0.05, regions: ['neck', 'torso', 'upper', 'fore', 'hips', 'thigh', 'calf'] },
+  },
+};
+const bruteAdorn: Adorn = (b) => {
+  const rock = M(0x3a3236, 0.95, 0.05), glow = M(0xff2a50, 0.4, 0, 0xff1a40, 1.8), horn = M(0x1a1416, 0.6, 0.1);
+  // Curled horns, rock plates on the shoulders and back, a glowing core in the chest.
+  for (const s of [-1, 1]) HA(b, G(cone(0.04, 0.22, 6), horn, [s * 0.09, 0.27, 0.0], [-0.4, 0, s * -0.7]));
+  for (const j of ['lArm', 'rArm'] as const) b.attach(j, G(sph(0.16, 8, 6), rock, [0, 0.04, 0], undefined, [1.25, 0.7, 1.2]));
+  b.attach('spine', G(sph(0.24, 8, 6), rock, [0, 0.12, -0.12], undefined, [1.3, 1.0, 0.6]));
+  b.attach('spine', G(new THREE.OctahedronGeometry(0.06), glow, [0, 0.1, 0.17], undefined, [1, 1.3, 0.6], false));
+  for (const j of ['lFore', 'rFore'] as const) b.attach(j, G(cyl(0.08, 0.07, 0.18, 8), rock, [0, -0.2, 0]));
+  return [glow];
+};
+
+/** Survival's monsters (mobs.ts). */
+export const MOB_LOOKS: Record<string, { look: BodyLook; adorn: Adorn }> = {
+  husk: { look: huskLook, adorn: huskAdorn },
+  spitter: { look: spitterLook, adorn: spitterAdorn },
+  brute: { look: bruteLook, adorn: bruteAdorn },
+};

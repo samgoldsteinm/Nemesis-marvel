@@ -28,7 +28,7 @@ export class FfaHud {
   }
   show(on: boolean) { this.el.classList.toggle('on', on); document.getElementById('hud')?.classList.toggle('ffa', on); }
   update(m: Match | null, seats: string[] = ['P1', 'CPU', 'CPU', 'CPU']) {
-    if (!m || !m.multi || m.tag) { if (this.el.classList.contains('on')) this.show(false); return; }
+    if (!m || !m.multi || m.tag || m.horde) { if (this.el.classList.contains('on')) this.show(false); return; }
     if (!this.el.classList.contains('on')) this.show(true);
     const parts = m.fighters.map((f, i) => {
       const out = m.lives[i] <= 0;

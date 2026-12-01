@@ -227,6 +227,7 @@ export class Fighter {
   }
   /** Live Danger check: very low health OR stamina exposes the fighter to a finisher. */
   get danger() {
+    if (this.def.mob) return false;
     return this.alive && (this.health <= TUNING.dangerHealth || (this.stamina <= TUNING.dangerStamina && this.health <= TUNING.dangerStaminaHealth));
   }
   get raging() {
@@ -272,6 +273,7 @@ export class Fighter {
     this.clearStatusFx();
     this.bleedT = 0;
     this.chillT = 0; this.berserkT = 0; this.regenPool = 0;
+    this.infEnergyT = 0; this.oneHitT = 0; this.hasteT = 0; this.dmgMul = 1; this.resist = 1;
     this.airJumped = false;
     this.airSwings = 0; this.recUsed = false; this.ledgeT = 0; this.snareImmune = 0;
     this.staticCount = 0;
@@ -309,7 +311,7 @@ export class Fighter {
   update(dt: number) {
     this.tick++;
     this.t++;
-    if (this.berserkT > 0 && this.state === 'attack' && this.move && this.t > this.move.startup + this.move.active + 2 && this.tick % 2 === 0) this.t++;
+    if ((this.berserkT > 0 || this.hasteT > 0) && this.state === 'attack' && this.move && this.t > this.move.startup + this.move.active + 2 && this.tick % 2 === 0) this.t++;
     this.lastHit++;
     if (this.invuln > 0) this.invuln--;
     if (this.snareImmune > 0) this.snareImmune--;
@@ -401,6 +403,10 @@ export class Fighter {
   berserkT = 0;
   /** Regeneration (Hackle): lasting health still to heal back (a share of each hit), healed after 2 s unhurt. */
   regenPool = 0;
+  /** Survival pickups (ticks left): unlimited energy, every hit floors a monster, faster movement and recovery. */
+  infEnergyT = 0; oneHitT = 0; hasteT = 0;
+  /** Survival monsters: their hits scale with the wave; `resist` is the share of damage they take (health caps at 100). */
+  dmgMul = 1; resist = 1;
   airJumped = false;
   /** Swings started in mid-air since the last landing / wall cling (max 2: no endless climbing). */
   airSwings = 0;
@@ -450,6 +456,9 @@ export class Fighter {
         this.match.fx.wisp(p, new THREE.Color(Math.random() < 0.5 ? 0xff5a10 : 0xffb030).multiplyScalar(0.8), 0.4);
       }
     }
+    if (this.infEnergyT > 0) { this.infEnergyT--; this.energy = 100; }
+    if (this.oneHitT > 0) this.oneHitT--;
+    if (this.hasteT > 0) this.hasteT--;
     if (this.chillT > 0 && this.alive) {
       this.chillT--;
       if (this.tick % 6 === 0 && this.rig.root.visible) this.match.fx.sparksAt(this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 0.6)), 2, 0xcff6ff, 1.2, 0.05, 9);
@@ -636,7 +645,7 @@ export class Fighter {
     if (!ground && this.state !== 'air') this.state = 'air';
     const wish = this.wishDir();
     const sprint = this.def.recovery === 'ground' && b.mobility.down && ground && !this.heldProp;
-    let speed = this.def.speed * (sprint ? 1.55 : 1) * (this.chillT > 0 ? 0.65 : 1) * (this.berserkT > 0 ? 1.15 : 1);
+    let speed = this.def.speed * (sprint ? 1.55 : 1) * (this.chillT > 0 ? 0.65 : 1) * (this.berserkT > 0 ? 1.15 : 1) * (this.hasteT > 0 ? 1.3 : 1);
     if (this.heldProp) speed *= [0.85, 0.7, 0.55][this.heldProp.cls];
 
     if (this.tryActions()) return;
@@ -1153,6 +1162,7 @@ export class Fighter {
     }
     if (m.special === 'bolt') this.match.spawnProjectile(this, 'bolt');
     if (m.special === 'frost') this.match.spawnProjectile(this, 'frost');
+    if (m.special === 'slag') this.match.spawnProjectile(this, 'slag');
     if (m.special === 'hail') for (const a of [-0.22, 0, 0.22]) this.match.spawnProjectile(this, 'frost', a);
     if (m.special === 'berserk') {
       this.berserkT = 240;
@@ -1726,7 +1736,7 @@ export class Fighter {
     const o = this.opp;
     const tgt = this.grabTarget();
     const close = tgt && (tgt.kind === 'fighter' || tgt.kind === 'line-fighter');
-    const canFinish = o.danger && this.hasEnergy(TUNING.finisherCost);
+    const canFinish = o.danger && this.hasEnergy(TUNING.finisherCost) && !this.def.mob;
     if (!close) {
       if (tgt && tgt.kind === 'prop') { this.liftProp(tgt.p); return; }
       this.startMove({ id: 'whiffGrab', wind: P.grab, strike: P.grab, startup: 6, active: 2, recovery: this.def.weight >= 1.3 ? 22 : 14 });
@@ -2080,6 +2090,13 @@ export class Fighter {
   // ======================================================================== taking hits
   applyDamage(stamina: number, health: number) {
     const h0 = this.health;
+    if (this.def.mob) {
+      // Monsters have one bar: every hit counts against it (no stamina buffer that regenerates).
+      this.health = Math.max(0, this.health - stamina * 0.8 - health * TUNING.healthScale);
+      this.stamina = this.health;
+      this.lastHit = 0;
+      return;
+    }
     this.stamina -= stamina;
     this.health -= health * TUNING.healthScale;
     if (this.stamina < 0) {
@@ -2140,12 +2157,12 @@ export class Fighter {
     // Hit.
     if (this.heldProp) this.dropProp();
     if (this.grabbed) this.releaseGrabbed();
-    const vuln = (this.state === 'charge' ? 1.25 : 1) * (this.def.id === 'basalt' ? 0.92 : 1) * (att.def.id === 'ember' && att.health < 50 ? 1.25 : 1);
+    const vuln = (this.state === 'charge' ? 1.25 : 1) * (this.def.id === 'basalt' ? 0.92 : 1) * (att.def.id === 'ember' && att.health < 50 ? 1.25 : 1) * att.dmgMul * this.resist;
     const rageMul = att.raging ? 1.2 : 1;
     // Basalt's Bedrock: light hits don't interrupt his power moves.
     const credit = opts.source !== 'hazard'; // arena hazards aren't the opponent's hits/damage
     const hpBefore = this.health;
-    if (((this.def.id === 'basalt' && this.state === 'attack' && (this.move === this.def.moves.chargePower || this.move === this.def.moves.dashPower)) || (this.berserkT > 0 && opts.source !== 'throw')) && !spec.heavy && !spec.launch) {
+    if (((this.def.id === 'basalt' && this.state === 'attack' && (this.move === this.def.moves.chargePower || this.move === this.def.moves.dashPower)) || (this.def.armored && this.state === 'attack') || (this.berserkT > 0 && opts.source !== 'throw')) && !spec.heavy && !spec.launch && !(att.oneHitT > 0 && this.def.mob)) {
       const v0b = this.health + this.stamina;
       this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul, spec.health * vuln * rageMul);
       if (credit) att.stats.dmg += hpBefore - this.health;
@@ -2157,6 +2174,7 @@ export class Fighter {
       if (this.health <= 0) this.match.declare(att, this, 'ko');
       return 'hit';
     }
+    if (att.oneHitT > 0 && this.def.mob) { this.stamina = 0; this.health = Math.min(this.health, 0.01); }
     const staminaBefore = this.stamina;
     const v0 = this.health + this.stamina;
     this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul / Math.sqrt(this.def.durability), spec.health * vuln * rageMul);
@@ -2718,6 +2736,12 @@ const STYLE: Record<string, AnimStyle> = {
     moves: { counter: 'M_Hook_L' } },
   ember: { idle: 'M_GuardStance', idleSpeed: 0.9, chain: ['M_JabCross', 'M_Hook_L', 'M_Uppercut_L'], run: 'M_HookUppercut', dash: 'Shield_Dash', victory: 'Yes', locoScale: 0.92,
     moves: { counter: 'M_BodyPunch', eruption: 'M_Stomp' } },
+  husk: { idle: 'Crouch_Idle_Loop', idleSpeed: 0.8, walk: 'Crouch_Fwd_Loop', chain: ['Zombie_Scratch', 'Zombie_Scratch'], run: 'Zombie_Scratch', dash: 'Sword_Dash', victory: 'Idle_Loop',
+    moves: { bite: 'Zombie_Scratch', counter: 'Melee_Hook' } },
+  spitter: { idle: 'Crouch_Idle_Loop', idleSpeed: 1.1, chain: ['Melee_Hook', 'Punch_Cross'], run: 'Melee_Hook', victory: 'Idle_Loop',
+    moves: { slagSpit: 'Spell_Simple_Shoot', slagSpitAir: 'Spell_Simple_Shoot', spitBurst: 'Spell_Simple_Shoot', spitVolley: 'Spell_Simple_Shoot', counter: 'Melee_Hook' } },
+  brute: { idle: 'Idle_Loop', idleSpeed: 0.6, chain: ['M_BodyPunch', 'Melee_Hook', 'Sword_Attack'], run: 'M_Knee', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', locoScale: 0.8,
+    moves: { bruteSlam: 'M_Stomp', bruteQuake: 'M_Stomp', counter: 'M_Elbow' } },
   rime: { idle: 'M_GuardStance', idleSpeed: 0.8, chain: ['M_Cross_L', 'M_Teep', 'M_FrontKick'], run: 'M_SideKick', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', dodge: true,
     moves: { counter: 'M_HighKick', iceSlide: 'Slide_Start', frostLance: 'Spell_Simple_Shoot', hailBurst: 'Spell_Simple_Shoot', permafrost: 'M_Stomp' } },
   hackle: { idle: 'M_GuardStance', idleSpeed: 1.15, chain: ['M_ElbowCut', 'Zombie_Scratch', 'M_Uppercut'], run: 'Sword_Regular_B', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', locoScale: 0.95,

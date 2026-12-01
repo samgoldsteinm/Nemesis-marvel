@@ -1478,33 +1478,53 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: out.join(' ; ') };
   });
 
-  await check('Survival: pick a fighter, waves of rotating CPU fighters, health carries over (+20), a boss every 5th wave, the run ends on a loss and the best wave is saved', async () => {
+  await check('Survival: monster waves spawn from the cracks (more each wave, Spitters from 3, Brutes from 5), health resets each wave, pickups work (health, overcharge, one-hit, haste), the player hits every monster in reach, a K.O. ends the run and the best wave is saved; no breakthroughs', async () => {
     const SV = await import('/src/survival.ts');
     const G = T.G;
     localStorage.removeItem('bl.survival');
-    G.act('survival'); G.setup.p1 = 'basalt'; G.act('pick', 'ember'); G.act('confirm');
-    const r = SV.survival.run;
-    const m1 = G.match, [p1, d1] = m1.fighters;
-    const w1 = { wave: r.wave, opp: d1.def.id, want: SV.waveFor(1, 'ember').opp, health: p1.health };
-    G.setManual(true); m1.introT = 0;
-    p1.health = 50; m1.declare(p1, d1, 'ko'); G.step(2);
-    const after1 = { last: r.last, wave: r.wave, carry: r.carry, best: SV.survivalBest('ember'), screen: G.screen };
+    G.act('survival'); G.act('pick', 'ember'); G.act('confirm');
+    const r = SV.survival.run, m = G.match, p = m.fighters[0];
+    G.setManual(true);
+    const plan = [1, 2, 3, 5, 8].map((n) => SV.waveFor(n));
+    const mix = plan[0].counts.spitter === 0 && plan[0].counts.brute === 0 && plan[2].counts.spitter > 0 && plan[2].counts.brute === 0 && plan[3].counts.brute > 0 && plan[4].total > plan[1].total;
+    const setupOk = m.horde && !m.breakthroughs && m.fighters.length >= 6 && m.fighters.slice(1).every((f) => f.state === 'out' && f.def.mob);
+    // Wave 1: monsters come out (and only Husks).
+    for (let i = 0; i < 300; i++) G.step(1);
+    const out1 = m.fighters.filter((f) => f.idx > 0 && f.state !== 'out');
+    const w1 = { wave: r.wave, phase: r.phase, out: out1.map((f) => f.def.id), husksOnly: out1.length > 0 && out1.every((f) => f.def.id === 'husk') };
+    // The player's swing lands on every monster in reach.
+    const two = out1.slice(0, 2);
+    two.forEach((f, k) => { f.pos.copy(p.pos).add(new (window.THREE.Vector3)(Math.sin(p.yaw) * 1.1 + (k ? 0.3 : -0.3), 0, Math.cos(p.yaw) * 1.1)); f.setState('ground'); f.invuln = 0; });
+    const h0 = two.map((f) => f.health);
+    p.setState('ground'); p.startMove(p.def.moves.chain[0]);
+    for (let i = 0; i < 12; i++) G.step(1);
+    const multiHit = two.length === 2 && two.every((f, k) => f.health + f.stamina < h0[k] * 2);
+    // Pickups: one-hit floors a monster, health refills, overcharge keeps energy full, haste speeds up.
+    const mob = m.fighters.find((f) => f.idx > 0 && f.state !== 'out' && !m.knocked[f.idx]);
+    p.oneHitT = 60; mob.health = 30; mob.stamina = 30;
+    mob.receiveHit(p, { fwd: 0, up: 0, radius: 0, stamina: 1, health: 1, kbF: 1, kbU: 0, stun: 10 }, new (window.THREE.Vector3)(1, 0, 0), { source: 'melee' });
+    const oneHit = m.knocked[mob.idx] === true;
+    p.oneHitT = 0; p.infEnergyT = 30; p.energy = 10; G.step(1);
+    const energy = p.energy === 100;
+    // A taken pickup.
+    p.health = 40; r.pickups.push({ kind: 'health', pos: p.pos.clone(), life: 100, mesh: null }); G.step(1);
+    const healed = p.health === 100;
+    // Clear the wave: every monster down and the queue empty.
+    r.queue = []; for (const f of m.fighters) if (f.idx > 0 && f.state !== 'out') m.declare(p, f, 'ko');
+    for (let i = 0; i < 100; i++) G.step(1);
+    const cleared = { wave: r.wave, phase: r.phase, kills: r.kills, best: SV.survivalBest('ember') };
+    p.health = 30;
+    for (let i = 0; i < 200; i++) G.step(1);
+    const reset = p.health === 100 && r.phase === 'fight' && r.wave === 2;
+    // The run ends when the player goes down.
+    const any = m.fighters.find((f) => f.idx > 0 && f.state !== 'out') || m.fighters[1];
+    m.declare(any, p, 'ko'); G.step(2);
+    const end = { over: r.over, ended: !!m.ended };
     G.setManual(false);
-    G.act('surv-next');
-    const m2 = G.match, [p2, d2] = m2.fighters;
-    const w2 = { health: p2.health, opp: d2.def.id, want: SV.waveFor(2, 'ember').opp, label: SV.survivalCpuLabel() };
-    r.wave = 5; G.act('surv-fight');
-    const boss = { name: G.match.fighters[1].def.name, resist: SV.waveFor(5, 'ember').resist, label: SV.survivalCpuLabel() };
-    G.setManual(true); G.match.introT = 0;
-    const [p5, d5] = G.match.fighters; G.match.declare(d5, p5, 'ko'); G.step(2);
-    const end = { over: r.over, last: r.last };
-    G.setManual(false);
-    const html = document.querySelector('#screens, body').innerText || '';
     G.act('surv-quit');
     localStorage.removeItem('bl.survival');
-    const pass = w1.wave === 1 && w1.opp === w1.want && w1.health === 100 && after1.last === 'won' && after1.wave === 2 && after1.carry === 70 && after1.best === 1
-      && w2.health === 70 && w2.opp === w2.want && /WAVE 2/.test(w2.label) && boss.name === 'BASALT PRIME' && boss.resist < 1 && /BOSS/.test(boss.label) && end.over && end.last === 'lost';
-    return { pass, info: `wave1 ${JSON.stringify(w1)} → ${JSON.stringify(after1)} · wave2 ${JSON.stringify(w2)} · wave5 ${JSON.stringify(boss)} · loss ${JSON.stringify(end)}` };
+    const pass = mix && setupOk && w1.wave === 1 && w1.husksOnly && multiHit && oneHit && energy && healed && cleared.wave === 2 && cleared.best === 1 && cleared.kills >= 1 && reset && end.over && end.ended;
+    return { pass, info: `mix ${mix} · setup ${setupOk} · wave1 ${JSON.stringify(w1)} · multi-hit ${multiHit} · one-hit ${oneHit} · overcharge ${energy} · health pickup ${healed} · cleared ${JSON.stringify(cleared)} · health reset ${reset} · end ${JSON.stringify(end)}` };
   });
 
   await check('Free-for-all: four fighters on one floor (you + 3 CPUs), K.O.s cost a life and fighters respawn, the last one standing wins; all-CPU bouts finish and replay identically', async () => {
