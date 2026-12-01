@@ -10,7 +10,7 @@ import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
 import { REELING } from './combo';
-import { runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, finPair, finisherImpact, finisherLen, victimClip, stopFinFx, runPair, COUNTERS, COUNTER_CUT, counterBlows, type FinFx, type PairRun } from './finishers';
+import { ALT_FINISHER, ALT_FINISHER_WINDOW, runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, finPair, finisherImpact, finisherLen, victimClip, stopFinFx, runPair, COUNTERS, COUNTER_CUT, counterBlows, type FinFx, type PairRun } from './finishers';
 import { a11y } from './a11y';
 
 export type FState =
@@ -271,6 +271,7 @@ export class Fighter {
     this.burnT = 0;
     this.clearStatusFx();
     this.bleedT = 0;
+    this.chillT = 0; this.berserkT = 0; this.regenPool = 0;
     this.airJumped = false;
     this.airSwings = 0; this.recUsed = false; this.ledgeT = 0; this.snareImmune = 0;
     this.staticCount = 0;
@@ -308,6 +309,7 @@ export class Fighter {
   update(dt: number) {
     this.tick++;
     this.t++;
+    if (this.berserkT > 0 && this.state === 'attack' && this.move && this.t > this.move.startup + this.move.active + 2 && this.tick % 2 === 0) this.t++;
     this.lastHit++;
     if (this.invuln > 0) this.invuln--;
     if (this.snareImmune > 0) this.snareImmune--;
@@ -393,6 +395,12 @@ export class Fighter {
 
   burnT = 0;
   bleedT = 0;
+  /** Chill (Rime): slower movement and jumps while > 0. */
+  chillT = 0;
+  /** Berserk (Hackle's charged power): faster recovery, light-hit armour, double healing while > 0. */
+  berserkT = 0;
+  /** Regeneration (Hackle): lasting health still to heal back (a share of each hit), healed after 2 s unhurt. */
+  regenPool = 0;
   airJumped = false;
   /** Swings started in mid-air since the last landing / wall cling (max 2: no endless climbing). */
   airSwings = 0;
@@ -441,6 +449,21 @@ export class Fighter {
         const p = this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.6));
         this.match.fx.wisp(p, new THREE.Color(Math.random() < 0.5 ? 0xff5a10 : 0xffb030).multiplyScalar(0.8), 0.4);
       }
+    }
+    if (this.chillT > 0 && this.alive) {
+      this.chillT--;
+      if (this.tick % 6 === 0 && this.rig.root.visible) this.match.fx.sparksAt(this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 0.6)), 2, 0xcff6ff, 1.2, 0.05, 9);
+    }
+    if (this.berserkT > 0 && this.alive) {
+      this.berserkT--;
+      if (this.tick % 3 === 0 && this.rig.root.visible) this.match.fx.wisp(this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 0.8)), new THREE.Color(0xff3a10).multiplyScalar(0.7), 0.5);
+    }
+    // Regeneration: two seconds after the last hit, the pool heals back (twice as fast in Berserk).
+    if (this.def.regen && this.regenPool > 0 && this.alive && this.lastHit > 120 && this.state !== 'finished' && this.state !== 'ko') {
+      const h = Math.min(this.regenPool, (this.berserkT > 0 ? 2.4 : 1.2) * dt);
+      this.health = Math.min(100, this.health + h);
+      this.regenPool -= h;
+      if (this.tick % 10 === 0 && this.rig.root.visible) this.match.fx.sparksAt(this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.2) * 1.0, (Math.random() - 0.5) * 0.5)), 2, 0x8aff9a, 1.0, 0.05, -2);
     }
     if (this.bleedT > 0 && this.alive) {
       this.bleedT--;
@@ -613,7 +636,7 @@ export class Fighter {
     if (!ground && this.state !== 'air') this.state = 'air';
     const wish = this.wishDir();
     const sprint = this.def.recovery === 'ground' && b.mobility.down && ground && !this.heldProp;
-    let speed = this.def.speed * (sprint ? 1.55 : 1);
+    let speed = this.def.speed * (sprint ? 1.55 : 1) * (this.chillT > 0 ? 0.65 : 1) * (this.berserkT > 0 ? 1.15 : 1);
     if (this.heldProp) speed *= [0.85, 0.7, 0.55][this.heldProp.cls];
 
     if (this.tryActions()) return;
@@ -1013,7 +1036,7 @@ export class Fighter {
     // Soft lock-on: face the opponent if they're reasonably close or the stick is neutral.
     const o = this.opp;
     const to = o.pos.clone().sub(this.pos).setY(0);
-    if (to.length() < 7 || this.stickMag() < 0.2 || m.special === 'bolt' || m.special === 'snare') {
+    if (to.length() < 7 || this.stickMag() < 0.2 || m.special === 'bolt' || m.special === 'snare' || m.special === 'frost' || m.special === 'hail') {
       if (o.alive && to.length() < 40) this.turnTarget = Math.atan2(to.x, to.z);
     }
     this.setState('attack');
@@ -1022,7 +1045,7 @@ export class Fighter {
     }
     // Signature sounds: each fighter's powers, dashes, charged moves and mobility attacks.
     const mv = this.def.moves, id = this.def.id;
-    if (m === mv.power || m === mv.powerAir) sfx.ability(id, ['bolt', 'bigbolt', 'snare', 'tripleSnare', 'fireball'].includes(m.special ?? '') ? 'projectile' : 'power');
+    if (m === mv.power || m === mv.powerAir) sfx.ability(id, ['bolt', 'bigbolt', 'snare', 'tripleSnare', 'fireball', 'frost', 'hail'].includes(m.special ?? '') ? 'projectile' : 'power');
     else if (m === mv.dashPower) { sfx.power(id); sfx.ability(id, 'dash'); }
     else if (m === mv.chargePower) { sfx.power(id); sfx.ability(id, 'charged'); }
     else if (m === mv.mobilityAtk) sfx.ability(id, 'mobility');
@@ -1129,14 +1152,26 @@ export class Fighter {
       this.match.resolveArea(this, m, c);
     }
     if (m.special === 'bolt') this.match.spawnProjectile(this, 'bolt');
+    if (m.special === 'frost') this.match.spawnProjectile(this, 'frost');
+    if (m.special === 'hail') for (const a of [-0.22, 0, 0.22]) this.match.spawnProjectile(this, 'frost', a);
+    if (m.special === 'berserk') {
+      this.berserkT = 240;
+      this.say('BERSERK');
+      this.match.fx.ring(this.pos.clone(), 3, 0xff3a10, 0.5);
+      this.match.fx.vfx?.groundImpact(this.pos.clone(), 0xff3a10, 2.4);
+      this.match.fx.shake = Math.max(this.match.fx.shake, 0.6);
+      sfx.shock();
+    }
     if (m.special === 'bigbolt') { this.match.spawnProjectile(this, 'bigbolt'); this.match.fx.flash(this.hand(), 1, 0xc9a8ff, 0.15); }
     if (m.special === 'tripleSnare') for (const a of [-0.28, 0, 0.28]) this.match.spawnProjectile(this, 'snare', a);
     if (m.special === 'mines') this.match.dropMines(this);
     if (m.special === 'quake') {
-      this.match.fx.ring(this.pos.clone(), m.hit!.radius * 1.3, 0xff8040, 0.6);
-      this.match.fx.vfx?.groundImpact(this.pos.clone(), this.def.id === 'ember' ? 0xff5a10 : 0xffa050, m.hit!.radius * 1.3);
-      this.match.fx.ring(this.pos.clone(), m.hit!.radius * 0.7, 0xffd0a0, 0.4);
-      this.match.fx.burstDebris(this.pos.clone(), 30, 0x6a6a72, 10, 0.35);
+      const ice = !!this.def.chills;
+      this.match.fx.ring(this.pos.clone(), m.hit!.radius * 1.3, ice ? 0x9fe8ff : 0xff8040, 0.6);
+      this.match.fx.vfx?.groundImpact(this.pos.clone(), ice ? 0x9fe8ff : this.def.id === 'ember' ? 0xff5a10 : 0xffa050, m.hit!.radius * 1.3);
+      this.match.fx.ring(this.pos.clone(), m.hit!.radius * 0.7, ice ? 0xeaffff : 0xffd0a0, 0.4);
+      this.match.fx.burstDebris(this.pos.clone(), 30, ice ? 0xcff0ff : 0x6a6a72, 10, 0.35);
+      if (ice) for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; this.match.fx.vfx?.shatter(this.pos.clone().add(new THREE.Vector3(Math.cos(a) * 2.2, 0.1, Math.sin(a) * 2.2)), 0xcff6ff, 0.6); }
       this.match.fx.shake = 1.2;
       sfx.shock(); sfx.explosion();
       this.match.resolveArea(this, m, this.pos.clone().setY(this.pos.y + 0.5), true);
@@ -1591,6 +1626,22 @@ export class Fighter {
         }
         break;
       }
+      case 'iceCoffin': {
+        // Freeze them in a block of ice where they stand, then shatter it with a palm.
+        o.pos.lerp(this.pos.clone().addScaledVector(fwd, 1.2), 0.3);
+        o.yaw = this.yaw + Math.PI;
+        if (t === 4) { fx.ring(o.pos.clone(), 1.4, 0x9fe8ff, 0.4); sfx.zap(); }
+        if (t < 30 && t % 3 === 0) fx.sparksAt(o.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 0.9)), 4, 0xcff6ff, 1.5, 0.06, 0);
+        if (t === 16) { o.applyDamage(4, 3); o.hitFlash = 6; fx.vfx?.shatter(o.center, 0xcff6ff, 0.8); }
+        if (t === 32) {
+          fx.vfx?.shatter(o.center, 0xcff6ff, 2); fx.sparksAt(o.center, 30, 0xeaffff, 8); fx.flash(o.center, 1.2, 0x9fe8ff, 0.2);
+          sfx.wallBreak();
+          o.chillT = 180;
+          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 12, kbF: 13, kbU: 7, stun: 40, launch: true, heavy: true, breaksWalls: 60 });
+        }
+        break;
+      }
+      case 'boneSplit':
       case 'shadowShred': {
         // Pin them low, rake four times, then a launching kick.
         o.pos.lerp(this.pos.clone().addScaledVector(fwd, 1.1), 0.4);
@@ -1598,8 +1649,9 @@ export class Fighter {
         if (t >= 6 && t <= 30 && (t - 6) % 8 === 0) {
           const side = ((t - 6) / 8) % 2 ? 1 : -1;
           this.yaw = d.yaw0 + side * 0.35;
-          fx.sparksAt(o.center, 10, 0xe8c040, 7);
-          fx.trail(o.center.add(new THREE.Vector3(side * 0.4, 0.3, 0)), 0xe8c040, 0.16, 0.3);
+          const cc = this.def.powerGrapple === 'boneSplit' ? 0xf0e6d0 : 0xe8c040;
+          fx.sparksAt(o.center, 10, cc, 7);
+          fx.trail(o.center.add(new THREE.Vector3(side * 0.4, 0.3, 0)), cc, 0.16, 0.3);
           o.applyDamage(3, 1.5);
           o.hitFlash = 4;
           sfx.hit(false);
@@ -1608,7 +1660,8 @@ export class Fighter {
           this.yaw = d.yaw0;
           fx.blur = Math.max(fx.blur, 0.5);
           o.bleedT = 160;
-          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 8, kbF: 15, kbU: 8, stun: 40, launch: true, heavy: true, breaksWalls: 60 });
+          const up = this.def.powerGrapple === 'boneSplit'; // Hackle finishes with an uppercut: higher, shorter
+          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 8, kbF: up ? 9 : 15, kbU: up ? 13 : 8, stun: 40, launch: true, heavy: true, breaksWalls: 60 });
         }
         break;
       }
@@ -1688,9 +1741,7 @@ export class Fighter {
       return;
     }
     if (canFinish) {
-      // Stick held away from the opponent: the alternative finisher.
-      const toO = o.pos.clone().sub(this.pos).setY(0).normalize();
-      const alt = this.stickMag() > 0.5 && this.wishDir().normalize().dot(toO) < -0.3;
+      const alt = false; // the second finisher is chosen after it starts (D-pad down; see stFinisher)
       if (tgt!.kind === 'line-fighter') {
         this.setState('lineGrab');
         this.lineTarget = { kind: 'fighter', f: o, point: this.center };
@@ -2028,6 +2079,7 @@ export class Fighter {
 
   // ======================================================================== taking hits
   applyDamage(stamina: number, health: number) {
+    const h0 = this.health;
     this.stamina -= stamina;
     this.health -= health * TUNING.healthScale;
     if (this.stamina < 0) {
@@ -2037,6 +2089,7 @@ export class Fighter {
     this.health = Math.max(this.match.mods.finishersOnly ? 1 : 0, this.health); // Finishers only: hits can't K.O.
     this.stamina = Math.min(this.stamina, this.health);
     this.lastHit = 0;
+    if (this.def.regen && this.health > 0 && h0 > this.health) this.regenPool = Math.min(30, this.regenPool + (h0 - this.health) * 0.4);
   }
 
   receiveHit(att: Fighter, spec: HitSpec, dir: THREE.Vector3, opts: { unblockable?: boolean; source?: string; noLaunchOnBlock?: boolean } = {}): HitResult['result'] {
@@ -2092,7 +2145,7 @@ export class Fighter {
     // Basalt's Bedrock: light hits don't interrupt his power moves.
     const credit = opts.source !== 'hazard'; // arena hazards aren't the opponent's hits/damage
     const hpBefore = this.health;
-    if (this.def.id === 'basalt' && this.state === 'attack' && (this.move === this.def.moves.chargePower || this.move === this.def.moves.dashPower) && !spec.heavy && !spec.launch) {
+    if (((this.def.id === 'basalt' && this.state === 'attack' && (this.move === this.def.moves.chargePower || this.move === this.def.moves.dashPower)) || (this.berserkT > 0 && opts.source !== 'throw')) && !spec.heavy && !spec.launch) {
       const v0b = this.health + this.stamina;
       this.applyDamage(spec.stamina * TUNING.staminaScale * vuln * rageMul, spec.health * vuln * rageMul);
       if (credit) att.stats.dmg += hpBefore - this.health;
@@ -2134,8 +2187,9 @@ export class Fighter {
     this.yaw = Math.atan2(-dir.x, -dir.z);
     sfx.impact(spec.heavy ? 0.9 : Math.min(0.7, spec.stamina / 12), att.def.id, (att.move?.limb ?? '').endsWith('f'));
     this.match.fx.hitstop = spec.heavy ? 0.085 : 0.045;
+    if (att.def.chills && this.health > 0 && (opts.source === 'projectile' || (opts.source === 'melee' && (att.move?.energy ?? 0) > 0 && att.move !== att.def.moves.mobilityAtk))) { if (this.chillT <= 0) this.say('CHILLED'); this.chillT = 180; }
     if (att.def.burns && spec.heavy && this.health > 0 && (opts.source === 'projectile' || (opts.source === 'melee' && (att.move?.energy ?? 0) > 0 && att.move !== att.def.moves.mobilityAtk))) { this.burnT = 150; this.say('BURNING'); }
-    if (att.def.id === 'vanta' && opts.source === 'melee' && this.health > 0 && !!att.move && (att.move === att.def.moves.chain[att.def.moves.chain.length - 1] || ((att.move.energy ?? 0) > 0 && att.move !== att.def.moves.mobilityAtk))) { if (this.bleedT <= 0) this.say('BLEEDING'); this.bleedT = 140; }
+    if (att.def.bleeds && opts.source === 'melee' && this.health > 0 && !!att.move && (att.move === att.def.moves.chain[att.def.moves.chain.length - 1] || ((att.move.energy ?? 0) > 0 && att.move !== att.def.moves.mobilityAtk))) { if (this.bleedT <= 0) this.say('BLEEDING'); this.bleedT = 140; }
     if (att.def.id === 'aerin' && (opts.source === 'melee' || opts.source === 'projectile')) {
       att.staticCount++;
       if (att.staticCount % 3 === 0) {
@@ -2353,6 +2407,13 @@ export class Fighter {
   private stFinisher(_dt: number) {
     const o = this.grabbed;
     if (!o || !this.finisherData) { this.setState('ground'); return; }
+    // D-pad down in the first moments switches to the second finisher (it restarts from its first tick).
+    if (!this.finisherData.alt && this.t <= ALT_FINISHER_WINDOW && this.input.b.alt.pressed && ALT_FINISHER[this.def.id]) {
+      stopFinFx(this);
+      this.finisherData.alt = true;
+      this.t = 1;
+      this.say('2ND FINISHER');
+    }
     const t = this.t;
     const fx = this.match.fx;
     const s = this.finisherData.start;
@@ -2433,7 +2494,7 @@ export class Fighter {
       case 'recover': pose = P.air(2); break;
       case 'finisher': pose = finisherPose(this.def.id, this.t, time); rate = 22; break;
       case 'powerCharge': pose = this.t < 18 ? P.charge(time) : P.clapW(); rate = 14; break;
-      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' ? P.crossS() : P.teleport(); rate = 20; break;
+      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' || this.def.powerGrapple === 'boneSplit' ? P.crossS() : this.def.powerGrapple === 'iceCoffin' ? P.shoot() : P.teleport(); rate = 20; break;
       case 'finished': pose = P.launched(); break;
       case 'counter': case 'countered': pose = P.guard(time, h); break;
       case 'ko': pose = this.onGround ? P.down() : P.launched(); rate = 10; break;
@@ -2657,6 +2718,10 @@ const STYLE: Record<string, AnimStyle> = {
     moves: { counter: 'M_Hook_L' } },
   ember: { idle: 'M_GuardStance', idleSpeed: 0.9, chain: ['M_JabCross', 'M_Hook_L', 'M_Uppercut_L'], run: 'M_HookUppercut', dash: 'Shield_Dash', victory: 'Yes', locoScale: 0.92,
     moves: { counter: 'M_BodyPunch', eruption: 'M_Stomp' } },
+  rime: { idle: 'M_GuardStance', idleSpeed: 0.8, chain: ['M_Cross_L', 'M_Teep', 'M_FrontKick'], run: 'M_SideKick', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', dodge: true,
+    moves: { counter: 'M_HighKick', iceSlide: 'Slide_Start', frostLance: 'Spell_Simple_Shoot', hailBurst: 'Spell_Simple_Shoot', permafrost: 'M_Stomp' } },
+  hackle: { idle: 'M_GuardStance', idleSpeed: 1.15, chain: ['M_ElbowCut', 'Zombie_Scratch', 'M_Uppercut'], run: 'Sword_Regular_B', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', locoScale: 0.95,
+    moves: { counter: 'M_Knee', ripLunge: 'Zombie_Scratch', pounceH: 'Sword_Dash', berserk: 'M_Stomp' } },
   rift: { idle: 'Spell_Simple_Idle_Loop', idleSpeed: 0.7, chain: ['M_Cross_L', 'M_Teep', 'M_AxeKick'], run: 'M_MTBodyKick', dash: 'Punch_Cross', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,
     moves: { counter: 'M_JumpFrontKick', riftStep: 'M_SideKick' } },
 };

@@ -696,6 +696,7 @@
   #touch .k-recover { right: 190px; bottom: 160px; width: 76px; height: 76px; background: rgba(40,170,110,0.75); }
   #touch .k-tag { right: 12px; bottom: 262px; width: 60px; height: 60px; background: rgba(255,200,60,0.7); color: #1a1200; }
   #touch.c-tag .k-tag { display: grid; }
+  #touch.c-altfin .k-altfin { display: grid; animation: tkpulse 0.6s ease-in-out infinite; }
   #touch.c-charge .k-charge, #touch.c-rage .k-rage, #touch.c-finish .k-finish, #touch.c-recover .k-recover { display: grid; animation: tkpulse 1s ease-in-out infinite; }
   #touch.c-charge .k-charge { animation: none; }
   @keyframes tkpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,0.0), 0 3px 10px rgba(0,0,0,0.35); } 50% { box-shadow: 0 0 0 8px rgba(255,255,255,0.18), 0 3px 10px rgba(0,0,0,0.35); } }
@@ -750,6 +751,10 @@
   .flags .danger { background: #ffd34a; color: #a00; border: 1px solid #000; }
   .flags .rage { background: #e02010; color: #fff; border: 1px solid #000; }
   .flags .fin { background: #111; color: #fff; border: 1px solid #ffd34a; }
+  #fincine .fc-alt { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: none; padding: 8px 12px; background: rgba(0,0,0,.78); border: 2px solid var(--c, #ffd34a); border-radius: 6px; font: 700 15px var(--cond); color: #fff; letter-spacing: .04em; text-transform: uppercase; }
+  #fincine .fc-alt.on { display: block; }
+  #fincine .fc-alt kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin-right: 6px; background: #ffd34a; color: #000; border-radius: 4px; text-align: center; }
+  #fincine .fc-alt i { display: block; height: 3px; margin-top: 6px; background: #ffd34a; transform-origin: left; }
   .flags .fin .fin-alt { font-size: .78em; color: #ffd34a; font-weight: 600; letter-spacing: 0; }
   .flags kbd { font: inherit; background: #c02020; color: #fff; padding: 0 3px; border-radius: 2px; }
   .flags .note { color: #ffe0a0; text-shadow: 1px 1px 0 #000; transform: none; }

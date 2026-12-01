@@ -23,7 +23,7 @@ export interface HitSpec {
 export type Special =
   | 'thunderclap' | 'groundPound' | 'bolt' | 'snare' | 'pulse' | 'blinkStrike' | 'counter' | 'dash'
   | 'quake' | 'tripleSnare' | 'bigbolt' | 'mines' | 'slingshot' | 'propSwing'
-  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball';
+  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk';
 
 /** Which limb draws the strike swoosh. */
 export type Limb = 'rh' | 'lh' | 'rf' | 'lf' | 'both';
@@ -45,7 +45,7 @@ export interface MoveDef {
   name?: string; // display name for the move sheet
 }
 
-export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam';
+export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam' | 'iceCoffin' | 'boneSplit';
 
 export interface CharacterDef {
   id: string;
@@ -91,6 +91,12 @@ export interface CharacterDef {
   burns?: boolean;
   /** Small constant flame wisps from the hands. */
   embers?: boolean;
+  /** Her frost shots and power hits Chill the target (slower movement and jumps). */
+  chills?: boolean;
+  /** Chain finisher and power hits make the target bleed (stamina drain). */
+  bleeds?: boolean;
+  /** Heals part of the lasting damage taken after a couple of seconds without being hit (Hackle). */
+  regen?: boolean;
   adorn?: (b: SkinnedBody, rig: Rig) => THREE.MeshStandardMaterial[];
 }
 
@@ -757,6 +763,7 @@ const ember: CharacterDef = {
 };
 
 vanta.fxColor = 0xe8c040;
+vanta.bleeds = true;
 
 // ------------------------------------------------------------------ RIFT — portal teleporter
 const rift: CharacterDef = {
@@ -809,7 +816,122 @@ const rift: CharacterDef = {
   build: genericBuild(0x1c2a24, 0x2e3a44, 0x7dff6a),
 };
 
-export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift];
+
+// ------------------------------------------------------------------ RIME — ice zoner, Chill
+const rime: CharacterDef = {
+  id: 'rime',
+  name: 'RIME',
+  title: 'The Cold Front',
+  blurb: 'Freezes the space between you: frost shots that slow you down, and ice that bursts out of the floor.',
+  color: '#9fe8ff',
+  recovery: 'ground',
+  lift: 1,
+  speed: 6.5,
+  jumpV: 11.5,
+  weight: 0.9,
+  heavy: 0,
+  radius: 0.45,
+  height: 1.82,
+  durability: 0.95,
+  fxColor: 0x9fe8ff,
+  chills: true,
+  proportions: { thigh: 0.52, shin: 0.5, torso: 0.6, shoulderW: 0.5, hipW: 0.28, upperArm: 0.33, foreArm: 0.31, neck: 0.11 },
+  moves: {
+    chain: [{ ...jab(5, 0.95), id: 'palm1' }, { ...cross(5, 1.0), id: 'palm2' }, launcher(9, 1.05, 8, 9, { id: 'frontKick', limb: 'rf', wind: P.upperW, strike: P.kickS })],
+    airRise: airRise(6),
+    airDive: airDive(8),
+    mobilityAtk: {
+      id: 'iceSlide', name: 'Ice Slide', limb: 'rf', wind: P.evade, strike: P.diveS, startup: 5, active: 12, recovery: 14, lunge: 13, energy: 10,
+      hit: { fwd: 0.9, up: 0.5, radius: 0.85, stamina: 7, health: 2, kbF: 6, kbU: 7, stun: 30, launch: true, heavy: true, breaksWalls: 20 },
+    },
+    power: { id: 'frostLance', name: 'Frost Lance', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 8, active: 2, recovery: 13, energy: 14, special: 'frost', airOk: true },
+    powerAir: { id: 'hailBurst', name: 'Hail Burst', limb: 'both', wind: P.shoot, strike: P.shoot, startup: 7, active: 2, recovery: 12, energy: 16, special: 'hail', airOk: true },
+    counter: counter(),
+    runAttack: {
+      id: 'skateKick', name: 'Skating Kick', limb: 'lf', wind: P.crossW, strike: P.kickS, startup: 6, active: 6, recovery: 12, lunge: 9,
+      hit: { fwd: 1.0, up: 1.1, radius: 0.85, stamina: 8, health: 1, kbF: 8, kbU: 3, stun: 24 },
+    },
+    dashPower: {
+      id: 'glacierRam', name: 'Glacier Ram', limb: 'both', wind: P.evade, strike: P.jabS, startup: 7, active: 14, recovery: 16, lunge: 15, energy: 20,
+      hit: { fwd: 1.0, up: 1.2, radius: 1.0, stamina: 11, health: 8, kbF: 13, kbU: 6, stun: 32, launch: true, heavy: true, breaksWalls: 60 },
+    },
+    chargePower: {
+      id: 'permafrost', name: 'Permafrost', limb: 'both', wind: P.overheadW, strike: P.slamS, startup: 6, active: 4, recovery: 26, energy: 18, special: 'quake',
+      hit: { fwd: 0, up: 0.5, radius: 3.8, stamina: 12, health: 10, kbF: 9, kbU: 10, stun: 36, launch: true, heavy: true, breaksWalls: 40 },
+    },
+  },
+  powerGrapple: 'iceCoffin',
+  sheet: {
+    mobility: 'LB: Sprint · LB+X Ice Slide',
+    power: 'RT+X: Frost Lance (Chills) · air: Hail Burst · running RT+X: Glacier Ram · hold RT+X: Permafrost',
+    grapple: 'Lifts light and medium props. RT+Y: Ice Coffin.',
+    finisher: 'Flash Freeze — freezes them solid, then shatters the ice with one palm',
+    weakness: 'Light, and her best tools cost energy: rushed down with an empty meter she has little to answer with.',
+    moves: [['X X X', 'Palm, palm, rising front kick'], ['X (running)', 'Skating Kick'], ['RT+X', 'Frost Lance — Chills the target'], ['RT+X (air)', 'Hail Burst — three ice shards'], ['RT+X (running)', 'Glacier Ram'], ['Hold RT+X', 'Permafrost — ice bursts out of the floor around her'], ['LB+X', 'Ice Slide'], ['RT+Y', 'Ice Coffin — freezes them in a block and shatters it'], ['Passive', 'Her frost hits Chill the target: slower movement and jumps']],
+  },
+  build: genericBuild(0xdfe8f0, 0x3a6a8a, 0x9fe8ff),
+};
+
+// ------------------------------------------------------------------ HACKLE — feral brawler, bone blades, regenerates
+const hackle: CharacterDef = {
+  id: 'hackle',
+  name: 'HACKLE',
+  title: 'The Old Wound',
+  blurb: 'Bone blades and a body that heals itself. Back off and he comes back stronger, so never let up.',
+  color: '#ff5a20',
+  recovery: 'ground',
+  lift: 1,
+  speed: 6.7,
+  jumpV: 11.5,
+  weight: 1.05,
+  heavy: 0.3,
+  radius: 0.5,
+  height: 1.86,
+  durability: 1.1,
+  fxColor: 0xff5a20,
+  bleeds: true,
+  regen: true,
+  proportions: { thigh: 0.52, shin: 0.5, torso: 0.64, shoulderW: 0.6, hipW: 0.3, upperArm: 0.35, foreArm: 0.34, neck: 0.1 },
+  moves: {
+    chain: [{ ...jab(5, 1.0), id: 'slash1' }, { ...cross(6, 1.05), id: 'slash2' }, launcher(9, 1.1, 8, 9, { id: 'riseSlash', limb: 'both' })],
+    airRise: airRise(6),
+    airDive: { ...airDive(9), id: 'dropGash', name: 'Drop Gash' },
+    mobilityAtk: {
+      id: 'pounceH', name: 'Pounce', limb: 'both', wind: P.evade, strike: P.diveS, startup: 6, active: 10, recovery: 13, lunge: 13, energy: 12,
+      hit: { fwd: 0.9, up: 1.0, radius: 0.9, stamina: 8, health: 3, kbF: 10, kbU: 5, stun: 28, launch: true, heavy: true, breaksWalls: 25 },
+    },
+    power: {
+      id: 'ripLunge', name: 'Rip Lunge', limb: 'both', wind: P.crossW, strike: P.clapS, startup: 7, active: 9, recovery: 16, lunge: 10, energy: 18,
+      hit: { fwd: 1.0, up: 1.2, radius: 1.0, stamina: 11, health: 7, kbF: 11, kbU: 5, stun: 30, launch: true, heavy: true, breaksWalls: 30 },
+    },
+    powerAir: { ...airDive(12), id: 'dropGashP', name: 'Drop Gash', energy: 12 },
+    counter: counter(),
+    runAttack: {
+      id: 'runSlash', name: 'Running Slash', limb: 'rh', wind: P.crossW, strike: P.jabS, startup: 5, active: 6, recovery: 11, lunge: 9,
+      hit: { fwd: 1.0, up: 1.3, radius: 0.85, stamina: 7, health: 2, kbF: 7, kbU: 2, stun: 22 },
+    },
+    dashPower: {
+      id: 'shoulderGore', name: 'Shoulder Gore', limb: 'both', wind: P.evade, strike: P.jabS, startup: 7, active: 14, recovery: 16, lunge: 15, energy: 20,
+      hit: { fwd: 1.0, up: 1.2, radius: 1.0, stamina: 12, health: 8, kbF: 14, kbU: 6, stun: 34, launch: true, heavy: true, breaksWalls: 70 },
+    },
+    chargePower: {
+      id: 'berserk', name: 'Berserk', limb: 'both', wind: P.charge.bind(null, 0), strike: P.clapW, startup: 8, active: 6, recovery: 14, energy: 20, special: 'berserk',
+      hit: { fwd: 0, up: 1.0, radius: 2.3, stamina: 8, health: 3, kbF: 11, kbU: 4, stun: 26, launch: true },
+    },
+  },
+  powerGrapple: 'boneSplit',
+  sheet: {
+    mobility: 'LB: Sprint · LB+X Pounce',
+    power: 'RT+X: Rip Lunge (bleeds) · running RT+X: Shoulder Gore · hold RT+X: Berserk (4 s: faster swings, light hits don\'t stop him, heals twice as fast)',
+    grapple: 'Lifts light and medium props. RT+Y: Bone Split.',
+    finisher: 'Old Wound — pins them with one blade and uppercuts with the other',
+    weakness: 'No ranged attack and no air game: zoners who keep him out stop his healing from mattering.',
+    moves: [['X X X', 'Slash, back-slash, rising double slash'], ['X (running)', 'Running Slash'], ['RT+X', 'Rip Lunge — makes them bleed'], ['RT+X (air)', 'Drop Gash'], ['RT+X (running)', 'Shoulder Gore'], ['Hold RT+X', 'Berserk — a roar, then 4 s of rage'], ['LB+X', 'Pounce'], ['RT+Y', 'Bone Split — pins them, cuts four times, uppercuts'], ['Passive', 'Heals part of the damage he takes after 2 s without being hit']],
+  },
+  build: genericBuild(0x3a3226, 0x5a4a32, 0xff5a20),
+};
+
+export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift, rime, hackle];
 // Character designs (painted bodies, clothes, hair, creatures) live in looks.ts.
 for (const c of ROSTER) { const l = LOOKS[c.id]; if (l) { c.look = l.look; c.adorn = l.adorn; } }
 export function charById(id: string) {

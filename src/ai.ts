@@ -33,10 +33,13 @@ const ESCAPE: Record<Difficulty, number> = { easy: 0.15, normal: 0.35, hard: 0.5
  * - magna   "Junk thrower": keeps range and magnet-pulls props (cars included) to throw at you.
  * - ember   "Burn pressure": fishes for heavy hits to set you burning, then presses while you burn.
  * - rift    "Portal tricks": swap gates, portal punches, rift steps and rift storms.
+ * - rime    "Zone and freeze": keeps mid-range, lances you, slides in once you're Chilled, Permafrost up close.
+ * - hackle  "Never back off": stays in your face, Rip Lunges to open you up, goes Berserk when hurt.
  */
 export const PERSONALITY: Record<string, string> = {
   basalt: 'Grappler', aerin: 'Hit and run', shunt: 'Blink mixups', tether: 'Swing and snare',
   vanta: 'Relentless', magna: 'Junk thrower', ember: 'Burn pressure', rift: 'Portal tricks',
+  rime: 'Zone and freeze', hackle: 'Never back off',
 };
 
 type Plan = {
@@ -261,8 +264,8 @@ export class CPU {
     // 1. Finisher when available.
     if (o.danger && f.hasEnergy(TUNING.finisherCost) && rnd < p.finisher) {
       const reach = f.def.recovery === 'swing' ? 9 : f.def.radius + o.def.radius + 0.8;
-      // Mix in the alternative finisher (stick held away) now and then.
-      if (dist < reach && Math.abs(dy) < 1.5) { f.yaw = Math.atan2(toO.x, toO.z); this.set('finisher', 6, { hold: ['power'], press: ['grab'], ...(srand() < 0.4 ? { move: () => toward().negate() } : {}) }); return; }
+      // Mix in the second finisher (D-pad down just after it starts) now and then.
+      if (dist < reach && Math.abs(dy) < 1.5) { f.yaw = Math.atan2(toO.x, toO.z); this.set('finisher', 16, { hold: ['power'], press: ['grab'], ...(srand() < 0.4 ? { seq: [[10, ['alt']]] as [number, ActionName[]][] } : {}) }); return; }
       this.set('close-for-finisher', 20, { move: toward }); return;
     }
     // 2. Rage when ready and close.
@@ -515,6 +518,35 @@ export class CPU {
         if (close && oOpen && mobReady && rnd < 0.25) { this.set('swing-kick', 14, { press: ['mobility', 'attack'] }); return true; }
         if (close && oOpen && o.state !== 'guard' && rnd < 0.35) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
         return false;
+      }
+      case 'rime': {
+        // Zone and freeze: hold mid-range and lance; once they're Chilled, slide in and press; Permafrost up close.
+        const chilled = o.chillT > 0;
+        if (close && oOpen) {
+          if (f.onGround && f.hasEnergy(34) && rnd < (chilled ? 0.5 : 0.35)) { this.set('permafrost', 40, { hold: ['power', 'attack'], commit: true }); return true; }
+          if (chilled && rnd < 0.7) { this.set('palms', 30, { press: ['attack'], tapEvery: 7 }); return true; }
+          if (rnd < 0.55) { this.set('step-out', 16, { move: this.away() }); return true; }
+          return false;
+        }
+        if (chilled && dist < 8 && mobReady && oOpen && rnd < 0.55) { this.faceO(); this.set('ice-slide', 18, { press: ['mobility', 'attack'] }); return true; }
+        if (dist > 3.5 && this.canShoot(o) && f.hasEnergy(14) && rnd < 0.65) { this.shot(); this.faceO(); this.set('frost-lance', 16, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (dist < 4.5 && rnd < 0.5) { this.set('keep-range', 18, { move: this.away() }); return true; }
+        if (dist > 9) { this.set('close-to-range', 18, { move: this.toward() }); return true; }
+        return false;
+      }
+      case 'hackle': {
+        // Never back off: walk through you, lunge to make you bleed; roar into Berserk while they're down or still far off.
+        if (f.berserkT <= 0 && f.onGround && f.state === 'ground' && f.hasEnergy(40) && (!oOpen || dist > 5) && dist < 14 && rnd < 0.6) { this.set('berserk', 42, { hold: ['power', 'attack'], commit: true }); return true; }
+        if (close) {
+          if (!oOpen) { this.set('crowd', 8, { move: this.toward() }); return true; }
+          if (o.bleedT <= 0 && f.hasEnergy(18) && f.onGround && rnd < 0.3) { this.faceO(); this.set('rip-lunge', 18, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+          if (o.state === 'guard' && rnd < 0.4) { this.set('grab', 6, { press: ['grab'] }); return true; }
+          this.set('slashes', 36, { press: ['attack'], tapEvery: 6 });
+          return true;
+        }
+        if (dist < 8 && mobReady && oOpen && rnd < 0.35) { this.faceO(); this.set('pounce', 18, { move: this.toward(), hold: ['mobility'], seq: [[2, ['attack']]] }); return true; }
+        this.set('stalk', 22, { move: this.toward(), hold: dist > 6 ? ['mobility'] : [] });
+        return true;
       }
       case 'vanta': {
         // Relentless pressure: pounce in, keep swinging, never back off.

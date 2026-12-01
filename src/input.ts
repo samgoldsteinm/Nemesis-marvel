@@ -1,8 +1,10 @@
 // Gameplay actions are decoupled from hardware. GameCube semantics:
 // A = attack, B = jump, X = grab/handle prop, Y = guard, L = mobility, R = power modifier.
 
-export type ActionName = 'attack' | 'jump' | 'grab' | 'guard' | 'mobility' | 'power';
-export const ACTIONS: ActionName[] = ['attack', 'jump', 'grab', 'guard', 'mobility', 'power'];
+// 'alt' = D-pad down / the keyboard's down key / the touch 2ND FINISHER button: right after a finisher starts it
+// switches to the fighter's second finisher (it's part of the synced input, so online play agrees).
+export type ActionName = 'attack' | 'jump' | 'grab' | 'guard' | 'mobility' | 'power' | 'alt';
+export const ACTIONS: ActionName[] = ['attack', 'jump', 'grab', 'guard', 'mobility', 'power', 'alt'];
 
 export interface Button {
   down: boolean;
@@ -34,7 +36,7 @@ export interface RawState {
 }
 
 export function emptyRaw(): RawState {
-  return { mx: 0, my: 0, down: { attack: false, jump: false, grab: false, guard: false, mobility: false, power: false }, pause: false };
+  return { mx: 0, my: 0, down: { attack: false, jump: false, grab: false, guard: false, mobility: false, power: false, alt: false }, pause: false };
 }
 
 /** Converts raw per-tick states into edge-detected frames. */
@@ -62,7 +64,7 @@ export class EdgeTracker {
 }
 
 // ---------------------------------------------------------------- keyboard
-const KB_LAYOUTS: { move: [string[], string[], string[], string[]]; map: Record<ActionName, string[]>; pause: string[] }[] = [
+const KB_LAYOUTS: { move: [string[], string[], string[], string[]]; map: Record<Exclude<ActionName, 'alt'>, string[]>; pause: string[] }[] = [
   {
     // P1: WASD + J K L I / U O
     move: [['KeyW'], ['KeyS'], ['KeyA'], ['KeyD']],
@@ -85,17 +87,17 @@ const KB_LAYOUTS: { move: [string[], string[], string[], string[]]; map: Record<
 ];
 
 // ---- remappable keys: per layout (0 = P1, 1 = P2), one key per slot replaces that slot's defaults. Saved in bl.keys.
-export type KbSlot = 'up' | 'down' | 'left' | 'right' | ActionName | 'pause';
+export type KbSlot = 'up' | 'down' | 'left' | 'right' | Exclude<ActionName, 'alt'> | 'pause';
 export const KB_SLOTS: KbSlot[] = ['up', 'down', 'left', 'right', 'attack', 'jump', 'grab', 'guard', 'mobility', 'power', 'pause'];
 const KB_DEFAULT = KB_LAYOUTS.map((l) => ({ move: l.move.map((m) => [...m]) as typeof l.move, map: Object.fromEntries(Object.entries(l.map).map(([k, v]) => [k, [...v]])) as typeof l.map, pause: [...l.pause] }));
 const MOVE_IX: Record<string, number> = { up: 0, down: 1, left: 2, right: 3 };
 function slotList(layout: number, slot: KbSlot): string[] {
   const l = KB_LAYOUTS[layout];
-  return slot in MOVE_IX ? l.move[MOVE_IX[slot]] : slot === 'pause' ? l.pause : l.map[slot as ActionName];
+  return slot in MOVE_IX ? l.move[MOVE_IX[slot]] : slot === 'pause' ? l.pause : l.map[slot as Exclude<ActionName, 'alt'>];
 }
 function setSlotList(layout: number, slot: KbSlot, keys: string[]) {
   const l = KB_LAYOUTS[layout];
-  if (slot in MOVE_IX) l.move[MOVE_IX[slot]] = keys; else if (slot === 'pause') l.pause = keys; else l.map[slot as ActionName] = keys;
+  if (slot in MOVE_IX) l.move[MOVE_IX[slot]] = keys; else if (slot === 'pause') l.pause = keys; else l.map[slot as Exclude<ActionName, 'alt'>] = keys;
 }
 /** The key shown for a slot (its first key). */
 export function kbKey(layout: number, slot: KbSlot) { return slotList(layout, slot)[0] ?? ''; }
@@ -187,7 +189,8 @@ function readKeyboard(layout: number, out: RawState) {
   const up = any(l.move[0]), dn = any(l.move[1]), lf = any(l.move[2]), rt = any(l.move[3]);
   out.mx += (rt ? 1 : 0) - (lf ? 1 : 0);
   out.my += (up ? 1 : 0) - (dn ? 1 : 0);
-  for (const a of ACTIONS) if (any(l.map[a])) out.down[a] = true;
+  for (const a of ACTIONS) if (a !== 'alt' && any(l.map[a])) out.down[a] = true;
+  if (dn) out.down.alt = true; // the down key doubles as the second-finisher button
   if (any(l.pause)) out.pause = true;
 }
 
@@ -299,7 +302,7 @@ export function readGamepad(index: number, out: RawState): boolean {
   const btn = (i: number) => !!gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.4);
   if (gp.mapping === 'standard') {
     if (btn(12)) y = 1;
-    if (btn(13)) y = -1;
+    if (btn(13)) { y = -1; out.down.alt = true; }
     if (btn(14)) x = -1;
     if (btn(15)) x = 1;
   }
@@ -338,7 +341,7 @@ export function isTouchActive() {
 }
 
 /** What the touch HUD should offer right now (set by the game each frame). */
-export interface TouchContext { rage: boolean; finish: boolean; recover: boolean; holding: boolean; charge: boolean; guarding: boolean; tag?: boolean }
+export interface TouchContext { rage: boolean; finish: boolean; recover: boolean; holding: boolean; charge: boolean; guarding: boolean; tag?: boolean; altFin?: boolean }
 let touchCtx: TouchContext = { rage: false, finish: false, recover: false, holding: false, charge: false, guarding: false, tag: false };
 let touchRootEl: HTMLElement | null = null;
 export function setTouchContext(c: TouchContext) {
@@ -351,6 +354,7 @@ export function setTouchContext(c: TouchContext) {
   if (c.recover !== prev.recover) root.classList.toggle('c-recover', c.recover);
   if (c.charge !== prev.charge) root.classList.toggle('c-charge', c.charge);
   if (!!c.tag !== !!prev.tag) root.classList.toggle('c-tag', !!c.tag);
+  if (!!c.altFin !== !!prev.altFin) root.classList.toggle('c-altfin', !!c.altFin);
   if (c.holding !== prev.holding) { const g = root.querySelector('.k-grab .lb'); if (g) g.textContent = c.holding ? 'THROW' : 'GRAB'; }
 }
 
@@ -376,6 +380,7 @@ export function installTouch(root: HTMLElement) {
       ${btn('k-finish ctx', 'FINISH', '☠')}
       ${btn('k-recover ctx', 'RECOVER', '⇧')}
       ${btn('k-tag ctx', 'TAG', '⇄')}
+      ${btn('k-altfin ctx', '2ND FINISHER', '▼')}
     </div>
     <button class="tk tpause" aria-label="Pause">❚❚</button>`;
   if (!isTouch) root.style.display = 'none';
@@ -441,6 +446,7 @@ export function installTouch(root: HTMLElement) {
   add('.k-finish', ['power', 'grab']);
   add('.k-recover', ['mobility', 'power']);
   add('.k-tag', ['guard', 'jump']); // 2v2 Tag: the Guard + Jump chord
+  add('.k-altfin', ['alt']);
   add('.tpause', [], { pause: true });
   const recompute = () => {
     for (const a of ACTIONS) touchState.down[a] = false;

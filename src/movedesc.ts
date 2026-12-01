@@ -94,6 +94,28 @@ export const MOVE_DESC: Record<string, Record<string, string>> = {
     'RT+Y': 'Drops them through a portal from high above.',
     'Grab, X': GRAB_PUMMEL,
   },
+  rime: {
+    'X X X': 'Two quick palm strikes and a rising front kick that launches.',
+    'X (running)': 'A skating kick on the run.',
+    'RT+X': 'A fast ice javelin: lasting damage, and it Chills them (35 % slower for 3 s). Deflectable by a super block.',
+    'RT+X (air)': 'Three ice shards in a fan; each one Chills.',
+    'RT+X (running)': 'A shoulder charge behind a shield of ice; launches and Chills.',
+    'Hold RT+X': 'Ice bursts out of the floor all around her; launches and Chills everyone close.',
+    'LB+X': 'A low slide that sweeps them off their feet; has a short cooldown.',
+    'RT+Y': 'Freezes them in a block where they stand, then shatters it; leaves them Chilled.',
+    'Passive': 'Chilled fighters move and run 35 % slower.',
+  },
+  hackle: {
+    'X X X': 'Slash, back-slash, then a rising double slash that launches and makes them bleed.',
+    'X (running)': 'A slash on the run.',
+    'RT+X': 'A lunge with both blades; launches and makes them bleed.',
+    'RT+X (air)': 'Drops blades-first onto them.',
+    'RT+X (running)': 'A charging shoulder tackle that knocks them down and breaks walls.',
+    'Hold RT+X': 'A roar that knocks back anyone close, then 4 s of Berserk: faster recovery, light hits don\'t stop him, he moves faster and heals twice as fast.',
+    'LB+X': 'A low leap onto them that launches; has a short cooldown.',
+    'RT+Y': 'Pins them, cuts four times and uppercuts them away; long bleed.',
+    'Passive': 'Two seconds after he was last hit he heals back 40 % of the lasting damage he took (up to 30).',
+  },
 };
 
 /** Energy cost shown next to a move-list entry (from the move data), or '' when it's free. */

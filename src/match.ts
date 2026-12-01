@@ -16,6 +16,7 @@ const PROJ: Record<ProjKind, { speed: number; color: number; scale: number; trai
   snare: { speed: 22, color: 0xeaffff, scale: 1.4, trail: 0xeaffff, light: 0xeaffff },
   fireball: { speed: 20, color: 0xffa040, scale: 2.2, trail: 0xff6a1a, light: 0xff7a2a },
   rift: { speed: 26, color: 0x9dff8a, scale: 1.3, trail: 0x5aff4a, light: 0x7dff6a },
+  frost: { speed: 27, color: 0xcff6ff, scale: 1.3, trail: 0x9fe8ff, light: 0x9fe8ff },
 };
 const FIRE_COL = new THREE.Color(0xff7a2a);
 
@@ -32,7 +33,7 @@ export type FeelEvent =
   | { kind: 'ko' | 'ringout'; victim: Fighter; by: Fighter; final: boolean }
   | { kind: 'finisher'; victim: Fighter; by: Fighter; final: boolean };
 
-export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift';
+export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift' | 'frost';
 interface Projectile {
   kind: ProjKind;
   owner: Fighter;
@@ -494,7 +495,7 @@ export class Match {
     if (vfx) {
       // Shader projectile replaces the plain sphere; the pooled mesh only marks the slot as used.
       (mesh.material as THREE.Material).visible = false;
-      const shape = kind === 'snare' ? 'javelin' : 'basic';
+      const shape = kind === 'snare' || kind === 'frost' ? 'javelin' : 'basic';
       const size = kind === 'bigbolt' ? 1.1 : kind === 'fireball' ? 0.9 : kind === 'snare' ? 0.55 : 0.5;
       proj.vis = vfx.projectile(shape, PROJ[kind].color, size);
       proj.vis.set(proj.pos, proj.vel);
@@ -542,6 +543,10 @@ export class Match {
         } else if (p.kind === 'bigbolt') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 12, kbF: 10, kbU: 7, stun: 34, launch: true, heavy: true }, dir, { source: 'projectile' });
           this.fx.flash(p.pos, 1.4, 0xc9a8ff, 0.2);
+        } else if (p.kind === 'frost') {
+          // Frost Lance: lasting damage; the Chill comes from the owner's passive.
+          f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 5, health: 5, kbF: 4, kbU: f.onGround ? 0 : 5, stun: 20, launch: !f.onGround }, dir, { source: 'projectile' });
+          this.fx.sparksAt(p.pos, 14, 0xcff6ff, 6);
         } else if (p.kind === 'bolt') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 5, kbF: 4, kbU: f.onGround ? 0 : 5, stun: 18, launch: !f.onGround }, dir, { source: 'projectile' });
         } else {
@@ -556,7 +561,7 @@ export class Match {
       const w = this.arena.wallAt(p.pos, 0.2);
       if (w) {
         if (p.kind === 'fireball') this.fx.fireball(p.pos.clone(), 1.2);
-        if (w.damage(p.kind === 'bolt' || p.kind === 'rift' ? 12 : p.kind === 'bigbolt' || p.kind === 'fireball' ? 45 : 4, this.fx, p.vel.clone().normalize())) this.arena.spawnRubble(w.center.clone().setY(0.6).addScaledVector(w.outward, -1.2));
+        if (w.damage(p.kind === 'bolt' || p.kind === 'rift' || p.kind === 'frost' ? 12 : p.kind === 'bigbolt' || p.kind === 'fireball' ? 45 : 4, this.fx, p.vel.clone().normalize())) this.arena.spawnRubble(w.center.clone().setY(0.6).addScaledVector(w.outward, -1.2));
         this.fx.sparksAt(p.pos, 8, 0xc9a8ff, 5);
         kill();
         continue;

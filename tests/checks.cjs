@@ -195,18 +195,18 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   await check('Every fighter\'s finisher (and alternative finisher) plays to a K.O., cleans up its effects, and replays tick-for-tick identically (online-safe)', () => {
     const out = [];
     let pass = true;
-    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
+    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle']) {
       const run = (alt) => {
         const m = T.setup(id, id === 'tether' ? 'magna' : 'tether');
         const [a, b] = m.fighters;
         T.faceEachOther(m, 1.6);
         a.energy = 100; b.health = 20; b.stamina = 5;
-        // Alternative finisher: stick held away from the opponent (camera-relative, like a player would).
-        const away = a.pos.clone().sub(b.pos).setY(0).normalize(), cb = m.camBasis;
-        T.hold(0, ['power', 'grab'], 1, alt ? [away.dot(cb.right), away.dot(cb.fwd)] : undefined);
+        // Second finisher: the 'alt' input (D-pad down) a few ticks after it starts.
+        T.hold(0, ['power', 'grab'], 1);
+        if (alt) { T.idle(6); T.hold(0, ['alt'], 1); }
         const started = a.state === 'finisher' && !!a.finisherData && !!a.finisherData.alt === alt;
         const trace = [];
-        for (let i = 0; i < 215; i++) { T.idle(1); trace.push(a.pos.x.toFixed(3), a.pos.y.toFixed(3), b.pos.x.toFixed(3), b.pos.y.toFixed(3), b.pos.z.toFixed(3)); }
+        for (let i = 0; i < 260; i++) { T.idle(1); trace.push(a.pos.x.toFixed(3), a.pos.y.toFixed(3), b.pos.x.toFixed(3), b.pos.y.toFixed(3), b.pos.z.toFixed(3)); }
         return { started, how: m.ended?.how, vic: b.state, vis: a.rig.root.visible, fx: a.finFx === null, trace: trace.join(',') };
       };
       for (const alt of [false, true]) {
@@ -496,7 +496,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     G.act('fsheet', 'rift');
     const allClosed = q('.fdetail') === 0;
     G.act('back');
-    return { pass: cards === 8 && closed === 0 && one === 1 && rows >= 10 && switched && allClosed, info: JSON.stringify({ cards, closed, one, rows, switched, allClosed }) };
+    return { pass: cards === 10 && closed === 0 && one === 1 && rows >= 10 && switched && allClosed, info: JSON.stringify({ cards, closed, one, rows, switched, allClosed }) };
   });
 
   await check('Aerin flight dash costs energy and cannot be chained', () => {
@@ -758,7 +758,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
 
   await check('Power grapples: each fighter has its own R+X throw', () => {
     const out = [];
-    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
+    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle']) {
       const m = T.setup(id, 'basalt');
       const [a, b] = m.fighters;
       T.faceEachOther(m, a.def.radius + b.def.radius + 0.6);
@@ -1170,7 +1170,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const A = await import('/src/arcade.ts');
     const bad = [];
     const rank = { easy: 0, normal: 1, hard: 2 };
-    for (const tier of ['standard', 'hard']) for (const f of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
+    for (const tier of ['standard', 'hard']) for (const f of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle']) {
       const l = A.ladderFor(f, tier);
       const opps = l.slice(0, 6).map((r) => r.opp);
       if (l.length !== 7) bad.push(`${f}:len`);
@@ -1441,7 +1441,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const r = (down, mx = 0, my = 0) => { const x = G.emptyRaw(); for (const k of down) x.down[k] = true; x.mx = mx; x.my = my; return x; };
     const out = [];
     let pass = true;
-    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']) {
+    for (const id of ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle']) {
       const failed = [];
       for (let i = 0; i < 10; i++) {
         G.act('trials'); G.act('trial-fighter', id); G.act('trial-go', String(i)); G.setManual(true);
@@ -1456,8 +1456,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
           }
         } else if (t.id === 'throw') ok = step(10, r(['grab'])) || step(20) || step(4, r(['grab'])) || step(60);
         else if (t.id === 'finish' || t.id === 'alt') {
-          const away = p.pos.clone().sub(d.pos).setY(0).normalize(), cb = m.camBasis;
-          ok = step(1, t.id === 'alt' ? r(['power', 'grab'], away.dot(cb.right), away.dot(cb.fwd)) : r(['power', 'grab'])) || step(300);
+          ok = step(1, r(['power', 'grab'])) || (t.id === 'alt' && (step(6) || step(1, r(['alt'])))) || step(300);
         } else {
           const mv = { power: p.def.moves.power, run: p.def.moves.runAttack, dash: p.def.moves.dashPower, charge: p.def.moves.chargePower, mob: p.def.moves.mobilityAtk }[t.id];
           for (const gap of [1.6, 1.0, 2.4]) {
@@ -1592,7 +1591,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const S = await import('/src/story.ts');
     const A = await import('/src/arcade.ts');
     const man = await (await fetch('/voices/manifest.json')).json();
-    const ids = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift'];
+    const ids = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle'];
     const missing = [], names = [];
     for (const p of ids) {
       const lad = A.ladderFor(p, 'standard');
@@ -1717,7 +1716,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {
     const I = await import('/src/intro.ts');
     const man = await (await fetch('/voices/manifest.json')).json();
-    const ids = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift'];
+    const ids = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle'];
     const missing = [], texts = new Set();
     for (const a of ids) for (const b of ids) {
       if (a === b) continue;
@@ -1862,13 +1861,13 @@ const URL = process.argv[2] || 'http://localhost:5173/';
 
   await check('CPU personalities: each fighter shows its signature behaviour more than any other fighter (hard, CPU vs CPU)', () => {
     const G = T.G;
-    const ids = ['basalt', 'aerin', 'shunt', 'tether', 'vanta', 'magna', 'ember', 'rift'];
-    const SIG = { basalt: 'grabs', aerin: 'air', shunt: 'tele', tether: 'swing', vanta: 'attacks', magna: 'propThrows', ember: 'burn', rift: 'portal' };
+    const ids = ['basalt', 'aerin', 'shunt', 'tether', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle'];
+    const SIG = { basalt: 'grabs', aerin: 'air', shunt: 'tele', tether: 'swing', vanta: 'attacks', magna: 'propThrows', ember: 'burn', rift: 'portal', rime: 'chill', hackle: 'berserk' };
     const res = {};
     for (let k = 0; k < ids.length; k++) {
       const me = ids[k];
-      const M = { grabs: 0, air: 0, tele: 0, swing: 0, attacks: 0, propThrows: 0, burn: 0, portal: 0, ticks: 0 };
-      for (const opp of [ids[(k + 1) % 8], ids[(k + 4) % 8]]) {
+      const M = { grabs: 0, air: 0, tele: 0, swing: 0, attacks: 0, propThrows: 0, burn: 0, portal: 0, chill: 0, berserk: 0, ticks: 0 };
+      for (const opp of [ids[(k + 1) % ids.length], ids[(k + 4) % ids.length]]) {
         let n = 0;
         while (n < 1800) {
           G.start(me, opp, 'versus', 'hard', 'rooftop'); G.setManual(true); G.match.restart(1000 + k * 17 + n);
@@ -1894,6 +1893,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
             }
             prevMove = mv; prev = s;
             if (f.opp.burnT > 0) M.burn++;
+            if (f.opp.chillT > 0) M.chill++;
+            if (f.berserkT > 0) M.berserk++;
             for (const p of m.arena.props) if (p.state === 'thrown' && p.thrower === f && !thrown.has(p)) { thrown.add(p); M.propThrows++; }
             for (const p of [...thrown]) if (p.state !== 'thrown') thrown.delete(p);
           }

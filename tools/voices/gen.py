@@ -1,6 +1,8 @@
 # Regenerate fighter voice lines: python3 -m venv venv && venv/bin/pip install piper-tts numpy scipy librosa soundfile;
 # download the Piper models listed in PERSONA into ./models (rhasspy/piper-voices), then
-# MODE=all|intro|follow|break|story venv/bin/python gen.py [fighterIds...]   (follow = victory follow-ups, break = breakthrough
+# MODE=all|intro|follow|break|story venv/bin/python gen.py [fighterIds...]   (NEW_ONLY=1 skips clips already in the
+# manifest: use it after adding a fighter, so existing lines aren't re-recorded)
+#   (follow = victory follow-ups, break = breakthrough
 # lines, story = the Arcade story ladder in src/story.ts; OUT=dir writes the clips + a merged manifest elsewhere)
 # Run it from the folder holding ./models; the repo is found from this script's location (or ROOT=...).
 # Generates every intro line for every fighter with a persona voice treatment.
@@ -36,7 +38,7 @@ for m in re.finditer(r"(\w+): \[(.*?)\],", br_block, re.S):
     BREAK[m.group(1)] = [s.replace("\\'", "'") for s in strings(m.group(2))]
 VERSUS_FOLLOW = {m.group(1): m.group(2).replace("\\'", "'") for m in re.finditer(r"'(\w+>\w+)': (?:\"|')(.*?)(?:\"|'),\n", vf_block)}
 MODE = os.environ.get('MODE', 'all')  # all | intro | follow (victory follow-ups) | break (breakthrough lines) | story
-IDS = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift']
+IDS = ['basalt', 'tether', 'aerin', 'shunt', 'vanta', 'magna', 'ember', 'rift', 'rime', 'hackle']
 # Story ladder (src/story.ts, or STORY=path): per player, 17 strings in order: premise, six fights (opponent line,
 # player reply), the boss scene (Basalt Prime, player), ending text, ending line. Spoken lines become
 # <speaker>/s_<player>_<tag>.mp3 with tags f<i>o / f<i>p, bo / bp, end (see storyLines in story.ts).
@@ -45,6 +47,7 @@ story_path = os.environ.get('STORY') or f'{ROOT}/src/story.ts'
 if os.path.exists(story_path):
     ssrc = open(story_path, encoding='utf-8').read()
     sblock = ssrc[ssrc.index('export const STORY'):]
+    sblock = sblock[:sblock.index('\n};')]  # the table only (code after it has strings too)
     starts = [(m.start(), m.group(1)) for m in re.finditer(r"\n  (\w+): \{\n", sblock)]
     for n, (at, pid) in enumerate(starts):
         body = sblock[at:starts[n + 1][0] if n + 1 < len(starts) else len(sblock)]
@@ -53,7 +56,8 @@ if os.path.exists(story_path):
         LAD = {'basalt': ['shunt', 'ember', 'tether', 'vanta', 'rift', 'aerin'], 'tether': ['vanta', 'rift', 'aerin', 'magna', 'shunt', 'ember'],
                'aerin': ['magna', 'shunt', 'ember', 'tether', 'vanta', 'rift'], 'shunt': ['ember', 'tether', 'vanta', 'rift', 'aerin', 'magna'],
                'vanta': ['rift', 'aerin', 'magna', 'shunt', 'ember', 'tether'], 'magna': ['shunt', 'ember', 'tether', 'vanta', 'rift', 'aerin'],
-               'ember': ['tether', 'vanta', 'rift', 'aerin', 'magna', 'shunt'], 'rift': ['aerin', 'magna', 'shunt', 'ember', 'tether', 'vanta']}[pid]
+               'ember': ['tether', 'vanta', 'rift', 'aerin', 'magna', 'shunt'], 'rift': ['aerin', 'magna', 'shunt', 'ember', 'tether', 'vanta'],
+               'rime': ['hackle', 'ember', 'tether', 'magna', 'shunt', 'vanta'], 'hackle': ['vanta', 'rime', 'rift', 'aerin', 'magna', 'ember']}[pid]
         for i, opp in enumerate(LAD):
             STORY_LINES[opp].append((f's_{pid}_f{i}o', st[1 + i * 2]))
             STORY_LINES[pid].append((f's_{pid}_f{i}p', st[2 + i * 2]))
@@ -161,6 +165,21 @@ def P_rift(x):     # eerie: soft whisper layer, ghostly chorus, portal ping-pong
     y = 0.8 * x + 0.35 * chorus + whisper
     y = echo(y, 0.19, 0.5, n=3, mix=0.38, lp=4000)
     return reverb(y, 1.2, 0.22, damp=6000)
+def P_rime(x):     # cool and precise: slight chill shimmer (high air + faint chorus), clean cold hall
+    y = shift(x, 0.5)
+    t = np.arange(len(y)) / SR
+    d = (0.008 + 0.002 * np.sin(2 * np.pi * 0.5 * t)) * SR
+    chorus = np.interp(np.clip(np.arange(len(y)) - d, 0, len(y) - 1), np.arange(len(y)), y)
+    y = 0.85 * y + 0.2 * chorus + 0.3 * bq(y, 'high', 6000)
+    return reverb(y, 1.1, 0.2, damp=8000)
+def P_hackle(x):   # low and rough: a step down, gravel, growl on loud parts, small room
+    y = shift(x, -2.5)
+    e = env_follow(y, 25); t = np.arange(len(y)) / SR
+    growl = 1 + 0.18 * np.sin(2 * np.pi * 31 * t) * np.clip(e / (e.max() + 1e-9) * 2.5, 0, 1)
+    grav = bq(rng.standard_normal(len(y)), 'band', [300, 2500]) * e * 0.12
+    y = drive(y * growl + grav, 2.2, 0.4)
+    y = y + 0.35 * bq(y, 'band', [1800, 3500])
+    return reverb(y, 0.4, 0.1, damp=4000)
 PERSONA = {
     'basalt': ('en_US-john-medium', SynthesisConfig(length_scale=1.12, noise_scale=0.55, noise_w_scale=0.7), P_basalt),
     'tether': ('en_US-bryce-medium', SynthesisConfig(length_scale=0.88, noise_scale=0.7, noise_w_scale=0.9), P_tether),
@@ -170,6 +189,8 @@ PERSONA = {
     'magna': ('en_US-norman-medium', SynthesisConfig(length_scale=1.08, noise_scale=0.5, noise_w_scale=0.6), P_magna),
     'ember': ('en_US-joe-medium', SynthesisConfig(length_scale=1.05, noise_scale=0.6, noise_w_scale=0.8), P_ember),
     'rift': ('en_GB-alba-medium', SynthesisConfig(length_scale=1.08, noise_scale=0.6, noise_w_scale=0.8), P_rift),
+    'rime': ('en_GB-jenny_dioco-medium', SynthesisConfig(length_scale=1.04, noise_scale=0.5, noise_w_scale=0.6), P_rime),
+    'hackle': ('en_US-ryan-medium', SynthesisConfig(length_scale=1.02, noise_scale=0.65, noise_w_scale=0.8), P_hackle),
 }
 
 def synth(v, text, cfg):
@@ -228,6 +249,8 @@ def encode(y, path):
 
 manifest = {}
 wav_samples = {}
+NEW_ONLY = os.environ.get('NEW_ONLY') == '1'
+have = json.load(open(f'{OUT}/manifest.json', encoding='utf-8')) if NEW_ONLY and os.path.exists(f'{OUT}/manifest.json') else {}
 only = sys.argv[1:] or IDS
 for fid in only:
     model, cfg, fx = PERSONA[fid]
@@ -251,6 +274,7 @@ for fid in only:
             else: jobs.append((f'b{i}', line))
     if MODE == 'story': jobs += STORY_LINES[fid]
     entries = {}
+    if NEW_ONLY: jobs = [(k, t) for k, t in jobs if k not in have.get(fid, {})]
     for key, text in jobs:
         y = finish(fx(synth(v, text, cfg)))
         path = f'{OUT}/{fid}/{key}.mp3'

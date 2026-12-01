@@ -5,7 +5,7 @@
 // after every simulation tick and `frame()` once per rendered frame.
 import * as THREE from 'three';
 import { Rng } from './rng';
-import { ActionName, ACTIONS, RawState, emptyRaw, actionLabel, lastInputKind, padActivity, kbKey, keyName } from './input';
+import { ActionName, ACTIONS, RawState, emptyRaw, actionLabel, lastInputKind, padActivity, kbKey, keyName, type KbSlot } from './input';
 import type { Match } from './match';
 import type { Fighter } from './fighter';
 import type { VersusCamera } from './camera';
@@ -17,10 +17,10 @@ export const DUMMY_MODES: [DummyMode, string][] = [['stand', 'Stand'], ['block',
 type Kind = 'touch' | 'pad' | 'keys';
 export type Cmd = ActionName | 'special' | 'recover' | 'finish' | 'rage' | 'charge';
 /** P1's keyboard key for an action (follows remapping). */
-const KEYS = new Proxy({} as Record<ActionName, string>, { get: (_t, a: string) => keyName(kbKey(0, a as ActionName)) });
+const KEYS = new Proxy({} as Record<ActionName, string>, { get: (_t, a: string) => keyName(kbKey(0, (a === 'alt' ? 'down' : a) as KbSlot)) });
 const TOUCH: Record<Cmd, string> = {
   attack: 'ATTACK', jump: 'JUMP', grab: 'GRAB', guard: 'GUARD', mobility: 'DASH', power: 'POWER',
-  special: 'SPECIAL', recover: 'RECOVER', finish: 'FINISH', rage: 'RAGE', charge: 'CHARGE',
+  alt: '2ND FINISHER', special: 'SPECIAL', recover: 'RECOVER', finish: 'FINISH', rage: 'RAGE', charge: 'CHARGE',
 };
 const CHORD: Record<'special' | 'recover' | 'finish' | 'rage' | 'charge', ActionName[]> = {
   special: ['power', 'attack'], recover: ['mobility', 'power'], finish: ['power', 'grab'], rage: ['power'], charge: ['power'],
@@ -235,7 +235,7 @@ export class Training {
 
   private recordInput(p: Fighter, tick: number) {
     const inp = p.input;
-    const pressed = ACTIONS.filter((a) => inp.b[a].pressed);
+    const pressed = ACTIONS.filter((a) => a !== 'alt' && inp.b[a].pressed); // 'alt' doubles as walking down
     const dir = dirOf(inp.mx, inp.my);
     // The frame loop notices pad activity after the ticks run, so check the pad here for this tick's press.
     const kind: Kind = pressed.length && padActivity() ? 'pad' : lastInputKind;

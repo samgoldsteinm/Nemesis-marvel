@@ -1152,4 +1152,6 @@ export const LOOKS: Record<string, { look: BodyLook; adorn: Adorn }> = {
   magna: { look: magnaLook, adorn: withMouth('magna', magnaAdorn) },
   ember: { look: emberLook, adorn: withMouth('ember', emberAdorn) },
   rift: { look: riftLook, adorn: withMouth('rift', riftAdorn) },
+  rime: { look: rimeLook, adorn: withMouth('rime', rimeAdorn) },
+  hackle: { look: hackleLook, adorn: withMouth('hackle', hackleAdorn) },
 };

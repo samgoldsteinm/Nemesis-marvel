@@ -118,7 +118,7 @@ export function trialsFor(def: CharacterDef): Trial[] {
     },
     {
       id: 'alt', title: 'Second finisher',
-      text: (k) => `Finish them again, holding the stick <b>away</b> from them as you press ${kcap('finish', k)}.`,
+      text: (k) => `Finish them again with ${kcap('finish', k)}, then press <b>▼</b> (D-pad down, the down key, or the ▼ button) right after it starts.`,
       opts: { infHealth: false },
       setup: finishSetup,
       tick: (c) => { if (c.p.state === 'finisher' && c.p.finisherData?.alt) c.s.alt = true; },

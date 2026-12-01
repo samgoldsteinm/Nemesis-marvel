@@ -124,6 +124,32 @@ export const STORY: Record<string, Story> = {
     boss: ['There is no door into me, little doorkeeper.', "There's a door into everything. I just have to knock hard enough."],
     ending: { text: "Rift opened a door into the core at last. On the other side was another rooftop, another city, and another circuit climbing toward another crack. Rift smiled and stepped through.", line: 'Oh, this is going to be fun.' },
   },
+  rime: {
+    premise: "The breach is melting the city's winters. Rime is a climate engineer whose suit leaks cold, and she wants the winter back where it belongs.",
+    fights: [
+      ["You smell like snow and machine oil. Walk away while you can.", "I don't walk away, Hackle. I lower the temperature until you stop."],
+      ["Ice queen on my roof? You'll be a puddle by midnight.", "Then I'll freeze the puddle, Ember. Patience is colder than fire."],
+      ["Careful, ice is slippery. I'd hate for you to fall.", "Your lines go stiff in the cold, Tether. Try swinging on frost."],
+      ["Your suit is full of metal. It answers to me.", "Metal gets brittle when it's cold enough, Magna. Pull hard."],
+      ["The core keeps pulling me out of place. It's pulling the winter too.", "Then hold still, Shunt, and let me take it back."],
+      ["Cats hate the cold. I hate whoever brings it.", "Then stay out of the frost line, Vanta. It's spreading."],
+    ],
+    boss: ["Winter dies here, little frost. Everything melts near me.", "Then I'll bring enough winter for both of us."],
+    ending: { text: "Rime poured every degree of cold her suit could hold into the core until the molten thing went dark and grey. That night the first snow in eleven years fell on the Foundry Roof.", line: "There. Now it can finally snow." },
+  },
+  hackle: {
+    premise: "Hackle doesn't remember most of the years he's been alive. The breach is the first thing in a long time that has felt familiar.",
+    fights: [
+      ["Another hunter on my roofs. Claws or blades, stranger?", "Bone, Vanta. It grows back. Yours won't."],
+      ["You heal fast. Let's see how you heal frozen.", "Slower. Still faster than you can hit, Rime."],
+      ["I've seen you before, through one of my doors. Years ago.", "Then you know more about me than I do, Rift. Talk after."],
+      ["Lightning stops hearts. Even ones that heal.", "Mine's stopped before, Aerin. It always starts again."],
+      ["There's no metal in you. How disappointing.", "Not anymore, Magna. I pulled it all out."],
+      ["I can burn wounds shut. Want me to try?", "Keep your fire, Ember. I close my own wounds."],
+    ],
+    boss: ["I know you, old wound. I made you, long ago, in the heat.", "Then you know I don't stay down."],
+    ending: { text: "When the core cracked, Hackle saw it: a lab under the Foundry, a man on a table, a number on a tag. He took the tag, and for the first time in years he left a place without running.", line: "One wound closed. Plenty left." },
+  },
 };
 
 // ------------------------------------------------------------------ dialogue on the versus card

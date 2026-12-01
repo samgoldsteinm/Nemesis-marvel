@@ -26,12 +26,20 @@ const DIFFS: Record<Tier, [Difficulty, number][]> = {
 };
 
 /** The 7 rungs for a player: 6 roster opponents (never the boss's base fighter) then the boss. */
+/** Each fighter's six Arcade opponents in order. Fixed (not derived from the roster order): the story exchanges in
+ *  story.ts are written for these pairs, so adding fighters must not reshuffle anyone's ladder. */
+export const LADDERS: Record<string, string[]> = {
+  basalt: ['shunt', 'ember', 'tether', 'vanta', 'rift', 'aerin'], tether: ['vanta', 'rift', 'aerin', 'magna', 'shunt', 'ember'],
+  aerin: ['magna', 'shunt', 'ember', 'tether', 'vanta', 'rift'], shunt: ['ember', 'tether', 'vanta', 'rift', 'aerin', 'magna'],
+  vanta: ['rift', 'aerin', 'magna', 'shunt', 'ember', 'tether'], magna: ['shunt', 'ember', 'tether', 'vanta', 'rift', 'aerin'],
+  ember: ['tether', 'vanta', 'rift', 'aerin', 'magna', 'shunt'], rift: ['aerin', 'magna', 'shunt', 'ember', 'tether', 'vanta'],
+  rime: ['hackle', 'ember', 'tether', 'magna', 'shunt', 'vanta'], hackle: ['vanta', 'rime', 'rift', 'aerin', 'magna', 'ember'],
+};
 export function ladderFor(player: string, tier: Tier): Rung[] {
   const ids = ROSTER.map((c) => c.id);
-  const start = Math.max(0, ids.indexOf(player));
-  const order: string[] = [];
-  for (let k = 1; k <= ids.length; k++) { const id = ids[(start + k * 3) % ids.length]; if (id !== player && id !== BOSS_BASE && !order.includes(id)) order.push(id); }
-  for (const id of ids) if (order.length < 6 && id !== player && !order.includes(id)) order.push(id); // player is the boss base: 7 candidates
+  const fixed = LADDERS[player]?.filter((id) => ids.includes(id));
+  const order: string[] = fixed && fixed.length === 6 ? [...fixed] : [];
+  for (const id of ids) if (order.length < 6 && id !== player && id !== BOSS_BASE && !order.includes(id)) order.push(id);
   const opps = order.slice(0, 6);
   const arenas = ARENAS.filter((a) => LAYOUTS.some((l) => l.id === a));
   return [...opps, BOSS_BASE].map((opp, i) => ({ opp, diff: DIFFS[tier][i][0], resist: DIFFS[tier][i][1], arena: arenas[i % arenas.length], boss: i === 6 }));
@@ -65,6 +73,8 @@ const TAUNT: Record<string, string> = {
   magna: 'Every rung of this ladder is steel, {p}. And steel is mine.',
   ember: "You're running hot, {p}. Let me finish the job.",
   rift: 'Every door on this ladder leads back to me, {p}.',
+  rime: 'The higher you climb, the colder it gets, {p}.',
+  hackle: "Cut me on the way up, {p}. I'll be fine by the top.",
 };
 const BOSS_TAUNT = 'The core is open, {p}. Nothing that climbs this high comes down whole.';
 export function tauntFor(r: Rung, player: string) { return (r.boss ? BOSS_TAUNT : TAUNT[r.opp] ?? 'Step up.').replace('{p}', charById(player).name); }

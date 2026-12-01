@@ -64,13 +64,21 @@ const AUTHORED: Record<string, { arcade: Authored; elite: Authored }> = {
     arcade: { name: 'Blue Flame', paint: { cracks: 0x3080ff }, glow: 0x3a90ff, joints: 0x3a90ff, hue: 200 },
     elite: { name: 'Witchfire', paint: { cracks: 0xc040ff }, glow: 0xc040ff, joints: 0xc040ff, hue: 260 },
   },
+  rime: {
+    arcade: { name: 'Glacier', paint: { top: 0x1e3a6a, chest: 0x2a5a9a, upper: 0x1e3a6a, sleeve: 0x2a5a9a, pants: 0x1a2e52, calf: 0x14243e, boots: 0x0e1a2e, stripe: 0x60c0ff }, glow: 0x60c0ff, joints: 0x60c0ff, hue: 30 },
+    elite: { name: 'Thaw', paint: { top: 0x6a7a6a, chest: 0x8a9a84, upper: 0x6a7a6a, sleeve: 0x8a9a84, pants: 0x4a5a4a, calf: 0x3a4a3a, boots: 0x2a342a, stripe: 0xb0f0c0 }, glow: 0xb0f0c0, joints: 0xb0f0c0, hue: -60 },
+  },
+  hackle: {
+    arcade: { name: 'Bloodied', paint: { top: 0x6a2a1a, chest: 0x6a2a1a, pants: 0x2a1a16, calf: 0x2a1a16, boots: 0x1a0e0a, stripe: 0xff3020 }, glow: 0xff3020, joints: 0xff3020, hue: -20 },
+    elite: { name: 'Winter', paint: { top: 0x6a6e74, chest: 0x6a6e74, pants: 0x3a3e44, calf: 0x3a3e44, boots: 0x22252a, hair: 0x8a8a8a, stripe: 0x9fd8ff }, glow: 0x9fd8ff, joints: 0x9fd8ff, hue: 180 },
+  },
   rift: {
     arcade: { name: 'Amethyst', paint: { top: 0x2e1a3e, chest: 0x46285e, upper: 0x2e1a3e, sleeve: 0x2e1a3e, pants: 0x1e1228, calf: 0x160e1e, boots: 0x100a14, belt: 0x5a3a20 }, glow: 0xc060ff, joints: 0xc060ff, hue: 140 },
     elite: { name: 'Ivory', paint: { top: 0xd8d0c0, chest: 0xe8e0d0, upper: 0xd8d0c0, sleeve: 0xd8d0c0, pants: 0xb8b0a0, calf: 0x9a9284, boots: 0x6a6458, belt: 0x8a2a2a, hair: 0xe8e4dc }, glow: 0xff4060, joints: 0xff4060, hue: -100 },
   },
 };
 /** Fighters whose paint.skin is real skin (kept by the universal schemes); the others are suits, fur or stone. */
-const HUMAN_SKIN = new Set(['aerin', 'shunt', 'magna', 'rift']);
+const HUMAN_SKIN = new Set(['aerin', 'shunt', 'magna', 'rift', 'rime', 'hackle']);
 
 const hsl = { h: 0, s: 0, l: 0 };
 const UNIVERSAL: Record<string, Universal> = {

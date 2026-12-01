@@ -19,6 +19,8 @@ const POSE: Record<string, [string, number]> = {
   magna: ['Spell_Simple_Shoot', 0.25],
   ember: ['Idle_FoldArms_Loop', 1.2],
   rift: ['Spell_Simple_Shoot', 0.3],
+  rime: ['Spell_Simple_Idle_Loop', 0.6],
+  hackle: ['Idle_FoldArms_Loop', 0.9],
 };
 
 /**
@@ -38,6 +40,8 @@ const FACE: Record<string, FaceShot> = {
   magna: { az: -0.5, el: -0.2, dist: 0.95, aimY: -0.02, head: { yaw: -0.2, pitch: 0.14, roll: 0 } },                     // low angle, looking down at you
   ember: { az: -0.35, el: -0.06, dist: 0.95, roll: 0.26, head: { yaw: -0.2, pitch: -0.12, roll: -0.18 } },  // tilted, fangs out
   rift: { az: -1.15, el: 0.02, dist: 0.95, head: { yaw: -0.35, pitch: 0.05, roll: 0 } },                    // half-hooded profile
+  rime: { az: 0.55, el: 0.04, dist: 0.95, roll: 0.06, head: { yaw: 0.3, pitch: -0.04, roll: 0.05 } },     // cool 3/4, tiara
+  hackle: { az: -0.3, el: -0.12, dist: 0.95, roll: -0.12, head: { yaw: -0.15, pitch: 0.16, roll: -0.05 } }, // head down, glaring up
 };
 
 /** Title-menu busts (tall slanted panels): head and shoulders, each fighter facing its own way. Same fields as FACE. */
@@ -51,6 +55,8 @@ const BUST: Record<string, FaceShot> = {
   magna: { az: -0.75, el: -0.22, dist: 2.1, head: { yaw: -0.3, pitch: 0.12, roll: 0 } },
   ember: { az: 0.55, el: -0.04, dist: 2.1, roll: 0.08, head: { yaw: 0.35, pitch: -0.08, roll: -0.1 } },
   rift: { az: -1.3, el: 0.02, dist: 2.1, head: { yaw: -0.4, pitch: 0.05, roll: 0 } },
+  rime: { az: 0.6, el: 0.04, dist: 2.1, roll: 0.05, head: { yaw: 0.35, pitch: -0.04, roll: 0.05 } },
+  hackle: { az: -0.35, el: -0.1, dist: 2.1, head: { yaw: -0.2, pitch: 0.14, roll: 0 } },
 };
 
 export const portraits = new Map<string, string>();

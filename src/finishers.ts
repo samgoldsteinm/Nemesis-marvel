@@ -18,17 +18,19 @@ import { PAIRS, PAIR_FPS, type PairHit } from './pairs';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const GOLD = 0xe8c040;
+const ICE = 0xcff6ff;
+const BONE = 0xf0e6d0;
 
 /** Tick on which each finisher's big impact lands (slow-mo / rumble beat). */
 export const FINISHER_IMPACT: Record<string, number> = { basalt: 112, tether: 90, aerin: 88, shunt: 100, vanta: 102, magna: 85, ember: 100, rift: 100 };
 
 /** Fighters whose finisher is a paired mocap sequence: attacker clip PA_<pair>, victim PV_<pair>. */
-export const PAIR_OF: Record<string, string> = { basalt: 'F11', ember: 'F12', vanta: 'F7' };
+export const PAIR_OF: Record<string, string> = { basalt: 'F11', ember: 'F12', vanta: 'F7', rime: 'F2', hackle: 'F5' };
 /**
- * Second finisher per fighter (hold the stick away from the opponent when finishing): a paired sequence with the
+ * Second finisher per fighter (D-pad down / the down key / the touch ▼ button just after the finisher starts): a paired sequence with the
  * fighter's power on its blows (`altPower`).
  */
-export type AltPower = 'rock' | 'web' | 'bolt' | 'blink' | 'claw' | 'field' | 'fire' | 'gate';
+export type AltPower = 'rock' | 'web' | 'bolt' | 'blink' | 'claw' | 'field' | 'fire' | 'gate' | 'ice' | 'blade';
 export const ALT_FINISHER: Record<string, { pair: string; name: string; desc: string; power: AltPower }> = {
   basalt: { pair: 'F14', name: 'Landslide Suplex', desc: 'Clinches from behind and dumps them over his head; the deck cracks open.', power: 'rock' },
   tether: { pair: 'F13', name: 'Line Lift', desc: 'Lines snare their legs, hoist them upside down and slam them flat.', power: 'web' },
@@ -38,7 +40,11 @@ export const ALT_FINISHER: Record<string, { pair: string; name: string; desc: st
   magna: { pair: 'F6', name: 'Polarity Pin', desc: 'Pulls them into a clinch, then pins them to the floor with the field.', power: 'field' },
   ember: { pair: 'F9', name: 'Ash Drop', desc: 'Hoists them up and drives them face-first into a burst of embers.', power: 'fire' },
   rift: { pair: 'F4', name: 'Gate Sweep', desc: 'Slips the punch, kicks the legs out and flips them through a gate.', power: 'gate' },
+  rime: { pair: 'F8', name: 'Avalanche', desc: 'Every blow lands in a burst of frost; the last one buries them in shattered ice.', power: 'ice' },
+  hackle: { pair: 'F10', name: 'Gristle', desc: 'Cuts on every blow, then drives both blades down as they hit the floor.', power: 'blade' },
 };
+/** Ticks after a finisher starts during which D-pad down (the 'alt' input) switches to the second one. */
+export const ALT_FINISHER_WINDOW = 45;
 /** The pair a finisher in progress plays (signature or alternative), or null for a procedural one. */
 export function finPair(a: Fighter): string | null {
   const d = a.finisherData;
@@ -51,7 +57,7 @@ function pairImpact(pair: string) {
   return h.reduce((b, x) => (x[4] > b[4] ? x : b), h[0])[0];
 }
 /** Tick of a finisher's big impact (slow-mo beat). */
-export function finisherImpact(a: Fighter) { return a.finisherData?.alt && ALT_FINISHER[a.def.id] ? pairImpact(ALT_FINISHER[a.def.id].pair) : FINISHER_IMPACT[a.def.id] ?? 100; }
+export function finisherImpact(a: Fighter) { return a.finisherData?.alt && ALT_FINISHER[a.def.id] ? pairImpact(ALT_FINISHER[a.def.id].pair) : FINISHER_IMPACT[a.def.id] ?? (PAIR_OF[a.def.id] ? pairImpact(PAIR_OF[a.def.id]) : 100); }
 /** Sim ticks a finisher lasts; the K.O. lands on the last one. */
 export function finisherLen(a: Fighter) { const p = finPair(a); return p ? Math.round(PAIRS[p].len * 60) - 4 : 105; }
 
@@ -117,6 +123,7 @@ export function runPair(a: Fighter, o: Fighter, t: number, run: PairRun = finRun
 export const COUNTERS: Record<string, string[]> = {
   basalt: ['C4', 'C11'], tether: ['C3', 'C8'], aerin: ['C6', 'C14'], shunt: ['C7', 'C1'],
   vanta: ['C9', 'C13'], magna: ['C2', 'C12'], ember: ['C5', 'C15'], rift: ['C10', 'C2'],
+  rime: ['C6', 'C3'], hackle: ['C13', 'C5'],
 };
 export const COUNTER_CUT: Record<string, [number, number]> = {
   // Starts at the block (≈6 ticks before the counter's first blow): no replay of the incoming swing. Ends a little
@@ -347,6 +354,8 @@ function altPower(a: Fighter, o: Fighter, t: number) {
       case 'claw': { const off = V(rnd(0.6), 0.3, rnd(0.6)); const sl = beam(a, p.clone().add(off), p.clone().sub(off), GOLD, 0.05); setTimeout(() => sl?.stop(), 150); fx.sparksAt(p, 10, GOLD, 6); break; }
       case 'field': fx.ring(p, 1.2, col, 0.3); vfx?.electricBall(p, col, 0.6, 0.3); break;
       case 'fire': for (let i = 0; i < 3; i++) vfx?.flameLick(p.clone().add(V(rnd(0.4), rnd(0.4), rnd(0.4))), 0.8); break;
+      case 'ice': vfx?.shatter(p, ICE, 0.6); fx.sparksAt(p, 12, ICE, 5); break;
+      case 'blade': { const off = V(rnd(0.6), 0.3, rnd(0.6)); const sl = beam(a, p.clone().add(off), p.clone().sub(off), BONE, 0.05); setTimeout(() => sl?.stop(), 150); fx.sparksAt(p, 10, 0xc0102a, 5); break; }
       default: vfx?.cast(p, col, V(0, -1, 0), 0.8);
     }
   }
@@ -363,6 +372,8 @@ function altPower(a: Fighter, o: Fighter, t: number) {
       case 'claw': vfx?.shatter(g.clone(), GOLD, 2); fx.sparksAt(p, 50, GOLD, 9); break;
       case 'field': vfx?.explosion(p, 1.2, false); vfx?.electricBall(p, col, 1.6, 0.5); sfx.zap(); break;
       case 'fire': fx.fireball(g.clone().setY(g.y + 0.4), 1.8); for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; vfx?.flameLick(g.clone().add(V(Math.cos(an) * 2, 0.2, Math.sin(an) * 2)), 0.9); } break;
+      case 'ice': vfx?.shatter(g.clone(), ICE, 2.4); for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2; vfx?.shatter(g.clone().add(V(Math.cos(an) * 1.8, 0, Math.sin(an) * 1.8)), ICE, 1.0); } fx.sparksAt(p, 50, 0xeaffff, 9); sfx.wallBreak(); break;
+      case 'blade': vfx?.shatter(g.clone(), BONE, 1.6); fx.sparksAt(p, 40, 0xc0102a, 8); fx.sparksAt(p, 30, BONE, 9); break;
       default: vfx?.cast(g.clone().setY(g.y + 0.05), col, undefined, 3); vfx?.cast(g.clone().add(V(0, 4, 0)), col, V(0, -1, 0), 1.6); sfx.teleport();
     }
   }
@@ -377,6 +388,45 @@ function pairPower(a: Fighter, o: Fighter, t: number) {
   const slams = P.hits.filter((h) => h[5] === 1);
   const rnd = (k: number) => (Math.random() - 0.5) * k;
   switch (a.def.id) {
+    // ---------------------------------------------------------------- RIME: Flash Freeze (F2)
+    case 'rime': {
+      const last = slams.length ? slams[slams.length - 1] : P.hits.reduce((b, x) => (x[4] > b[4] ? x : b), P.hits[0]);
+      // Frost creeps over the victim while she works; every blow cracks the ice.
+      if (t < last[0] && t % 3 === 0) fx.sparksAt(o.center.add(V(rnd(0.7), rnd(1.4), rnd(0.7))), 3, ICE, 1.2, 0.06, 0);
+      if (t === 6) { vfx?.cast(a.pos.clone().setY(a.pos.y + 0.05), 0x9fe8ff, undefined, 1.4); sfx.special('rime'); }
+      for (const h of P.hits) if (h[0] === t && h !== last && h[5] === 0) { const p = hitAt(a, o, h); vfx?.shatter(p, ICE, 0.5); }
+      if (t === last[0]) {
+        const p = hitAt(a, o, last), g = p.clone().setY(d.start.y);
+        vfx?.shatter(o.center, ICE, 2.6); vfx?.bigImpact(o.center, 0x9fe8ff, 1.2); vfx?.groundImpact(g, 0x9fe8ff, 5);
+        for (let i = 0; i < 10; i++) { const an = (i / 10) * Math.PI * 2; vfx?.shatter(g.clone().add(V(Math.cos(an) * 2.2, 0, Math.sin(an) * 2.2)), ICE, 1.1); }
+        fx.ring(g, 6, 0x9fe8ff, 0.6); fx.sparksAt(o.center, 60, 0xeaffff, 10);
+        fx.shake = 1.3; fx.screenFlash = 0.2; sfx.explosion(1.2); sfx.wallBreak();
+      }
+      if (t > last[0] && t < last[0] + 50 && t % 3 === 0) fx.wisp(o.pos.clone().add(V(rnd(2.4), 0.2, rnd(2.4))), new THREE.Color(0x9fe8ff).multiplyScalar(0.5), 1.0);
+      void W;
+      break;
+    }
+    // ---------------------------------------------------------------- HACKLE: Old Wound (F5)
+    case 'hackle': {
+      const top = P.hits.reduce((b, x) => (x[4] > b[4] ? x : b), P.hits[0]);
+      if (t < top[0] && t % 4 === 0) { fx.trail(bone(a, 'hand_r'), BONE, 0.08, 0.25); fx.trail(bone(a, 'hand_l'), BONE, 0.08, 0.25); }
+      for (const h of P.hits) {
+        if (h[0] !== t || h === top) continue;
+        const p = hitAt(a, o, h);
+        if (h[5] === 1) { fx.ring(p, 2, 0xff5a20, 0.3); continue; }
+        const off = V(rnd(0.6), 0.3, rnd(0.6)); const sl = beam(a, p.clone().add(off), p.clone().sub(off), BONE, 0.05); setTimeout(() => sl?.stop(), 150);
+        fx.sparksAt(p, 12, 0xc0102a, 5);
+      }
+      if (t === top[0]) {
+        const p = hitAt(a, o, top);
+        vfx?.bigImpact(p, 0xff5a20, 1.1); fx.sparksAt(p, 50, 0xc0102a, 9); fx.sparksAt(p, 30, BONE, 10);
+        for (let i = 0; i < 6; i++) { const an = d.yaw0 + i * 1.05; const sl = beam(a, p.clone().add(V(Math.sin(an) * 0.7, 0.5, Math.cos(an) * 0.7)), p.clone().add(V(-Math.sin(an) * 0.7, -0.3, -Math.cos(an) * 0.7)), BONE, 0.06); setTimeout(() => sl?.stop(), 260); }
+        fx.blur = 0.35; fx.shake = 1.2; fx.screenFlash = 0.2; sfx.explosion(1.1);
+      }
+      if (t > top[0] && t < top[0] + 40 && t % 3 === 0) fx.wisp(o.pos.clone().add(V(rnd(1.6), 0.3, rnd(1.6))), new THREE.Color(0xff3a10).multiplyScalar(0.5), 0.9);
+      void W;
+      break;
+    }
     // ---------------------------------------------------------------- BASALT: Quarry Drop (F11: shoulder carry, throw)
     case 'basalt': {
       const imp = hitAt(a, o, slams[0]);
@@ -599,7 +649,7 @@ export class FinisherCine {
   constructor(root: HTMLElement) {
     this.el = document.createElement('div');
     this.el.id = 'fincine';
-    this.el.innerHTML = '<div class="vig"></div><div class="lb top"></div><div class="lb bot"></div><div class="fc-card"><small>FINISHER</small><b class="fc-name"></b><i></i></div>';
+    this.el.innerHTML = '<div class="vig"></div><div class="lb top"></div><div class="lb bot"></div><div class="fc-card"><small>FINISHER</small><b class="fc-name"></b><i></i></div><div class="fc-alt"></div>';
     root.appendChild(this.el);
   }
   get active() { return !!this.by; }
@@ -626,9 +676,19 @@ export class FinisherCine {
     const f = fighters.find((x) => x.state === 'finisher' && x.finisherData) ?? null;
     if (!f) { if (this.by) this.end(); this.counterShot(fighters, cam); return; }
     this.ctr = null;
-    if (f !== this.by) this.begin(f);
+    if (f !== this.by || this.alt !== !!f.finisherData?.alt) this.begin(f);
+    // Corner prompt: the second finisher is one press away for the first moments.
+    const pr = this.el.querySelector('.fc-alt') as HTMLElement | null;
+    if (pr) {
+      const key = !f.finisherData?.alt && f.t <= ALT_FINISHER_WINDOW && ALT_FINISHER[f.def.id] ? this.altPrompt?.(f) ?? null : null;
+      pr.classList.toggle('on', !!key);
+      if (key) {
+        const html = `<kbd>${key}</kbd>2nd finisher: ${ALT_FINISHER[f.def.id].name}<i style="transform:scaleX(${(1 - f.t / ALT_FINISHER_WINDOW).toFixed(3)})"></i>`;
+        if (pr.innerHTML !== html) pr.innerHTML = html;
+      }
+    }
     const t = f.t, d = f.finisherData!;
-    const shots = d.alt && ALT_FINISHER[f.def.id] ? altShots(f) : FINISHER_SHOTS[f.def.id] ?? FINISHER_SHOTS.basalt;
+    const shots = d.alt && ALT_FINISHER[f.def.id] ? altShots(f) : FINISHER_SHOTS[f.def.id] ?? altShots(f);
     let i = 0; while (i + 1 < shots.length && shots[i + 1].at <= t) i++;
     const s = shots[i];
     const o = f.opp;
@@ -641,8 +701,11 @@ export class FinisherCine {
     c.focus = focus; c.yaw = d.yaw0 + s.yaw; c.dist = s.dist * 0.85; c.h = s.h; c.orbit = (s.orbit ?? 0) * 0.5; c.fov = s.fov;
     this.el.classList.toggle('card', t >= 8 && t < 62);
   }
+  /** Main supplies the prompt for a local player's finisher (key / button name), or null (CPU, online opponent). */
+  altPrompt: ((f: Fighter) => string | null) | null = null;
+  private alt = false;
   private begin(f: Fighter) {
-    this.by = f; this.shot = -1;
+    this.by = f; this.shot = -1; this.alt = !!f.finisherData?.alt;
     this.el.style.setProperty('--c', f.def.color);
     (this.el.querySelector('.fc-name') as HTMLElement).textContent = f.finisherData?.alt && ALT_FINISHER[f.def.id] ? ALT_FINISHER[f.def.id].name.toUpperCase() : finisherTitle(f.def.sheet.finisher);
     this.el.classList.add('on');

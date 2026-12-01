@@ -200,6 +200,8 @@ const TEXTURE: Record<string, Palette> = {
   magna: (t, s) => { metal(t, 330 + s * 80, 0.25 + s * 0.2, 0.22 + s * 0.15); },
   ember: (t, s) => { noise(t, 0.2 + s * 0.2, 'bandpass', 900, 0.7, 0.2 + s * 0.2, { f1: 300, drive: 0.5 }); for (let i = 0; i < 4; i++) noise(t + rnd(0.02, 0.2), 0.01, 'highpass', 5000, 1, 0.12); },
   rift: (t, s) => { tone(t, 220, 660, 0.1, 0.1, { type: 'triangle', send: 0.5 }); noise(t, 0.1, 'bandpass', 1200, 3, 0.1 + s * 0.08, { f1: 3000, send: 0.4 }); },
+  rime: (t, s) => { tone(t, 2600, 1800, 0.12, 0.08 + s * 0.05, { type: 'sine', send: 0.5 }); noise(t, 0.06, 'highpass', 5000, 1, 0.14 + s * 0.08); },
+  hackle: (t, s) => { noise(t, 0.06, 'bandpass', 4200, 2, 0.24 + s * 0.12, { f1: 1500 }); noise(t + 0.02, 0.08, 'lowpass', 500, 0.8, 0.2 + s * 0.15, { drive: 0.5 }); },
 };
 
 /** Signature sounds for each fighter's mobility, powers and specials. */
@@ -263,6 +265,19 @@ const ABILITY: Record<string, Partial<Record<AbilityKind, Palette>>> = {
     dash: (t) => { tone(t, 120, 800, 0.15, 0.25, { type: 'sine', send: 0.5 }); noise(t + 0.12, 0.08, 'lowpass', 600, 1, 0.5, { drive: 0.5 }); },
     projectile: (t) => { tone(t, 300, 1400, 0.12, 0.12, { type: 'triangle', send: 0.5 }); },
     charged: (t) => { for (let i = 0; i < 3; i++) { tone(t + i * 0.13, 100, 600, 0.2, 0.2, { type: 'sine', send: 0.6 }); noise(t + i * 0.13, 0.15, 'bandpass', 1000, 2, 0.15, { f1: 4000, send: 0.5 }); } },
+  },
+  rime: {
+    projectile: (t) => { tone(t, 3200, 900, 0.16, 0.12, { type: 'sine', send: 0.5 }); noise(t, 0.14, 'highpass', 4500, 1, 0.2, { send: 0.4 }); for (let i = 0; i < 5; i++) tone(t + i * 0.02, rnd(2500, 4000), rnd(1500, 2500), 0.05, 0.04, { type: 'sine' }); },
+    power: (t) => { tone(t, 3200, 900, 0.16, 0.12, { type: 'sine', send: 0.5 }); noise(t, 0.14, 'highpass', 4500, 1, 0.2, { send: 0.4 }); },
+    dash: (t) => { noise(t, 0.4, 'bandpass', 1800, 1.2, 0.3, { f1: 5000, attack: 0.05 }); tone(t, 900, 2400, 0.3, 0.08, { type: 'sine', send: 0.4 }); },
+    charged: (t) => { tone(t, 80, 40, 0.8, 0.6, { type: 'sine' }); noise(t, 0.9, 'lowpass', 1500, 0.6, 0.6, { send: 0.5, f1: 300 }); for (let i = 0; i < 14; i++) tone(t + rnd(0.05, 0.7), rnd(2500, 5000), rnd(1200, 2400), 0.06, 0.06, { type: 'sine', send: 0.4 }); },
+    mobility: (t) => { noise(t, 0.35, 'bandpass', 3000, 1, 0.22, { f1: 1200, attack: 0.03 }); },
+  },
+  hackle: {
+    power: (t) => { for (let i = 0; i < 2; i++) noise(t + i * 0.06, 0.08, 'bandpass', rnd(3500, 5000), 2, 0.3, { f1: 1200 }); tone(t, 120, 70, 0.25, 0.25, { type: 'sawtooth', filter: ['lowpass', 500] }); },
+    dash: (t) => { noise(t, 0.45, 'lowpass', 500, 0.7, 0.45, { drive: 0.7, attack: 0.05 }); tone(t, 70, 140, 0.3, 0.2, { type: 'sawtooth', filter: ['lowpass', 400] }); },
+    charged: (t) => { tone(t, 90, 45, 0.9, 0.6, { type: 'sawtooth', drive: 1.2, filter: ['lowpass', 700] }); noise(t, 0.9, 'bandpass', 500, 0.7, 0.6, { f1: 1500, drive: 1, attack: 0.08 }); },
+    mobility: (t) => { noise(t, 0.2, 'bandpass', 800, 1, 0.3, { f1: 2400 }); },
   },
 };
 

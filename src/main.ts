@@ -53,7 +53,7 @@ import { QuickMatch } from './quickmatch';
 import { a11y } from './a11y';
 import { MOVE_DESC, moveCost } from './movedesc';
 import { Pacer } from './pacing';
-import { FinisherCine, ALT_FINISHER } from './finishers';
+import { FinisherCine, ALT_FINISHER, ALT_FINISHER_WINDOW } from './finishers';
 import { BREAKTHROUGH } from './breakthrough';
 import { MOD_LIST, type Mods } from './match';
 
@@ -553,6 +553,12 @@ function setZoom(z: number) {
 }
 const introEl = document.getElementById('intro')!;
 const finCine = new FinisherCine(document.body);
+/** The second-finisher prompt names the local player's button (not for CPUs or the online opponent). */
+finCine.altPrompt = (f) => {
+  if (!match || replay || cpus[f.idx]) return null;
+  if (online.active ? f.idx !== online.side : f.idx !== 0 && setup.mode !== 'versus') return null;
+  return lastInputKind === 'pad' ? 'D-pad ▼' : lastInputKind === 'touch' ? '▼' : keyName(kbKey(f.idx === 1 && setup.mode === 'versus' ? 1 : 0, 'down'));
+};
 const ffaHud = new FfaHud(document.body);
 /** Everything the view needs for an arena layout (match start, and a breakthrough into the next zone). */
 /**
@@ -1201,6 +1207,7 @@ function updateControlOverlay() {
       holding: !!f.heldProp,
       charge: f.alive && f.onGround && (f.state === 'ground' || f.state === 'charge') && f.energy < 100 && !f.raging,
       guarding: f.state === 'guard' || f.state === 'sblock',
+      altFin: f.state === 'finisher' && !!f.finisherData && !f.finisherData.alt && f.t <= ALT_FINISHER_WINDOW && !!ALT_FINISHER[f.def.id],
     });
   }
 }
@@ -1281,6 +1288,8 @@ const RATINGS: Record<string, { power: number; speed: number; range: number; tou
   basalt: { power: 5, speed: 2, range: 2, toughness: 5, difficulty: 'Easy' },
   tether: { power: 2, speed: 5, range: 4, toughness: 2, difficulty: 'Hard' },
   aerin: { power: 3, speed: 4, range: 5, toughness: 3, difficulty: 'Medium' },
+  rime: { power: 3, speed: 3, range: 4, toughness: 2, difficulty: 'Medium' },
+  hackle: { power: 4, speed: 3, range: 1, toughness: 5, difficulty: 'Easy' },
   shunt: { power: 3, speed: 4, range: 3, toughness: 3, difficulty: 'Hard' },
   vanta: { power: 3, speed: 5, range: 2, toughness: 2, difficulty: 'Medium' },
   magna: { power: 4, speed: 2, range: 5, toughness: 3, difficulty: 'Medium' },
@@ -1377,7 +1386,7 @@ const TITLE_ITEMS: [string, string, string, string][] = [
   ['moves', '', 'How to Play', 'Controls, combat basics and move lists'],
 ];
 /** Panel order on the title band (alternating facing directions; the first two sit left of the menu). */
-const TITLE_ORDER = ['tether', 'aerin', 'shunt', 'vanta', 'basalt', 'magna', 'ember', 'rift'].map((id) => charById(id));
+const TITLE_ORDER = ['tether', 'aerin', 'shunt', 'vanta', 'basalt', 'magna', 'ember', 'rift', 'rime', 'hackle'].map((id) => charById(id));
 /** Title menu: a letterboxed band of tall slanted duotone busts, with the menu in a dark gap between them. */
 function renderTitle() {
   const panel = (c: CharacterDef, i: number) => {
@@ -2233,7 +2242,7 @@ function fighterCards() {
           <div class="fd-head">${por(c, 'mini')}<div><b>${c.name}</b><span>${c.title}</span><p>${c.blurb}</p></div>
             <div class="fstats">${bar('Speed', c.speed, s0, s1)}${bar('Weight', c.weight, w0, w1)}${bar('Toughness', c.durability, d0, d1)}</div>
             <button class="pill fd-close" data-nav data-act="fsheet" data-arg="${c.id}" aria-label="Close">✕</button></div>
-          <table class="mlist">${c.sheet.moves.map(([kk, v]) => { const d = MOVE_DESC[c.id]?.[kk], cost = moveCost(c, kk); return `<tr><td>${layoutText(kk)}</td><td><b class="mname">${layoutText(v)}</b>${cost ? ` <span class="mcost">${cost}</span>` : ''}${d ? `<small class="mdesc">${layoutText(d)}</small>` : ''}</td></tr>`; }).join('')}${TRAITS[c.id] ? `<tr><td>Trait</td><td><b>${TRAITS[c.id].name}:</b> ${TRAITS[c.id].desc}</td></tr>` : ''}<tr><td>Finisher</td><td>${c.sheet.finisher}</td></tr>${ALT_FINISHER[c.id] ? `<tr><td>Finisher 2</td><td><b>${ALT_FINISHER[c.id].name}</b> — ${ALT_FINISHER[c.id].desc} <small class="mdesc">Hold the stick away from them as you finish.</small></td></tr>` : ''}<tr><td>Weakness</td><td>${c.sheet.weakness}</td></tr></table>
+          <table class="mlist">${c.sheet.moves.map(([kk, v]) => { const d = MOVE_DESC[c.id]?.[kk], cost = moveCost(c, kk); return `<tr><td>${layoutText(kk)}</td><td><b class="mname">${layoutText(v)}</b>${cost ? ` <span class="mcost">${cost}</span>` : ''}${d ? `<small class="mdesc">${layoutText(d)}</small>` : ''}</td></tr>`; }).join('')}${TRAITS[c.id] ? `<tr><td>Trait</td><td><b>${TRAITS[c.id].name}:</b> ${TRAITS[c.id].desc}</td></tr>` : ''}<tr><td>Finisher</td><td>${c.sheet.finisher}</td></tr>${ALT_FINISHER[c.id] ? `<tr><td>Finisher 2</td><td><b>${ALT_FINISHER[c.id].name}</b> — ${ALT_FINISHER[c.id].desc} <small class="mdesc">Press D-pad down (keyboard: down, touch: ▼) right after your finisher starts.</small></td></tr>` : ''}<tr><td>Weakness</td><td>${c.sheet.weakness}</td></tr></table>
         </div>`;
   return `<p class="note fc-hint">Tap a fighter for their moves, trait and weakness.</p><div class="fgrid">${ROSTER.map((c) => {
     const open = openFighter === c.id;
