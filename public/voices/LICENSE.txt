@@ -15,11 +15,11 @@ for commercial use. Voice models are from rhasspy/piper-voices on Hugging Face.
 - RIME    en_GB-jenny_dioco-medium Jenny (Dioco) dataset: commercial use permitted with attribution ("Jenny (Dioco)")
 - WREN    en_US-amy-medium         Mycroft mimic3-voices, CC BY-SA 4.0 — attribution required
 - COIL    en_GB-northern_english_male-medium  OpenSLR 83 (Google), CC BY-SA 4.0 — attribution required
-- HACKLE  en_US-arctic-medium, speaker rms   CMU ARCTIC licence (any use, commercial or otherwise)
-- QUANTA  en_US-arctic-medium, speaker ksp   CMU ARCTIC licence
-- WINCH   en_US-arctic-medium, speaker bdl   CMU ARCTIC licence
+- HACKLE  en_US-libritts-high, speaker 687   LibriTTS (OpenSLR 60), CC BY 4.0 — attribution required; trained from scratch
+- QUANTA  en_US-libritts-high, speaker 198   LibriTTS (OpenSLR 60), CC BY 4.0 — attribution required
+- WINCH   en_US-arctic-medium, speaker rms   CMU ARCTIC licence (any use, commercial or otherwise)
 - LUMEN   en_US-kathleen-medium    OHF voice-datasets, CC0
-- DECIBEL en_US-ljspeech-medium    LJ Speech, public domain
+- DECIBEL en_US-ljspeech-high      LJ Speech, public domain
 (arctic, kathleen, amy, jenny_dioco, alba: fine-tuned from hifi_tts_92 — NVIDIA Hi-Fi Multi-Speaker English TTS Dataset, CC BY 4.0.)
 
 Replaced 2026-12-01 because their data is research-only or non-commercial: lessac (Lumen), ryan (Hackle),

@@ -68,6 +68,11 @@ if os.path.exists(story_path):
         STORY_LINES[pid].append((f's_{pid}_bp', st[14]))
         STORY_LINES[pid].append((f's_{pid}_end', st[16]))
 NAME = {i: i.capitalize() for i in IDS}
+# Spellings fed to one fighter's voice where its model mispronounces a word (Quanta said "Bisalt").
+SAY = {'quanta': {'Basalt': 'Buh-salt'}}
+def respell(fid, text):
+    for a, b in SAY.get(fid, {}).items(): text = text.replace(a, b)
+    return text
 
 # ---------------------------------------------------------------- DSP helpers
 def bq(x, kind, f, order=2):
@@ -175,7 +180,7 @@ def P_rime(x):     # cool and precise: slight chill shimmer (high air + faint ch
     chorus = np.interp(np.clip(np.arange(len(y)) - d, 0, len(y) - 1), np.arange(len(y)), y)
     y = 0.85 * y + 0.2 * chorus + 0.3 * bq(y, 'high', 6000)
     return reverb(y, 1.1, 0.2, damp=8000)
-def P_hackle(x):   # low and rough: a step down, gravel, growl on loud parts, small room
+def P_gravel(x):   # Hackle's first treatment (now Winch's voice): a step down, gravel, growl on loud parts, small room
     y = shift(x, -2.5)
     e = env_follow(y, 25); t = np.arange(len(y)) / SR
     growl = 1 + 0.18 * np.sin(2 * np.pi * 31 * t) * np.clip(e / (e.max() + 1e-9) * 2.5, 0, 1)
@@ -183,15 +188,22 @@ def P_hackle(x):   # low and rough: a step down, gravel, growl on loud parts, sm
     y = drive(y * growl + grav, 2.2, 0.4)
     y = y + 0.35 * bq(y, 'band', [1800, 3500])
     return reverb(y, 0.4, 0.1, damp=4000)
+def P_hackle(x):   # gruff but clear and smooth: no pitch shift or amplitude wobble (both made it choppy);
+    # a little breath in the upper mids, light saturation, chest, short room
+    e = env_follow(x, 30)
+    rasp = bq(rng.standard_normal(len(x)), 'band', [1500, 5000]) * e * 0.05
+    y = drive(x + rasp, 1.35, 0.16)
+    y = y + 0.25 * bq(y, 'band', [100, 280])
+    return reverb(y, 0.3, 0.07, damp=6000)
 def P_wren(x):     # bright and quick, a breath of wind on the tail
     y = shift(x, 1.0)
     e = env_follow(y, 40)
     wind = bq(rng.standard_normal(len(y)), 'band', [600, 2500]) * (0.02 + 0.06 * (e < e.max() * 0.15))
     return reverb(y + wind, 0.5, 0.12, damp=7000)
-def P_decibel(x):  # raspy shout: drive, mid push, a big room
-    y = drive(x, 2.6, 0.45)
-    y = y + 0.4 * bq(y, 'band', [1200, 3200])
-    return reverb(y, 1.1, 0.2, damp=5500)
+def P_decibel(x):  # a stage voice: light grit (less drive than before, which made it buzz), mid push, a big room
+    y = drive(x, 1.7, 0.25)
+    y = y + 0.25 * bq(y, 'band', [1200, 3200]) + 0.12 * bq(y, 'band', [180, 400])
+    return reverb(y, 1.0, 0.17, damp=6000)
 def P_quanta(x):   # quick and dry, a faint lab-room shimmer
     y = shift(x, -0.5)
     t = np.arange(len(y)) / SR
@@ -228,13 +240,13 @@ PERSONA = {
     'ember': ('en_US-joe-medium', SynthesisConfig(length_scale=1.05, noise_scale=0.6, noise_w_scale=0.8), P_ember),
     'rift': ('en_GB-alba-medium', SynthesisConfig(length_scale=1.08, noise_scale=0.6, noise_w_scale=0.8), P_rift),
     'rime': ('en_GB-jenny_dioco-medium', SynthesisConfig(length_scale=1.04, noise_scale=0.5, noise_w_scale=0.6), P_rime),
-    'winch': ('en_US-arctic-medium', SynthesisConfig(speaker_id=7, length_scale=0.92, noise_scale=0.65, noise_w_scale=0.8), P_winch),
+    'winch': ('en_US-arctic-medium', SynthesisConfig(speaker_id=1, length_scale=1.02, noise_scale=0.65, noise_w_scale=0.8), P_gravel),
     'lumen': ('en_US-kathleen-medium', SynthesisConfig(length_scale=1.04, noise_scale=0.5, noise_w_scale=0.6), P_lumen),
-    'quanta': ('en_US-arctic-medium', SynthesisConfig(speaker_id=3, length_scale=0.95, noise_scale=0.6, noise_w_scale=0.7), P_quanta),
+    'quanta': ('en_US-libritts-high', SynthesisConfig(speaker_id=198, length_scale=0.95, noise_scale=0.6, noise_w_scale=0.7), P_quanta),
     'coil': ('en_GB-northern_english_male-medium', SynthesisConfig(length_scale=0.94, noise_scale=0.7, noise_w_scale=0.9), P_coil),
     'wren': ('en_US-amy-medium', SynthesisConfig(length_scale=0.92, noise_scale=0.7, noise_w_scale=0.9), P_wren),
-    'decibel': ('en_US-ljspeech-medium', SynthesisConfig(length_scale=0.98, noise_scale=0.7, noise_w_scale=0.9), P_decibel),
-    'hackle': ('en_US-arctic-medium', SynthesisConfig(speaker_id=1, length_scale=1.02, noise_scale=0.65, noise_w_scale=0.8), P_hackle),
+    'decibel': ('en_US-ljspeech-high', SynthesisConfig(length_scale=0.98, noise_scale=0.667, noise_w_scale=0.8), P_decibel),
+    'hackle': ('en_US-libritts-high', SynthesisConfig(speaker_id=687, length_scale=1.04, noise_scale=0.6, noise_w_scale=0.6), P_hackle),
 }
 
 def synth(v, text, cfg):
@@ -320,7 +332,7 @@ for fid in only:
     entries = {}
     if NEW_ONLY: jobs = [(k, t) for k, t in jobs if k not in have.get(fid, {})]
     for key, text in jobs:
-        y = finish(fx(synth(v, text, cfg)))
+        y = finish(fx(synth(v, respell(fid, text), cfg)))
         path = f'{OUT}/{fid}/{key}.mp3'
         encode(y, path)
         mm = mouth(y); idx = [i for i, c in enumerate(mm) if int(c) >= 2]
