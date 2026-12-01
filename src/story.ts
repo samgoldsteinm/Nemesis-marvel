@@ -150,6 +150,32 @@ export const STORY: Record<string, Story> = {
     boss: ["I know you, old wound. I made you, long ago, in the heat.", "Then you know I don't stay down."],
     ending: { text: "When the core cracked, Hackle saw it: a lab under the Foundry, a man on a table, a number on a tag. He took the tag, and for the first time in years he left a place without running.", line: "One wound closed. Plenty left." },
   },
+  wren: {
+    premise: "Wren has carried packages across these rooftops for years. Tonight's is addressed to the top of the Foundry, and nobody will say what's inside.",
+    fights: [
+      ["You're making a lot of noise for a courier.", "You're making a lot of noise for anyone, Decibel. Out of my lane."],
+      ["Lines beat wings. Race you to the next roof?", "I don't race, Tether. I deliver. You're in the way."],
+      ["The sky is mine tonight, little bird.", "Then I'll take the low road, Aerin. Under your storm."],
+      ["The wind up here is freezing. Turn back.", "Cold air's the best lift there is, Rime. Thanks."],
+      ["I know what's in the box. Want me to tell you?", "No, Rift. A courier never peeks."],
+      ["Small birds make the best snacks.", "Small birds also fly, Vanta. Watch."],
+    ],
+    boss: ["You brought me something, messenger.", "Signature required. Sign with a fist."],
+    ending: { text: "The box held a single cold stone that hummed in Wren's hands. She dropped it into the cooling core and watched the cracks close. Then she wrote 'delivered' on the slip and flew home the long way.", line: "Package delivered. Next!" },
+  },
+  decibel: {
+    premise: "The Breakline hums at a frequency only Decibel can hear. It has been playing the same note for weeks. She is going to sing back.",
+    fights: [
+      ["Can you keep it down? Some of us fly by ear.", "No, Wren. I'm only getting started."],
+      ["Your voice won't drown out a fire.", "Fire's loud too, Ember. Let's see who cracks first."],
+      ["I can hear that hum too. It moves me around.", "Then stand still, Shunt, and listen to a real song."],
+      ["Noise doesn't scare me.", "It doesn't have to, Hackle. It just has to hit."],
+      ["Sound is just vibration. I can bend vibration.", "Bend this, Magna."],
+      ["Shout all you want. I'll have you tied up mid-chorus.", "Tie up a sound wave, Tether. I dare you."],
+    ],
+    boss: ["Your song is small. Mine shakes the whole city.", "Then let's have a duet, and see who's left standing."],
+    ending: { text: "Decibel stood over the core and held one note until the hum broke apart and the Foundry went quiet. The city slept that night without knowing why. Decibel lost her voice for a week and called it worth it.", line: "Thank you, goodnight!" },
+  },
 };
 
 // ------------------------------------------------------------------ dialogue on the versus card

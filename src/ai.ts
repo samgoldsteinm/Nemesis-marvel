@@ -35,11 +35,13 @@ const ESCAPE: Record<Difficulty, number> = { easy: 0.15, normal: 0.35, hard: 0.5
  * - rift    "Portal tricks": swap gates, portal punches, rift steps and rift storms.
  * - rime    "Zone and freeze": keeps mid-range, lances you, slides in once you're Chilled, Permafrost up close.
  * - hackle  "Never back off": stays in your face, Rip Lunges to open you up, goes Berserk when hurt.
+ * - wren    "Hit from above": jumps and glides over you, Talon Dives and darts; Gust Fans you toward the edge.
+ * - decibel "Crowd control": keeps mid range, cones you back, screams when you're close or cornered.
  */
 export const PERSONALITY: Record<string, string> = {
   basalt: 'Grappler', aerin: 'Hit and run', shunt: 'Blink mixups', tether: 'Swing and snare',
   vanta: 'Relentless', magna: 'Junk thrower', ember: 'Burn pressure', rift: 'Portal tricks',
-  rime: 'Zone and freeze', hackle: 'Never back off',
+  rime: 'Zone and freeze', hackle: 'Never back off', wren: 'Hit from above', decibel: 'Crowd control',
 };
 
 type Plan = {
@@ -190,6 +192,10 @@ export class CPU {
     }
     // Fliers out of energy: drop down. Swingers in a recovery swing: hold L until released.
     if (f.state === 'swing' && f.recoverSwing) { out.down.mobility = true; this.lastPress = new Set(['mobility']); return true; }
+    if (f.def.recovery === 'glide' && f.state === 'air' && !this.match.arena.enclosed && !this.match.arena.inside(f.pos.x, f.pos.z)) {
+      this.stick(out, new THREE.Vector3(-f.pos.x, 0, -f.pos.z)); out.down.jump = true; this.lastPress = new Set(['jump']);
+      return true;
+    }
     if (f.state === 'fly' && !this.match.arena.inside(f.pos.x, f.pos.z)) {
       this.stick(out, new THREE.Vector3(-f.pos.x, 0, -f.pos.z));
       return true;
@@ -517,6 +523,28 @@ export class CPU {
         }
         if (close && oOpen && mobReady && rnd < 0.25) { this.set('swing-kick', 14, { press: ['mobility', 'attack'] }); return true; }
         if (close && oOpen && o.state !== 'guard' && rnd < 0.35) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
+        return false;
+      }
+      case 'wren': {
+        // Hit from above: jump in, glide over, dive or dart; gust them toward an open edge.
+        if (!f.onGround) {
+          if (f.pos.y - o.pos.y > 1.2 && dist < 3.2 && oOpen && rnd < 0.6) { this.faceO(); this.set('talon-dive', 12, { move: this.toward(), press: ['attack'], hold: ['jump'] }); return true; }
+          if (dist > 4 && f.hasEnergy(12) && this.canShoot(o) && rnd < 0.45) { this.shot(); this.faceO(); this.set('darts', 12, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+          this.set('glide-in', 16, { move: this.toward(), hold: ['jump'] });
+          return true;
+        }
+        const edge = !this.match.arena.enclosed && Math.hypot(o.pos.x, o.pos.z) > Math.min(BOUNDS.hw, BOUNDS.hd) * 0.55;
+        if (close && oOpen && f.hasEnergy(14) && (edge || rnd < 0.15)) { this.faceO(); this.set('gust', 22, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (dist < 7 && oOpen && rnd < 0.45) { this.set('leap', 14, { move: this.toward(), press: ['jump'], hold: ['jump'] }); return true; }
+        if (close && rnd < 0.5) { this.set('kicks', 30, { press: ['attack'], tapEvery: 6 }); return true; }
+        return false;
+      }
+      case 'decibel': {
+        // Crowd control: hold 3–5 m and cone them; scream when they crowd her.
+        if (dist < 4.5 && f.onGround && f.state === 'ground' && f.hasEnergy(34) && oOpen && rnd < 0.55) { this.faceO(); this.set('scream', 40, { hold: ['power', 'attack'], commit: true }); return true; }
+        if (dist < 5.2 && dist > 1.2 && f.onGround && f.hasEnergy(16) && oOpen && rnd < 0.55) { this.faceO(); this.set('cone', 22, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (close && rnd < 0.5) { this.set('brawl', 28, { press: ['attack'], tapEvery: 7 }); return true; }
+        if (dist > 6) { this.set('close-to-mid', 18, { move: this.toward() }); return true; }
         return false;
       }
       case 'husk': {

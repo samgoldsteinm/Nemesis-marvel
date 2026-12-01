@@ -63,6 +63,16 @@ const LINES: Record<string, Line[]> = {
     'These blades grew out of my arms. Imagine what they do to yours.',
     "I've been hurt worse than anything you can do.",
   ],
+  wren: [
+    "Package for {o}. Sign here. Oh wait, you're on the floor.",
+    'Every roof in this city is my road.',
+    "Up here, the wind's on my side.",
+  ],
+  decibel: [
+    "Can you hear me, {o}? You will.",
+    'One scream. That is all this takes.',
+    'Front row seats. Hope you brought earplugs.',
+  ],
 };
 /** Matchup-specific openers (attacker → defender). */
 const VERSUS: Record<string, string> = {
@@ -78,6 +88,8 @@ const VERSUS: Record<string, string> = {
   'basalt>magna': "Pull all you like, Magna. I'm heavier than your ego.",
   'rime>hackle': "Let's see how fast you heal at minus forty, Hackle.",
   'hackle>rime': 'Ice melts, Rime. So does patience.',
+  'wren>decibel': "You're loud, Decibel. I'm faster than sound.",
+  'decibel>wren': 'Birds scatter when I sing, Wren.',
 };
 
 /** Victory follow-ups: what the winner says at the end, paying off the intro line they opened with. */
@@ -131,6 +143,16 @@ const FOLLOW: Record<string, string[]> = {
     "Told you, {o}. I don't stay down.",
     "Already healed. You won't be.",
     'Another scar for the collection. Yours, not mine.',
+  ],
+  wren: [
+    'Delivered, {o}. Signed, sealed, flattened.',
+    'Never saw me coming. They never do.',
+    'Wind checks out. You do not.',
+  ],
+  decibel: [
+    'Encore, {o}? No? Fair enough.',
+    "That's the loudest you've ever lost.",
+    'Ears ringing? Good.',
   ],
 };
 /** Breakthrough lines (the attacker's close-up after knocking someone through a wall into the next zone). Voiced as
@@ -186,6 +208,16 @@ const BREAK: Record<string, string[]> = {
     'New room, old habits.',
     'Walls heal slower than I do.',
   ],
+  wren: [
+    'Through the wall, {o}. Shortcut.',
+    'New roof, same breeze.',
+    'Mind the gap. Too late.',
+  ],
+  decibel: [
+    'Hear that, {o}? That was a wall.',
+    'Turn it up!',
+    'This venue has better acoustics.',
+  ],
 };
 /** Follow-ups for the matchup openers. */
 const VERSUS_FOLLOW: Record<string, string> = {
@@ -201,6 +233,8 @@ const VERSUS_FOLLOW: Record<string, string> = {
   'basalt>magna': 'Still heavier than your ego, Magna.',
   'rime>hackle': "Healing slowed down, didn't it?",
   'hackle>rime': 'Cracked your ice. Told you.',
+  'wren>decibel': 'Outran the echo. Easy.',
+  'decibel>wren': 'Grounded by a single note.',
 };
 
 /** How each fighter powers up on camera (a few just posture). */
@@ -218,16 +252,19 @@ const POWER: Record<string, PowerUp> = {
   vanta: (f, m) => { for (let i = 0; i < 3; i++) m.fx.vfx?.hit(f.center.add(new THREE.Vector3((i - 1) * 0.35, 0.2 - i * 0.15, 0.3)).addScaledVector(f.forward, 0.4), f.forward, 0xe8c040, 0.6); sfxAny.whiff?.(); },
   tether: (f, m) => { f.vel.y = 9; f.onGround = false; f.setState('air'); m.fx.ring(f.pos.clone(), 1.6, 0xeaffff, 0.3); sfxAny.line?.(); },
   rime: (f, m) => { m.fx.vfx?.groundImpact(f.pos.clone(), 0x9fe8ff, 2.4); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; m.fx.vfx?.shatter(f.pos.clone().add(new THREE.Vector3(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4)), 0xcff6ff, 0.7); } sfxAny.zap?.(); },
+  wren: (f, m) => { f.vel.y = 8; f.onGround = false; f.setState('air'); m.fx.ring(f.pos.clone(), 1.8, 0xff4fa0, 0.35); m.fx.dust(f.pos, 14, 0.6, 3); sfxAny.whiff?.(); },
+  decibel: (f, m) => { for (let i = 1; i <= 4; i++) m.fx.ring(f.center.addScaledVector(f.forward, i * 0.8), 0.5 + i * 0.35, 0xb0ff40, 0.3 + i * 0.05); m.fx.shake = 0.6; sfxAny.shock?.(); },
   hackle: (f, m) => { for (const s of [-1, 1]) m.fx.sparksAt(f.center.add(new THREE.Vector3(s * 0.35, -0.2, 0.2)).addScaledVector(f.forward, 0.3), 14, 0xf0e6d0, 5); m.fx.ring(f.pos.clone(), 2, 0xff5a20, 0.35); m.fx.shake = 0.5; sfxAny.whiff?.(); },
 };
 /** Who visibly charges (aura) during their shot. */
-const AURA: Record<string, number> = { aerin: 0xb48cff, ember: 0xff6a1a, magna: 0xff5a7a, basalt: 0xff7a3a, rift: 0x7dff6a, rime: 0x9fe8ff, hackle: 0xff3a10 };
+const AURA: Record<string, number> = { aerin: 0xb48cff, ember: 0xff6a1a, magna: 0xff5a7a, basalt: 0xff7a3a, rift: 0x7dff6a, rime: 0x9fe8ff, hackle: 0xff3a10, decibel: 0xb0ff40 };
 /** Voice character per fighter for speech synthesis. */
 const VOICE: Record<string, { pitch: number; rate: number; female?: boolean }> = {
   basalt: { pitch: 0.2, rate: 0.82 }, tether: { pitch: 1.2, rate: 1.12 }, aerin: { pitch: 1.15, rate: 1.0, female: true },
   shunt: { pitch: 0.75, rate: 1.0 }, vanta: { pitch: 1.0, rate: 0.95, female: true }, magna: { pitch: 0.55, rate: 0.88 },
   ember: { pitch: 0.35, rate: 0.9 }, rift: { pitch: 0.95, rate: 0.96, female: true },
   rime: { pitch: 1.05, rate: 0.95, female: true }, hackle: { pitch: 0.5, rate: 0.9 },
+  wren: { pitch: 1.25, rate: 1.1, female: true }, decibel: { pitch: 0.9, rate: 1.05, female: true },
 };
 
 const SHOT = 3.4; // minimum seconds per fighter (longer lines extend the shot)

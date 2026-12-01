@@ -9,5 +9,7 @@ export const TRAITS: Record<string, { name: string; desc: string }> = {
   ember: { name: 'Heat Up', desc: 'Below half health he burns hotter: +25% damage and a permanent flame aura.' },
   rime: { name: 'Frostbite', desc: 'Her frost shots and power hits Chill the target: 35% slower movement for 3 s.' },
   hackle: { name: 'Regeneration', desc: 'Two seconds after he was last hit, he heals back part of the lasting damage he took. Berserk doubles it.' },
+  wren: { name: 'Tailwind', desc: 'Hold A in the air to glide: she falls slowly and steers faster.' },
+  decibel: { name: 'Feedback', desc: 'Her sound goes through guards: blocking a cone or the scream still costs stamina.' },
   rift: { name: 'Portal Guard', desc: 'Projectiles that hit her guard vanish into a portal and fly back at the shooter.' },
 };

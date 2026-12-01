@@ -1,6 +1,6 @@
 # New fighters: designs for roster expansion (8 → 16)
 
-Status: **Rime and Hackle are in the game** (11-30; Rime's Frozen Wall became Permafrost, an ice burst, until temporary walls exist). The other six are designs. Each fighter is original (names checked against well-known
+Status: **Rime, Hackle, Wren and Decibel are in the game** (11-30; Rime's Frozen Wall became Permafrost, an ice burst, until temporary walls exist). Quanta, Coil, Winch and Lumen are next. Each fighter is original (names checked against well-known
 games and comics; nothing borrowed). Every design fills a gap in the current eight:
 
 | Current | Role | Recovery |

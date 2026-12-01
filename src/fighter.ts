@@ -273,7 +273,7 @@ export class Fighter {
     this.clearStatusFx();
     this.bleedT = 0;
     this.chillT = 0; this.berserkT = 0; this.regenPool = 0;
-    this.infEnergyT = 0; this.oneHitT = 0; this.hasteT = 0; this.dmgMul = 1; this.resist = 1;
+    this.infEnergyT = 0; this.oneHitT = 0; this.hasteT = 0; this.dmgMul = 1; this.resist = 1; this.glideT = 0;
     this.airJumped = false;
     this.airSwings = 0; this.recUsed = false; this.ledgeT = 0; this.snareImmune = 0;
     this.staticCount = 0;
@@ -403,6 +403,10 @@ export class Fighter {
   berserkT = 0;
   /** Regeneration (Hackle): lasting health still to heal back (a share of each hit), healed after 2 s unhurt. */
   regenPool = 0;
+  /** Ticks of automatic glide left after Wren's recovery. */
+  glideT = 0;
+  /** Wren is gliding (sinking slowly with Jump held or after her recovery): the flying pose. */
+  get gliding() { return this.def.recovery === 'glide' && this.state === 'air' && !this.onGround && this.vel.y <= -2.3 && (this.input.b.jump.down || this.glideT > 0); }
   /** Survival pickups (ticks left): unlimited energy, every hit floors a monster, faster movement and recovery. */
   infEnergyT = 0; oneHitT = 0; hasteT = 0;
   /** Survival monsters: their hits scale with the wave; `resist` is the share of damage they take (health caps at 100). */
@@ -545,6 +549,9 @@ export class Fighter {
     const gravityOn = !(this.state === 'fly' || this.state === 'swing' || this.state === 'pgrapple' && this.def.powerGrapple === 'skyDrop' || (this.state === 'attack' && (this.move?.id === 'flightDash' || this.move?.id === 'stormDash')));
     const grav = TUNING.gravity * (this.match.mods.lowGravity ? 0.45 : 1); // Low gravity (party modifier)
     if (gravityOn && !this.onGround) this.vel.y -= grav * dt;
+    // Glide (Wren): hold Jump in the air, or after her recovery, to sink slowly.
+    if (this.def.recovery === 'glide' && !this.onGround && this.state === 'air' && (this.input.b.jump.down || this.glideT > 0) && this.vel.y < -2.4) this.vel.y = -2.4;
+    if (this.glideT > 0) this.glideT--;
     if (this.state === 'swing' && !this.recoverSwing) this.vel.y -= grav * dt;
     const prev = this.pos.clone();
     this.pos.addScaledVector(this.vel, dt);
@@ -644,7 +651,7 @@ export class Fighter {
     if (ground && this.state !== 'ground') this.state = 'ground';
     if (!ground && this.state !== 'air') this.state = 'air';
     const wish = this.wishDir();
-    const sprint = this.def.recovery === 'ground' && b.mobility.down && ground && !this.heldProp;
+    const sprint = (this.def.recovery === 'ground' || this.def.recovery === 'glide') && b.mobility.down && ground && !this.heldProp;
     let speed = this.def.speed * (sprint ? 1.55 : 1) * (this.chillT > 0 ? 0.65 : 1) * (this.berserkT > 0 ? 1.15 : 1) * (this.hasteT > 0 ? 1.3 : 1);
     if (this.heldProp) speed *= [0.85, 0.7, 0.55][this.heldProp.cls];
 
@@ -662,7 +669,7 @@ export class Fighter {
       }
     } else {
       if (this.ledgeT > 0) this.ledgeT--; // ledge save: keep the arc, no air braking
-      else this.accelTo(wish.clone().multiplyScalar(speed * 0.85), 5, dt);
+      else this.accelTo(wish.clone().multiplyScalar(speed * (this.def.recovery === 'glide' && (b.jump.down || this.glideT > 0) && this.vel.y <= -2.3 ? 1.25 : 0.85)), this.def.recovery === 'glide' ? 7 : 5, dt);
       this.faceToward(wish, 6, dt);
     }
   }
@@ -1054,7 +1061,7 @@ export class Fighter {
     }
     // Signature sounds: each fighter's powers, dashes, charged moves and mobility attacks.
     const mv = this.def.moves, id = this.def.id;
-    if (m === mv.power || m === mv.powerAir) sfx.ability(id, ['bolt', 'bigbolt', 'snare', 'tripleSnare', 'fireball', 'frost', 'hail'].includes(m.special ?? '') ? 'projectile' : 'power');
+    if (m === mv.power || m === mv.powerAir) sfx.ability(id, ['bolt', 'bigbolt', 'snare', 'tripleSnare', 'fireball', 'frost', 'hail', 'feathers'].includes(m.special ?? '') ? 'projectile' : 'power');
     else if (m === mv.dashPower) { sfx.power(id); sfx.ability(id, 'dash'); }
     else if (m === mv.chargePower) { sfx.power(id); sfx.ability(id, 'charged'); }
     else if (m === mv.mobilityAtk) sfx.ability(id, 'mobility');
@@ -1113,7 +1120,7 @@ export class Fighter {
       if (!this.onGround && t >= activeStart) { this.vel.y = Math.min(this.vel.y, m.riseV ?? -20); this.vel.x *= 0.9; this.vel.z *= 0.9; this.t = Math.min(this.t, activeStart + 1); }
       if (t < activeStart) { this.vel.set(0, Math.max(this.vel.y, 3), 0); }
     }
-    if (t >= activeStart && t < activeEnd && m.hit && !['groundPound', 'thunderclap', 'pulse', 'shadeRend', 'implode', 'portalPunch', 'swap'].includes(m.special ?? '')) {
+    if (t >= activeStart && t < activeEnd && m.hit && !['groundPound', 'thunderclap', 'pulse', 'shadeRend', 'implode', 'portalPunch', 'swap', 'cone', 'scream'].includes(m.special ?? '')) {
       this.match.resolveMelee(this, m);
     }
     // Cancel windows: ordinary attacks can be cancelled into jump, guard/evade or mobility once the hit is out.
@@ -1163,6 +1170,15 @@ export class Fighter {
     if (m.special === 'bolt') this.match.spawnProjectile(this, 'bolt');
     if (m.special === 'frost') this.match.spawnProjectile(this, 'frost');
     if (m.special === 'slag') this.match.spawnProjectile(this, 'slag');
+    if (m.special === 'feathers') for (const a of [-0.2, 0, 0.2]) this.match.spawnProjectile(this, 'feather', a);
+    if (m.special === 'cone' || m.special === 'scream') {
+      const scream = m.special === 'scream';
+      // Sound rings rolling out in front of her.
+      for (let i = 1; i <= (scream ? 5 : 3); i++) this.match.fx.ring(this.center.addScaledVector(this.forward, i * (scream ? 1.3 : 1.1)).setY(this.pos.y + 1.2), 0.6 + i * (scream ? 0.55 : 0.35), 0xb0ff40, 0.25 + i * 0.05);
+      this.match.fx.shake = Math.max(this.match.fx.shake, scream ? 0.8 : 0.4);
+      sfx.shock();
+      this.match.resolveCone(this, m, scream ? 0.95 : 0.6, scream ? 60 : 0);
+    }
     if (m.special === 'hail') for (const a of [-0.22, 0, 0.22]) this.match.spawnProjectile(this, 'frost', a);
     if (m.special === 'berserk') {
       this.berserkT = 240;
@@ -1611,7 +1627,7 @@ export class Fighter {
         if (t < 30) {
           this.pos.y += 0.22;
           o.pos.copy(this.pos).addScaledVector(fwd, 0.8).add(new THREE.Vector3(0, -0.4, 0));
-          if (t % 2 === 0) fx.trail(this.pos, 0xa070ff, 0.2, 0.4);
+          if (t % 2 === 0) fx.trail(this.pos, this.def.fxColor ?? 0xa070ff, 0.2, 0.4);
         }
         if (t === 30) {
           fx.flash(o.center, 1.6, 0xc9a8ff, 0.2);
@@ -1648,6 +1664,18 @@ export class Fighter {
           sfx.wallBreak();
           o.chillT = 180;
           release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 12, kbF: 13, kbU: 7, stun: 40, launch: true, heavy: true, breaksWalls: 60 });
+        }
+        break;
+      }
+      case 'pointBlank': {
+        // Hold them by the collar, scream in their face (rings), then blast them away.
+        o.pos.lerp(this.pos.clone().addScaledVector(fwd, 1.0), 0.4);
+        o.yaw = this.yaw + Math.PI;
+        if (t >= 8 && t < 30 && t % 4 === 0) { fx.ring(this.center.addScaledVector(fwd, 0.9), 0.5 + (t - 8) * 0.04, 0xb0ff40, 0.25); o.applyDamage(2, 1); o.hitFlash = 3; }
+        if (t === 8) sfx.shock();
+        if (t === 32) {
+          fx.ring(this.center.addScaledVector(fwd, 1.2), 2.6, 0xb0ff40, 0.4); fx.shake = 0.8; sfx.explosion(0.8);
+          release(fwd, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 9, kbF: 17, kbU: 6, stun: 40, launch: true, heavy: true, breaksWalls: 80 });
         }
         break;
       }
@@ -1884,7 +1912,7 @@ export class Fighter {
         if (hs < 6.8) return loop('Jog_Fwd_Loop', hs / (3.8 * sc), 0.25);
         return loop('Sprint_Loop', hs / (6.2 * sc), 0.25);
       }
-      case 'air': return this.heldProp ? null : this.vel.y > 2 && this.t < 16 ? once(st.jumpStart ?? 'Jump_Start', 16, 's' + this.jumpSerial, undefined, 0.08) : loop('Jump_Loop', 1, 0.3);
+      case 'air': return this.heldProp || this.gliding ? null : this.vel.y > 2 && this.t < 16 ? once(st.jumpStart ?? 'Jump_Start', 16, 's' + this.jumpSerial, undefined, 0.08) : loop('Jump_Loop', 1, 0.3);
       case 'recover': return once(st.land ?? 'Jump_Land', 10, 'l' + this.landSerial);
       case 'guard': case 'sblock': return this.blockT > 0 ? once('Idle_Shield_Break', 16, 'b' + this.blockSerial, undefined, 0.06) : loop('Idle_Shield_Loop', 1, 0.12);
       case 'evade': {
@@ -2327,6 +2355,17 @@ export class Fighter {
         this.vel.multiplyScalar(0.15);
         this.setState('fly');
         break;
+      case 'glide': {
+        // A flap up and a long glide home (steer with the stick).
+        this.vel.x *= 0.2; this.vel.z *= 0.2;
+        const home = new THREE.Vector3(-this.pos.x, 0, -this.pos.z);
+        if (home.lengthSq() > 0.01) this.vel.addScaledVector(home.normalize(), 5);
+        this.vel.y = Math.max(this.vel.y, 7);
+        this.glideT = 240;
+        this.match.fx.ring(this.pos.clone(), 1.6, 0xff4fa0, 0.3);
+        this.setState('air');
+        break;
+      }
       case 'teleport': {
         const toC = new THREE.Vector3(-this.pos.x, 0, -this.pos.z);
         const d = Math.min(14, toC.length());
@@ -2481,7 +2520,7 @@ export class Fighter {
         else pose = P.guard(time, h);
         if (this.heldProp && hs > 0.6) { const rp = P.run(this.runPhase, 0, h); pose.j.lThigh = rp.j.lThigh; pose.j.rThigh = rp.j.rThigh; pose.j.lShin = rp.j.lShin; pose.j.rShin = rp.j.rShin; }
         break;
-      case 'air': pose = this.heldProp ? (this.heldProp.cls >= 1 ? P.holdOver() : P.carry()) : P.air(this.vel.y); break;
+      case 'air': pose = this.heldProp ? (this.heldProp.cls >= 1 ? P.holdOver() : P.carry()) : this.gliding ? P.fly(hs) : P.air(this.vel.y); break;
       case 'attack': {
         const m = this.move;
         if (!m) { pose = P.guard(time, h); break; }
@@ -2512,7 +2551,7 @@ export class Fighter {
       case 'recover': pose = P.air(2); break;
       case 'finisher': pose = finisherPose(this.def.id, this.t, time); rate = 22; break;
       case 'powerCharge': pose = this.t < 18 ? P.charge(time) : P.clapW(); rate = 14; break;
-      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' || this.def.powerGrapple === 'boneSplit' ? P.crossS() : this.def.powerGrapple === 'iceCoffin' ? P.shoot() : P.teleport(); rate = 20; break;
+      case 'pgrapple': pose = this.def.powerGrapple === 'piledriver' ? (this.t < 22 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'webSpin' ? P.swing(time) : this.def.powerGrapple === 'skyDrop' ? P.fly(4) : this.def.powerGrapple === 'portalDrop' ? P.shoot() : this.def.powerGrapple === 'furnaceSlam' ? (this.t < 24 ? P.holdOver() : P.slamS()) : this.def.powerGrapple === 'ironMaiden' ? P.shoot() : this.def.powerGrapple === 'shadowShred' || this.def.powerGrapple === 'boneSplit' ? P.crossS() : this.def.powerGrapple === 'iceCoffin' || this.def.powerGrapple === 'pointBlank' ? P.shoot() : P.teleport(); rate = 20; break;
       case 'finished': pose = P.launched(); break;
       case 'counter': case 'countered': pose = P.guard(time, h); break;
       case 'ko': pose = this.onGround ? P.down() : P.launched(); rate = 10; break;
@@ -2742,6 +2781,10 @@ const STYLE: Record<string, AnimStyle> = {
     moves: { slagSpit: 'Spell_Simple_Shoot', slagSpitAir: 'Spell_Simple_Shoot', spitBurst: 'Spell_Simple_Shoot', spitVolley: 'Spell_Simple_Shoot', counter: 'Melee_Hook' } },
   brute: { idle: 'Idle_Loop', idleSpeed: 0.6, chain: ['M_BodyPunch', 'Melee_Hook', 'Sword_Attack'], run: 'M_Knee', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', locoScale: 0.8,
     moves: { bruteSlam: 'M_Stomp', bruteQuake: 'M_Stomp', counter: 'M_Elbow' } },
+  wren: { idle: 'M_GuardStance', idleSpeed: 1.2, chain: ['Punch_Jab', 'M_SpinKick', 'M_JumpFrontKick'], run: 'M_HighKick', dash: 'Sword_Dash', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,
+    moves: { counter: 'M_Roundhouse_R', wallKick: 'M_JumpKick', gustFan: 'Spell_Simple_Shoot', featherDarts: 'Spell_Simple_Shoot', cyclone: 'M_JumpSpinKick' } },
+  decibel: { idle: 'M_GuardStance', idleSpeed: 1.0, chain: ['Melee_Hook', 'M_Knee', 'Sword_Attack'], run: 'M_Elbow', dash: 'Shield_Dash', victory: 'Yes',
+    moves: { counter: 'M_Elbow', sonicCone: 'Spell_Simple_Shoot', bansheeScream: 'Spell_Simple_Shoot', feedbackDash: 'Shield_Dash' } },
   rime: { idle: 'M_GuardStance', idleSpeed: 0.8, chain: ['M_Cross_L', 'M_Teep', 'M_FrontKick'], run: 'M_SideKick', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', dodge: true,
     moves: { counter: 'M_HighKick', iceSlide: 'Slide_Start', frostLance: 'Spell_Simple_Shoot', hailBurst: 'Spell_Simple_Shoot', permafrost: 'M_Stomp' } },
   hackle: { idle: 'M_GuardStance', idleSpeed: 1.15, chain: ['M_ElbowCut', 'Zombie_Scratch', 'M_Uppercut'], run: 'Sword_Regular_B', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', locoScale: 0.95,

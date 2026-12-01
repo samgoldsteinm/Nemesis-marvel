@@ -1154,6 +1154,8 @@ export const LOOKS: Record<string, { look: BodyLook; adorn: Adorn }> = {
   rift: { look: riftLook, adorn: withMouth('rift', riftAdorn) },
   rime: { look: rimeLook, adorn: withMouth('rime', rimeAdorn) },
   hackle: { look: hackleLook, adorn: withMouth('hackle', hackleAdorn) },
+  wren: { look: wrenLook, adorn: withMouth('wren', wrenAdorn) },
+  decibel: { look: decibelLook, adorn: withMouth('decibel', decibelAdorn) },
 };
 
 // ================================================================== SURVIVAL MONSTERS (mobs.ts)

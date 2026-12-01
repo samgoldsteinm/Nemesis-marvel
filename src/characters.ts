@@ -3,7 +3,7 @@ import { Rig, Proportions, Pose, P, limb, box, sphere, addOutline, torso } from 
 import type { SkinnedBody, BodyLook } from './skinned';
 import { LOOKS } from './looks';
 
-export type RecoveryFamily = 'ground' | 'swing' | 'flight' | 'teleport';
+export type RecoveryFamily = 'ground' | 'swing' | 'flight' | 'teleport' | 'glide';
 export type LiftClass = 0 | 1 | 2; // light, medium, heavy
 
 export interface HitSpec {
@@ -23,7 +23,7 @@ export interface HitSpec {
 export type Special =
   | 'thunderclap' | 'groundPound' | 'bolt' | 'snare' | 'pulse' | 'blinkStrike' | 'counter' | 'dash'
   | 'quake' | 'tripleSnare' | 'bigbolt' | 'mines' | 'slingshot' | 'propSwing'
-  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag';
+  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag' | 'feathers' | 'cone' | 'scream';
 
 /** Which limb draws the strike swoosh. */
 export type Limb = 'rh' | 'lh' | 'rf' | 'lf' | 'both';
@@ -45,7 +45,7 @@ export interface MoveDef {
   name?: string; // display name for the move sheet
 }
 
-export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam' | 'iceCoffin' | 'boneSplit';
+export type PowerGrapple = 'piledriver' | 'webSpin' | 'skyDrop' | 'displace' | 'portalDrop' | 'shadowShred' | 'ironMaiden' | 'furnaceSlam' | 'iceCoffin' | 'boneSplit' | 'pointBlank';
 
 export interface CharacterDef {
   id: string;
@@ -938,7 +938,124 @@ const hackle: CharacterDef = {
   build: genericBuild(0x3a3226, 0x5a4a32, 0xff5a20),
 };
 
-export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift, rime, hackle];
+// ------------------------------------------------------------------ WREN — rooftop glider, hit from above
+const wren: CharacterDef = {
+  id: 'wren',
+  name: 'WREN',
+  title: 'Rooftop Glider',
+  blurb: 'Rides the updrafts on a wing-suit: glides, dives from above and blows you off the roof with a gust.',
+  color: '#ff4fa0',
+  recovery: 'glide',
+  lift: 0,
+  speed: 7.0,
+  jumpV: 12.5,
+  weight: 0.8,
+  heavy: 0,
+  radius: 0.42,
+  height: 1.8,
+  durability: 0.85,
+  fxColor: 0xff4fa0,
+  proportions: { thigh: 0.52, shin: 0.5, torso: 0.6, shoulderW: 0.5, hipW: 0.28, upperArm: 0.33, foreArm: 0.31, neck: 0.11 },
+  moves: {
+    chain: [{ ...jab(4, 0.95), id: 'wjab' }, { ...cross(5, 1.0), id: 'spinHeel', limb: 'rf', strike: P.kickS }, launcher(8, 1.05, 7, 11, { id: 'flipKick', limb: 'lf', wind: P.upperW, strike: P.kickS })],
+    airRise: { ...airRise(6), id: 'updraftKick', name: 'Updraft Kick' },
+    airDive: { ...airDive(8), id: 'talonDive', name: 'Talon Dive', riseV: -18 },
+    mobilityAtk: {
+      id: 'wallKick', name: 'Wall Kick', limb: 'rf', wind: P.evade, strike: P.kickS, startup: 5, active: 10, recovery: 12, lunge: 14, energy: 10, riseV: 7, airOk: true,
+      hit: { fwd: 0.9, up: 1.1, radius: 0.85, stamina: 8, health: 3, kbF: 11, kbU: 6, stun: 26, launch: true, heavy: true, breaksWalls: 20 },
+    },
+    power: {
+      id: 'gustFan', name: 'Gust Fan', limb: 'both', wind: P.charge.bind(null, 0), strike: P.clapS, startup: 9, active: 5, recovery: 16, energy: 14,
+      hit: { fwd: 1.4, up: 1.1, radius: 1.5, stamina: 2, health: 0, kbF: 17, kbU: 4, stun: 18 },
+    },
+    powerAir: { id: 'featherDarts', name: 'Feather Darts', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 6, active: 2, recovery: 12, energy: 12, special: 'feathers', airOk: true },
+    counter: counter(),
+    runAttack: {
+      id: 'skimKick', name: 'Skim Kick', limb: 'lf', wind: P.crossW, strike: P.kickS, startup: 5, active: 6, recovery: 11, lunge: 10,
+      hit: { fwd: 0.9, up: 1.0, radius: 0.85, stamina: 7, health: 1, kbF: 8, kbU: 3, stun: 22 },
+    },
+    dashPower: {
+      id: 'slipstream', name: 'Slipstream', limb: 'both', wind: P.evade, strike: P.diveS, startup: 5, active: 14, recovery: 14, lunge: 19, energy: 18,
+      hit: { fwd: 0.8, up: 0.7, radius: 1.0, stamina: 10, health: 7, kbF: 12, kbU: 7, stun: 30, launch: true, heavy: true, breaksWalls: 40 },
+    },
+    chargePower: {
+      id: 'cyclone', name: 'Cyclone', limb: 'both', wind: P.charge.bind(null, 0), strike: P.kickS, startup: 7, active: 10, recovery: 18, energy: 18, riseV: 10,
+      hit: { fwd: 0.3, up: 1.2, radius: 1.7, stamina: 10, health: 8, kbF: 5, kbU: 15, stun: 34, launch: true, heavy: true, breaksWalls: 30 },
+    },
+  },
+  powerGrapple: 'skyDrop',
+  sheet: {
+    mobility: 'LB: Sprint · LB+X Wall Kick (also in the air) · hold A in the air: glide',
+    power: 'RT+X: Gust Fan (blows them back, sets up ring-outs) · air: Feather Darts · running RT+X: Slipstream · hold RT+X: Cyclone',
+    grapple: 'Lifts light props only. RT+Y: Skyfall (carries them up and spikes them down).',
+    finisher: 'Updraft — throws them high on a gust, then dives through them',
+    weakness: 'The lightest fighter: heavy hits send her far, and Gust Fan does no damage of its own.',
+    moves: [['X X X', 'Jab, spin heel, flip kick'], ['X (running)', 'Skim Kick'], ['RT+X', 'Gust Fan — a wind push, no damage'], ['RT+X (air)', 'Feather Darts — three darts in a fan'], ['RT+X (running)', 'Slipstream'], ['Hold RT+X', 'Cyclone — a spinning updraft kick'], ['Air ↓ attack', 'Talon Dive — bounces her back up on a hit'], ['LB+X', 'Wall Kick'], ['Hold A (air)', 'Glide'], ['RT+Y', 'Skyfall Drop']],
+  },
+  build: genericBuild(0x2e2a26, 0x3a342e, 0xff4fa0),
+};
+
+// ------------------------------------------------------------------ DECIBEL — sound blaster, stun cone
+const decibel: CharacterDef = {
+  id: 'decibel',
+  name: 'DECIBEL',
+  title: 'The Wall of Sound',
+  blurb: 'A punk singer whose voice is a weapon: sound cones that shove and break guards, and a scream that stuns.',
+  color: '#b0ff40',
+  recovery: 'ground',
+  lift: 1,
+  speed: 6.3,
+  jumpV: 11,
+  weight: 0.95,
+  heavy: 0.2,
+  radius: 0.47,
+  height: 1.84,
+  durability: 1.0,
+  fxColor: 0xb0ff40,
+  proportions: { thigh: 0.52, shin: 0.5, torso: 0.62, shoulderW: 0.54, hipW: 0.29, upperArm: 0.34, foreArm: 0.32, neck: 0.11 },
+  moves: {
+    chain: [{ ...jab(5, 1.0), id: 'dhook' }, { ...cross(6, 0.95), id: 'dknee', limb: 'rf', strike: P.kickS }, launcher(9, 1.1, 8, 9, { id: 'micSwing', limb: 'both', wind: P.overheadW, strike: P.slamS })],
+    airRise: airRise(6),
+    airDive: airDive(8),
+    mobilityAtk: {
+      id: 'feedbackDash', name: 'Feedback Dash', limb: 'both', wind: P.evade, strike: P.jabS, startup: 5, active: 12, recovery: 13, lunge: 15, energy: 10,
+      hit: { fwd: 0.9, up: 1.1, radius: 0.9, stamina: 8, health: 3, kbF: 11, kbU: 4, stun: 26, launch: true, heavy: true, breaksWalls: 30 },
+    },
+    power: {
+      id: 'sonicCone', name: 'Sonic Cone', limb: 'both', wind: P.shoot, strike: P.shoot, startup: 9, active: 2, recovery: 16, energy: 16, special: 'cone',
+      hit: { fwd: 0, up: 0, radius: 4.5, stamina: 9, health: 4, kbF: 12, kbU: 3, stun: 24, heavy: true, breaksWalls: 20 },
+    },
+    powerAir: {
+      id: 'dropBass', name: 'Drop the Bass', limb: 'both', wind: P.overheadW, strike: P.slamS, startup: 8, active: 40, recovery: 18, energy: 18, special: 'groundPound', airOk: true, riseV: -24,
+      hit: { fwd: 0, up: 0.4, radius: 2.8, stamina: 10, health: 6, kbF: 9, kbU: 8, stun: 30, launch: true, heavy: true, breaksWalls: 30 },
+    },
+    counter: counter(),
+    runAttack: {
+      id: 'mosh', name: 'Mosh Shove', limb: 'both', wind: P.crossW, strike: P.jabS, startup: 6, active: 6, recovery: 12, lunge: 9,
+      hit: { fwd: 1.0, up: 1.2, radius: 0.9, stamina: 8, health: 1, kbF: 10, kbU: 2, stun: 24 },
+    },
+    dashPower: {
+      id: 'stageDive', name: 'Stage Dive', limb: 'both', wind: P.evade, strike: P.diveS, startup: 7, active: 14, recovery: 18, lunge: 13, energy: 20, riseV: 8,
+      hit: { fwd: 0.9, up: 0.9, radius: 1.1, stamina: 11, health: 8, kbF: 12, kbU: 7, stun: 32, launch: true, heavy: true, breaksWalls: 50 },
+    },
+    chargePower: {
+      id: 'bansheeScream', name: 'Banshee Scream', limb: 'both', wind: P.charge.bind(null, 0), strike: P.shoot, startup: 8, active: 2, recovery: 24, energy: 18, special: 'scream',
+      hit: { fwd: 0, up: 0, radius: 7, stamina: 6, health: 4, kbF: 6, kbU: 2, stun: 20 },
+    },
+  },
+  powerGrapple: 'pointBlank',
+  sheet: {
+    mobility: 'LB: Sprint · LB+X Feedback Dash',
+    power: 'RT+X: Sonic Cone (shoves, cracks guards) · air: Drop the Bass · running RT+X: Stage Dive · hold RT+X: Banshee Scream (stuns everyone in front, shatters props)',
+    grapple: 'Lifts light and medium props. RT+Y: Point Blank.',
+    finisher: 'Encore — a point-blank scream that launches them, then a stage-dive slam',
+    weakness: 'Her sound needs a moment to wind up: fast rushdown beats her cones up close.',
+    moves: [['X X X', 'Hook, knee, mic-stand swing'], ['X (running)', 'Mosh Shove'], ['RT+X', 'Sonic Cone — a shove of sound in front of her'], ['RT+X (air)', 'Drop the Bass'], ['RT+X (running)', 'Stage Dive'], ['Hold RT+X', 'Banshee Scream — stuns everyone in front, shatters props'], ['LB+X', 'Feedback Dash'], ['RT+Y', 'Point Blank — screams in their face and blasts them away'], ['Passive', 'Blocking her sound still costs stamina']],
+  },
+  build: genericBuild(0x1a1a1e, 0x3a2a4a, 0xb0ff40),
+};
+
+export const ROSTER: CharacterDef[] = [basalt, tether, aerin, shunt, vanta, magna, ember, rift, rime, hackle, wren, decibel];
 // Character designs (painted bodies, clothes, hair, creatures) live in looks.ts.
 for (const c of ROSTER) { const l = LOOKS[c.id]; if (l) { c.look = l.look; c.adorn = l.adorn; } }
 export function charById(id: string) {

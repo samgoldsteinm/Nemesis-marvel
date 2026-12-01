@@ -116,6 +116,29 @@ export const MOVE_DESC: Record<string, Record<string, string>> = {
     'RT+Y': 'Pins them, cuts four times and uppercuts them away; long bleed.',
     'Passive': 'Two seconds after he was last hit he heals back 40 % of the lasting damage he took (up to 30).',
   },
+  wren: {
+    'X X X': 'A jab, a spinning heel and a flip kick that launches.',
+    'X (running)': 'A low skimming kick on the run.',
+    'RT+X': 'A gust of wind that blows them back hard. No damage: use it to push them toward an open edge.',
+    'RT+X (air)': 'Three light darts in a fan.',
+    'RT+X (running)': 'A low dash that slices through them and launches.',
+    'Hold RT+X': 'A spinning kick that rides an updraft and launches them high.',
+    'Air ↓ attack': 'A steep dive kick; on a hit she bounces back up into the air.',
+    'LB+X': 'A flying kick (on the ground or in the air) that launches; has a short cooldown.',
+    'Hold A (air)': 'Glide: fall slowly and steer faster. Her recovery (LB+RT when launched) flaps up and glides home.',
+    'RT+Y': 'Carries them up into the sky and spikes them down.',
+  },
+  decibel: {
+    'X X X': 'A hook, a knee and a mic-stand swing that launches.',
+    'X (running)': 'A shoulder shove on the run.',
+    'RT+X': 'A cone of sound in front of her (about 4.5 m): shoves everyone in it back; blocking it still drains stamina.',
+    'RT+X (air)': 'Slams down and sends a shockwave ring across the floor.',
+    'RT+X (running)': 'A leaping body slam that launches.',
+    'Hold RT+X': 'A wide scream (about 7 m): stuns everyone in front for a second and shatters light and medium props.',
+    'LB+X': 'Rides a sound wave forward into a launching shove; has a short cooldown.',
+    'RT+Y': 'Holds them by the collar, screams in their face, then blasts them away.',
+    'Passive': 'Blocking her sound attacks still costs stamina.',
+  },
 };
 
 /** Energy cost shown next to a move-list entry (from the move data), or '' when it's free. */

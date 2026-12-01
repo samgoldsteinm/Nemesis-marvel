@@ -18,6 +18,7 @@ const PROJ: Record<ProjKind, { speed: number; color: number; scale: number; trai
   rift: { speed: 26, color: 0x9dff8a, scale: 1.3, trail: 0x5aff4a, light: 0x7dff6a },
   frost: { speed: 27, color: 0xcff6ff, scale: 1.3, trail: 0x9fe8ff, light: 0x9fe8ff },
   slag: { speed: 16, color: 0xb0ff50, scale: 1.6, trail: 0x6acc20, light: 0x9aff40 },
+  feather: { speed: 32, color: 0xffb0d8, scale: 0.9, trail: 0xff4fa0, light: 0xff4fa0 },
 };
 const FIRE_COL = new THREE.Color(0xff7a2a);
 
@@ -34,7 +35,7 @@ export type FeelEvent =
   | { kind: 'ko' | 'ringout'; victim: Fighter; by: Fighter; final: boolean }
   | { kind: 'finisher'; victim: Fighter; by: Fighter; final: boolean };
 
-export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift' | 'frost' | 'slag';
+export type ProjKind = 'bolt' | 'snare' | 'bigbolt' | 'fireball' | 'rift' | 'frost' | 'slag' | 'feather';
 interface Projectile {
   kind: ProjKind;
   owner: Fighter;
@@ -402,11 +403,32 @@ export class Match {
       dir.normalize();
       const r = o.receiveHit(att, spec, dir, { source: 'melee' });
       if (r !== 'miss') this.log(`${att.def.id} ${m.id} -> ${r}`);
+      // Talon Dive (Wren): a dive kick that bounces her back up off the opponent.
+      if (m.id === 'talonDive' && (r === 'hit' || r === 'block')) { att.vel.y = 10; att.vel.x *= 0.4; att.vel.z *= 0.4; att.move = null; att.setState('air'); }
     }
     if (landed) att.moveHitDone = true;
     this.meleeVsScenery(att, c, spec);
   }
 
+  /** Sound cone (Decibel): everyone in front within `spec.radius` and `halfAngle`. Blocking still costs stamina; with
+   *  `stunTicks` the hit stuns (the scream). Light and medium props in the cone shatter. */
+  resolveCone(att: Fighter, m: MoveDef, halfAngle: number, stunTicks = 0) {
+    const spec = m.hit!, fwd = att.forward.clone().setY(0).normalize(), cos = Math.cos(halfAngle);
+    for (const o of this.hitTargets(att)) {
+      const to = o.pos.clone().sub(att.pos).setY(0), d = to.length();
+      if (d > spec.radius + o.def.radius || (d > 0.4 && to.normalize().dot(fwd) < cos) || Math.abs(o.pos.y - att.pos.y) > 2.5) continue;
+      const guarding = o.state === 'guard';
+      const r = o.receiveHit(att, spec, fwd.clone(), { source: 'area' });
+      if (r === 'block' && guarding) o.applyDamage(spec.stamina * 1.2, 0); // the sound goes through the guard
+      if (stunTicks && r === 'hit' && o.alive && o.snareImmune <= 0) { o.setState('stunned'); o.stun = stunTicks; o.snareImmune = stunTicks + 60; o.say('STUNNED'); }
+      this.log(`${att.def.id} ${m.id} cone -> ${r}`);
+    }
+    if (stunTicks) for (const p of this.arena.props) {
+      if (p.state !== 'rest' || p.cls > 1) continue;
+      const to = p.pos.clone().sub(att.pos).setY(0), d = to.length();
+      if (d < spec.radius && d > 0.3 && to.normalize().dot(fwd) >= cos) this.shatterProp(p, fwd.clone().multiplyScalar(8));
+    }
+  }
   resolveArea(att: Fighter, m: MoveDef, center: THREE.Vector3, groundOnly = false) {
     const spec = m.hit!;
     for (const o of this.hitTargets(att)) if (this.sphereVsFighter(center, spec.radius, o) && (!groundOnly || o.pos.y < center.y + 1.6)) {
@@ -522,7 +544,7 @@ export class Match {
     if (vfx) {
       // Shader projectile replaces the plain sphere; the pooled mesh only marks the slot as used.
       (mesh.material as THREE.Material).visible = false;
-      const shape = kind === 'snare' || kind === 'frost' ? 'javelin' : 'basic';
+      const shape = kind === 'snare' || kind === 'frost' || kind === 'feather' ? 'javelin' : 'basic';
       const size = kind === 'bigbolt' ? 1.1 : kind === 'fireball' ? 0.9 : kind === 'snare' ? 0.55 : 0.5;
       proj.vis = vfx.projectile(shape, PROJ[kind].color, size);
       proj.vis.set(proj.pos, proj.vel);
@@ -570,6 +592,9 @@ export class Match {
         } else if (p.kind === 'bigbolt') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 12, kbF: 10, kbU: 7, stun: 34, launch: true, heavy: true }, dir, { source: 'projectile' });
           this.fx.flash(p.pos, 1.4, 0xc9a8ff, 0.2);
+        } else if (p.kind === 'feather') {
+          f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 3, health: 2, kbF: 3, kbU: f.onGround ? 0 : 3, stun: 14, launch: !f.onGround }, dir, { source: 'projectile' });
+          this.fx.sparksAt(p.pos, 8, 0xffb0d8, 4);
         } else if (p.kind === 'slag') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 6, health: 4, kbF: 5, kbU: 3, stun: 22, launch: !f.onGround }, dir, { source: 'projectile' });
           this.fx.sparksAt(p.pos, 16, 0xb0ff50, 5);

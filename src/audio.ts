@@ -201,6 +201,8 @@ const TEXTURE: Record<string, Palette> = {
   ember: (t, s) => { noise(t, 0.2 + s * 0.2, 'bandpass', 900, 0.7, 0.2 + s * 0.2, { f1: 300, drive: 0.5 }); for (let i = 0; i < 4; i++) noise(t + rnd(0.02, 0.2), 0.01, 'highpass', 5000, 1, 0.12); },
   rift: (t, s) => { tone(t, 220, 660, 0.1, 0.1, { type: 'triangle', send: 0.5 }); noise(t, 0.1, 'bandpass', 1200, 3, 0.1 + s * 0.08, { f1: 3000, send: 0.4 }); },
   rime: (t, s) => { tone(t, 2600, 1800, 0.12, 0.08 + s * 0.05, { type: 'sine', send: 0.5 }); noise(t, 0.06, 'highpass', 5000, 1, 0.14 + s * 0.08); },
+  wren: (t, s) => { noise(t, 0.12, 'bandpass', 1600, 1.2, 0.18 + s * 0.1, { f1: 4200 }); },
+  decibel: (t, s) => { tone(t, 180, 90, 0.12, 0.14 + s * 0.08, { type: 'square', filter: ['lowpass', 900], drive: 0.6 }); },
   hackle: (t, s) => { noise(t, 0.06, 'bandpass', 4200, 2, 0.24 + s * 0.12, { f1: 1500 }); noise(t + 0.02, 0.08, 'lowpass', 500, 0.8, 0.2 + s * 0.15, { drive: 0.5 }); },
 };
 
@@ -278,6 +280,19 @@ const ABILITY: Record<string, Partial<Record<AbilityKind, Palette>>> = {
     dash: (t) => { noise(t, 0.45, 'lowpass', 500, 0.7, 0.45, { drive: 0.7, attack: 0.05 }); tone(t, 70, 140, 0.3, 0.2, { type: 'sawtooth', filter: ['lowpass', 400] }); },
     charged: (t) => { tone(t, 90, 45, 0.9, 0.6, { type: 'sawtooth', drive: 1.2, filter: ['lowpass', 700] }); noise(t, 0.9, 'bandpass', 500, 0.7, 0.6, { f1: 1500, drive: 1, attack: 0.08 }); },
     mobility: (t) => { noise(t, 0.2, 'bandpass', 800, 1, 0.3, { f1: 2400 }); },
+  },
+  wren: {
+    power: (t) => { noise(t, 0.4, 'bandpass', 900, 0.8, 0.4, { f1: 3000, attack: 0.05, send: 0.4 }); },
+    projectile: (t) => { for (let i = 0; i < 3; i++) noise(t + i * 0.04, 0.08, 'bandpass', 3500, 3, 0.2, { f1: 1500 }); },
+    dash: (t) => { noise(t, 0.35, 'bandpass', 1400, 1, 0.3, { f1: 4500, attack: 0.03 }); },
+    charged: (t) => { noise(t, 0.7, 'bandpass', 600, 0.7, 0.45, { f1: 3500, attack: 0.1, send: 0.5 }); },
+    mobility: (t) => { noise(t, 0.2, 'bandpass', 2500, 1.2, 0.25, { f1: 900 }); },
+  },
+  decibel: {
+    power: (t) => { tone(t, 220, 140, 0.35, 0.45, { type: 'sawtooth', drive: 1.2, filter: ['lowpass', 2500] }); tone(t, 330, 200, 0.3, 0.25, { type: 'square', drive: 0.8, filter: ['lowpass', 2000] }); },
+    dash: (t) => { tone(t, 120, 300, 0.3, 0.3, { type: 'sawtooth', drive: 1, filter: ['lowpass', 1500] }); },
+    charged: (t) => { tone(t, 440, 300, 0.9, 0.5, { type: 'sawtooth', drive: 1.6, filter: ['lowpass', 3500], send: 0.4 }); tone(t, 660, 420, 0.8, 0.3, { type: 'square', drive: 1.2, filter: ['lowpass', 3000] }); noise(t, 0.8, 'bandpass', 2000, 0.6, 0.35, { send: 0.5 }); },
+    mobility: (t) => { tone(t, 160, 400, 0.2, 0.25, { type: 'sawtooth', drive: 0.8, filter: ['lowpass', 1800] }); },
   },
 };
 
