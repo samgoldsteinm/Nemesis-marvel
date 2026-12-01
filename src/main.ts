@@ -1,7 +1,7 @@
 import { Online } from './online';
 import { playerName, setPlayerName, nameOr, NAME_MAX } from './profile';
 import { Friends, fmtCode, cleanCode } from './friends';
-import { netlog, netDebug, netLogLines } from './net';
+import { netlog, netDebug, netLogLines, netLogSaved } from './net';
 import { CANON, toCanonical, MatchCfg } from './netplay';
 import { FightIntro, VictoryCine, BreakCine, introVoicesReady } from './intro';
 import { updatePadCursor, hidePadCursor, cursorSpeed, setCursorSpeed, padListNav, padCursorActive } from './padcursor';
@@ -44,7 +44,7 @@ import { StoryTalk, fightLines, endingOf } from './story';
 import { speakLine, stopSpoken } from './intro';
 import { defaultPartner, nextPartner, renderTagResult } from './tag';
 import { MOBS, MOB_ORDER } from './mobs';
-import { survival, survivalBegin, survivalEnd, survivalDefs, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalHud } from './survival';
+import { survival, survivalBegin, survivalBeginCoop, survivalEnd, survivalDefs, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalHud } from './survival';
 // Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
 import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, arcadeBossName, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
 import { progress, resetProgress, lastAlt, rememberAlt, recordLine, isUnlocked } from './progress';
@@ -502,13 +502,20 @@ function ffaSeatsFor(pads: number[]): string[] {
   return [0, 1, 2, 3].map((i) => (i === 0 ? 'P1' : pads.includes(i) ? `P${++n}` : 'CPU'));
 }
 function makeCpus(m: Match): (CPU | null)[] {
-  if (survival.run) return m.fighters.map((f, i) => (i === 0 ? null : new CPU(f, m, 'normal')));
+  if (survival.run) return m.fighters.map((f) => (f.def.mob ? new CPU(f, m, 'normal') : null));
   if (partyCfg) return m.fighters.map((f, i) => ((partyCfg!.owners[i] ?? -1) < 0 ? new CPU(f, m, partyCfg!.diff) : null));
   if (m.tag) return m.fighters.map((f) => (m.teams[f.idx] === 1 && setup.tagVs === 'cpu' ? new CPU(f, m, setup.diff) : null));
   if (m.multi) return m.fighters.map((f, i) => (i === 0 || ffaHuman[i] ? null : new CPU(f, m, setup.diff)));
   return [null, setup.mode === 'cpu' ? new CPU(m.fighters[1], m, setup.diff) : null];
 }
 let paused = false;
+/** After un-pausing: a 3-2-1 countdown (ms left) before the fight goes on; the sim holds while it runs. Online, both
+ *  players count down when the pause ends (whoever paused). */
+const RESUME_MS = 3000;
+let resumeCd = 0, onlinePausedPrev = false, resumePausePrev = false;
+const resumeEl = document.createElement('div');
+resumeEl.id = 'resumecd';
+document.body.appendChild(resumeEl);
 type Screen = 'board' | 'party' | 'start' | 'title' | 'mode' | 'select' | 'map' | 'result' | 'pause' | 'moves' | 'settings' | 'padsetup' | 'online' | 'profile' | 'friends' | 'training' | 'tutdone' | 'trials' | 'arcade' | 'vscard' | 'rewards' | 'none';
 // Boot on Press Start (loading): anything that redraws the current screen before the models and portraits are in
 // (a resize or phone rotation, a pad connecting) used to draw the title menu with blank pictures first.
@@ -561,7 +568,7 @@ survHud.id = 'survhud';
 document.body.appendChild(survHud);
 let survHudKey = '';
 function updateSurvivalHud() {
-  const html = match && screen === 'none' ? survivalHud(match) : '';
+  const html = match && screen === 'none' ? survivalHud(match, partyCfg ? Math.max(0, partyCfg.owners.indexOf(partySeat)) : 0) : '';
   document.getElementById('hud')?.classList.toggle('horde', !!match?.horde);
   if (html === survHudKey) return;
   survHudKey = html; survHud.innerHTML = html; survHud.classList.toggle('on', !!html);
@@ -578,11 +585,51 @@ const ffaHud = new FfaHud(document.body);
  * Pre-build the zone this arena breaks through into (and compile its shaders), so a breakthrough mid-fight
  * switches instantly. Runs while a match loads and at round intros; free once built.
  */
+/**
+ * Compile the scene's shaders for the way frames are really drawn: into the post-processing target when it is on
+ * (linear colour output). Compiling against the canvas built the sRGB variants instead, so the real ones still
+ * compiled on the first frame — after a breakthrough, a long freeze.
+ */
+function compileScene(async = false): Promise<unknown> {
+  // three's compile() keys every material with whatever clipping state the last draw left (it doesn't work it out per
+  // material as a real draw does). The arena's static materials carry the cut-away planes, everything else none, so
+  // compile in two passes with the state primed by a 1-pixel draw of a material of each kind.
+  const prev = renderer.getRenderTarget(), target = postOn ? composer.renderTarget1 : null;
+  const prime = (mat: THREE.Material) => { primeMesh.material = mat; renderer.setRenderTarget(primeRT); renderer.render(primeScene, vcam.cam); renderer.setRenderTarget(target); };
+  // Each pass compiles some of the scene's children, lifted out of it for the call (three gathers lights from both
+  // the compiled root and the scene: lifted out, every light counts once, as in a real draw).
+  const all = scene.children;
+  const go = (roots: THREE.Object3D[]) => {
+    const holder = new THREE.Group();
+    holder.children = roots;
+    scene.children = all.filter((c) => !roots.includes(c));
+    try { return async ? renderer.compileAsync(holder, vcam.cam, scene) : (renderer.compile(holder, vcam.cam, scene), Promise.resolve()); }
+    finally { scene.children = all; }
+  };
+  const jobs: Promise<unknown>[] = [];
+  try {
+    primeCut.clippingPlanes = arena.cutPlanes;
+    prime(primeCut);
+    jobs.push(go([arena.static]));
+    prime(primePlain);
+    jobs.push(go(all.filter((c) => c !== arena.static)));
+  } finally { scene.children = all; renderer.setRenderTarget(prev); }
+  return Promise.all(jobs);
+}
+const primeScene = new THREE.Scene(), primeRT = new THREE.WebGLRenderTarget(1, 1);
+const primeCut = new THREE.MeshBasicMaterial({ clipIntersection: true }), primePlain = new THREE.MeshBasicMaterial();
+const primeMesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.PlaneGeometry(0.001, 0.001), primePlain);
+primeMesh.frustumCulled = false; primeScene.add(primeMesh);
+let prewarmed = '';
+/** The zone last drawn, and whether drawing waits for a new zone's shaders (breakthrough). */
+let zoneSeen = '', zoneHold = false;
 function prewarmZone() {
   if (!match?.breakthroughs) return;
   const cur = arena.layout, to = BREAKTHROUGH[cur]?.to;
-  if (!to || arena.isBuilt(to)) return;
-  arena.prewarm(to, () => { applyPalette(to); try { renderer.compile(scene, vcam.cam); } catch { /* best effort */ } });
+  // Once per zone per match (the fighters' shaders differ from match to match): built or not, compile it.
+  if (!to || prewarmed === `${match.fighters.map((f) => f.def.id).join()}>${to}`) return;
+  prewarmed = `${match.fighters.map((f) => f.def.id).join()}>${to}`;
+  arena.prewarm(to, () => { applyPalette(to); try { compileScene(); } catch { /* best effort */ } });
   applyPalette(cur);
 }
 /**
@@ -613,6 +660,7 @@ function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) 
 /** Victory cinematic after the final K.O. (presentational only; skipped when intros are off or for test matches). */
 let victory: VictoryCine | null = null, victoryDone = false, matchCine = false;
 let breakCine: BreakCine | null = null;
+let btLogged = false, btProgs = 0;
 function startMatch(withIntro = true, seed?: number) {
   endIntro();
   gfxForMatch();
@@ -622,10 +670,10 @@ function startMatch(withIntro = true, seed?: number) {
   sceneWarm = true;
   if (match) match.dispose();
   if (setup.mode === 'online' && online.session) { const os = online.session; setup.alts[online.side] = validAlt(os.me.alt); setup.alts[1 - online.side] = validAlt(os.them.alt); } // colours from the lobby picks
-  if (setup.mode !== 'cpu') { arcadeEnd(); survivalEnd(); }
+  if (setup.mode !== 'cpu' && partyCfg?.mode !== 'survival') { arcadeEnd(); survivalEnd(); }
   // Alt colours are visual only (skinDef keeps every gameplay field); Arcade's last rung is the boss.
   const d: CharacterDef[] = replayRep ? replayRep.setup.fighters.map((id, i) => (replayRep!.setup.special[i] === 'boss' ? bossDef() : skinDef(charById(id), replayRep!.setup.alts[i] ?? '')))
-    : partyCfg ? partyCfg.fighters.map((id, i) => skinDef(charById(id), partyCfg!.alts[i] ?? ''))
+    : partyCfg ? (survival.run ? survivalDefs(partyCfg.fighters.map((id, i) => skinDef(charById(id), partyCfg!.alts[i] ?? '')))! : partyCfg.fighters.map((id, i) => skinDef(charById(id), partyCfg!.alts[i] ?? '')))
     : setup.mode === 'ffa'
     ? ffaLineup(setup.p1).map((id, i) => skinDef(charById(id), i === 0 ? setup.alts[0] : ''))
     : setup.mode === 'tag' ? [skinDef(charById(setup.p1), setup.alts[0]), skinDef(charById(setup.p2), setup.alts[1]), ...tagPartners().map((id) => charById(id))]
@@ -643,7 +691,7 @@ function startMatch(withIntro = true, seed?: number) {
   match = new Match(scene, arena, fx, vcam, d);
   if (setup.mode === 'tag') match.setTag(true);
   match.breakthroughs = !practice && !survival.run;
-  match.onArenaChange = (id) => { arenaView(id); vcam.collider = null; startMusic('fight', id); };
+  match.onArenaChange = (id) => { const t0 = performance.now(); arenaView(id); vcam.collider = null; startMusic('fight', id); if (online.active || party.active) netlog(`arena → ${id} (view ${Math.round(performance.now() - t0)} ms, built: ${arena.isBuilt(id)})`); };
   prewarmZone();
   feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
@@ -688,7 +736,7 @@ const online = new Online({
     // behind the "Loading arena…" overlay, then draw one frame (shadow/post variants) before saying we're loaded.
     const t = performance.now();
     await new Promise((r) => requestAnimationFrame(() => r(null))); // let the overlay paint first
-    try { await renderer.compileAsync(scene, vcam.cam); } catch (e) { console.warn('compileAsync failed', e); }
+    try { await compileScene(true); } catch (e) { console.warn('compileAsync failed', e); }
     netlog(`shaders compiled in ${Math.round(performance.now() - t)} ms (${renderer.info.programs?.length ?? '?'} programs)`);
     sceneWarm = true;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
@@ -745,16 +793,19 @@ const party = new Party({
   toast: (m) => toast(m),
   startMatch: (cfg, seat) => {
     partyCfg = cfg; partySeat = seat;
-    setup.mode = cfg.mode; setup.arena = layoutOr(cfg.arena); setup.diff = cfg.diff; setup.lives = cfg.lives;
+    setup.mode = cfg.mode === 'survival' ? 'ffa' : cfg.mode; setup.arena = layoutOr(cfg.arena); setup.diff = cfg.diff; setup.lives = cfg.lives;
+    // Survival co-op: the players against the monsters (survival.ts), the same run on every machine.
+    if (cfg.mode === 'survival') survivalBeginCoop(cfg.fighters, cfg.names, layoutOr(cfg.arena)); else survivalEnd();
     goLandscape();
     startMatch(false, cfg.seed);
+    if (match && survival.run) { survivalStart(match); hud.setNames(match, [cfg.names[0] ?? 'P1', 'MONSTERS']); }
     sceneWarm = false;
     if (match) match.introT = 100000; // everyone holds still until all are loaded
     showScreen('none');
   },
   warmup: async () => {
     await new Promise((r) => requestAnimationFrame(() => r(null)));
-    try { await renderer.compileAsync(scene, vcam.cam); } catch (e) { console.warn('compileAsync failed', e); }
+    try { await compileScene(true); } catch (e) { console.warn('compileAsync failed', e); }
     sceneWarm = true;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
     while (!vcam.collider) await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -777,8 +828,12 @@ const party = new Party({
     if (screen !== 'none') return emptyRaw();
     return toCanonical(raw, vcam.fwd, vcam.right);
   },
-  onFight: () => { trackers.forEach((t) => t.reset()); paused = false; if (screen !== 'none' && screen !== 'pause') showScreen('none'); },
-  leave: () => { endIntro(); sceneWarm = true; if (match) { match.dispose(); match = null; } hud.show(false); touchRoot.classList.add('off'); paused = false; partyCfg = null; startMusic('menu'); },
+  onFight: () => {
+    trackers.forEach((t) => t.reset()); paused = false; if (screen !== 'none' && screen !== 'pause') showScreen('none');
+    // Survival co-op: the party's restart put every monster slot on the floor; park them again (keeps READY…FIGHT).
+    if (match && survival.run && match.tick === 0) { const it = match.introT; survivalStart(match); match.introT = it; }
+  },
+  leave: () => { endIntro(); sceneWarm = true; if (match) { match.dispose(); match = null; } hud.show(false); touchRoot.classList.add('off'); paused = false; partyCfg = null; survivalEnd(); startMusic('menu'); },
   me: () => ({ name: playerName, fid: friends.id }),
 });
 // Closing the page leaves the party room at once (tells the others), instead of timing out.
@@ -897,10 +952,17 @@ function updateReplayBar() {
 function partySeatLabels() {
   const c = partyCfg;
   if (!c) return ['P1', 'CPU', 'CPU', 'CPU'];
-  return c.owners.map((o, i) => (o < 0 ? 'CPU' : o === partySeat && c.mode === 'ffa' ? 'YOU' : c.names[i] || `P${o + 1}`));
+  return c.owners.map((o, i) => (o < 0 ? 'CPU' : o === partySeat && c.mode !== 'tag' ? 'YOU' : c.names[i] || `P${o + 1}`));
 }
 function partyResult() {
   if (!match) return '';
+  if (survival.run) {
+    const inner = party.isHost
+      ? '<button class="btn2 primary" data-nav data-act="party-again">↻ Play again</button><button class="btn2" data-nav data-act="party-lobby">Back to the room</button><button class="btn2" data-nav data-act="party-leave">Close the room</button>'
+      : '<span class="note">Waiting for the host: again or back to the room…</span><button class="btn2" data-nav data-act="party-leave">Leave</button>';
+    const e = match.ended;
+    return renderSurvivalResult(e?.how === 'ringout' ? 'Ring out' : 'K.O.', match, inner);
+  }
   const html = match.tag ? renderTagResult(match, [partyCfg?.owners.some((o, i) => o >= 0 && match!.teams[i] === 0) ?? true, partyCfg?.owners.some((o, i) => o >= 0 && match!.teams[i] === 1) ?? true]) : renderFfaResult(match, partySeatLabels());
   const btns = party.isHost
     ? '<div class="row-btns"><button class="btn2 primary" data-nav data-act="party-again">↻ Rematch</button><button class="btn2" data-nav data-act="party-lobby">Back to the room</button><button class="btn2" data-nav data-act="party-leave">Close the room</button></div>'
@@ -916,7 +978,7 @@ function renderParty() {
       <div class="net-body"><p class="note">Party code</p><div class="net-code">${p.code}</div>
         <p class="net-status"><span class="dot"></span>Joining the party…</p></div>
     </div>`;
-  const host = p.isHost, tag = p.mode === 'tag';
+  const host = p.isHost, tag = p.mode === 'tag', surv = p.mode === 'survival';
   const me = p.members[p.seat];
   const seatName = (s: number) => (tag ? `${s % 2 === 0 ? 'Side A' : 'Side B'} · P${s + 1}` : `P${s + 1}`);
   const seats = [0, 1, 2, 3].map((s) => {
@@ -940,11 +1002,11 @@ function renderParty() {
         ${host ? `<div class="net-link"><input readonly value="${p.shareUrl}"><button class="pill" data-nav data-act="party-copy">Copy link</button><button class="pill" data-nav data-act="party-copy-watch">Copy watch link</button></div>` : ''}
         <div class="pt-seats">${seats}</div>
         <div class="options pt-rules">
-          <div class="opt"><span class="opt-label">Mode</span>${seg('party-mode', p.mode, [['ffa', 'Free-for-all'], ['tag', '2v2 Tag']])}</div>
+          <div class="opt"><span class="opt-label">Mode</span>${seg('party-mode', p.mode, [['ffa', 'Free-for-all'], ['tag', '2v2 Tag'], ['survival', 'Survival co-op']])}</div>
           <div class="opt"><span class="opt-label">Arena</span><div class="seg"><button class="segbtn on" data-nav data-act="party-arena" ${host ? '' : 'disabled'}>${arenaName} ▸</button></div></div>
-          ${tag ? '' : `<div class="opt"><span class="opt-label">Lives</span>${seg('party-lives', String(p.lives), [['1', '1 ♥'], ['2', '2 ♥'], ['3', '3 ♥']])}</div>
+          ${tag || surv ? '' : `<div class="opt"><span class="opt-label">Lives</span>${seg('party-lives', String(p.lives), [['1', '1 ♥'], ['2', '2 ♥'], ['3', '3 ♥']])}</div>
           <div class="opt"><span class="opt-label">Empty seats</span>${seg('party-cpu', p.cpuFill ? '1' : '0', [['1', 'CPU'], ['0', 'Empty']])}</div>`}
-          <div class="opt"><span class="opt-label">CPU level</span>${seg('party-diff', p.diff, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']])}</div>
+          ${surv ? '<p class="note">Survival co-op: everyone against the monsters. A player who goes down is back next wave; the run ends when all of you are down.</p>' : ''}<div class="opt"${surv ? ' style="display:none"' : ''}><span class="opt-label">CPU level</span>${seg('party-diff', p.diff, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']])}</div>
         </div>
         <div class="strip pt-strip">${ROSTER.map((c) => `<button class="th ${me?.pick === c.id ? 'pick1' : ''}" data-nav data-act="party-pick" data-arg="${c.id}" style="--c:${c.color}" title="${c.name}"><span class="thi">${faceOf(c) ? `<img src="${faceOf(c)}" alt="${c.name}">` : `<b>${c.name[0]}</b>`}</span><span class="thn">${c.name}</span></button>`).join('')}</div>
         <div class="row-btns pt-go">
@@ -1111,7 +1173,7 @@ function renderOnline() {
         <div class="net-cards">
           <div class="net-card"><h3>Quick match</h3><p>Play the next person who's also searching (players near your rank first). No code needed.</p><button class="btn2 primary" data-nav data-act="qm-start">Find opponent</button></div>
           <div class="net-card rk-card"><h3>Your rank</h3>${ranked.status === 'off' ? '<p>Ranks are unavailable right now (the rank service can\'t be reached). Online games still work, unrated.</p>' : `<p>${ranked.me ? rankBadge(ranked.me) : 'Loading your rank…'}</p><p class="note">Every online 1v1 counts: Quick Match and games with friends · season ${ranked.me?.season ?? '…'}.</p><button class="btn2" data-nav data-act="rk-board">🏆 Leaderboard</button>`}</div>
-          <div class="net-card pt-card"><h3>Party room</h3><p>Up to 4 players: free-for-all or 2v2 Tag. Friends join with the 6-letter code.</p><button class="btn2 primary" data-nav data-act="party-host">Host a party</button></div>
+          <div class="net-card pt-card"><h3>Party room</h3><p>Up to 4 players: free-for-all, 2v2 Tag or Survival co-op against the monsters. Friends join with the 6-letter code.</p><button class="btn2 primary" data-nav data-act="party-host">Host a party</button><button class="btn2" data-nav data-act="party-host-surv">Host Survival co-op</button></div>
           <div class="net-card"><h3>Host a match</h3><p>Get a room code and send it (or the link) to a friend.</p><button class="btn2 primary" data-nav data-act="online-host">Host</button></div>
           <div class="net-card"><h3>Join a match</h3><p>Enter the code your friend gave you (5 letters for 1v1, 6 for a party).</p>
             <input id="roomCode" class="net-code-in" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -1801,6 +1863,7 @@ function act(a: string, arg?: string) {
     case 'replay-again': { const rep = replayRep; if (!rep) break; replay = new Player(rep); setup.arena = rep.setup.arena; startMatch(false, rep.setup.seed); if (match && rep.setup.tag && !match.tag) match.setTag(true); if (match) match.restart(rep.setup.seed); hud.setNames(match!, ['REPLAY', rep.setup.title]); break; }
     case 'replay-exit': endReplay(); break;
     case 'party-host': qm.stop(false); online.close(); online.error = ''; party.host(); break;
+    case 'party-host-surv': qm.stop(false); online.close(); online.error = ''; party.host(); party.setRules({ mode: 'survival' }); break;
     case 'party-leave': party.close(); partyCfg = null; if (match) { match.dispose(); match = null; hud.show(false); touchRoot.classList.add('off'); } endIntro(); setup.mode = 'cpu'; startMusic('menu'); showScreen('online'); break;
     case 'party-pick': { const me = party.members[party.seat]; if (me && arg) party.setPick(arg, false, me.pick === arg ? me.alt : lastAlt(arg)); break; }
     case 'party-watch': { const me = party.members[party.seat]; if (me) party.setWatching(!me.spec); break; }
@@ -1929,8 +1992,16 @@ function act(a: string, arg?: string) {
     case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
-    case 'resume': paused = false; showScreen('none'); break;
+    case 'resume': paused = false; showScreen('none'); if (match && !match.ended && !party.active && !practiceMode()) { resumeCd = RESUME_MS; resumePausePrev = true; } break;
     case 'settings': if (screen !== 'settings' && screen !== 'padsetup' && screen !== 'profile') settingsReturn = screen; rebinding = null; showScreen('settings'); break;
+    case 'netlog-copy': {
+      const lines = netLogSaved();
+      const text = `BREAKLINE network log · version ${__APP_VERSION__} · build ${__APP_BUILD__} · ${navigator.userAgent}\n` + lines.join('\n');
+      const done = () => toast(`Network log copied (${lines.length} lines): paste it in a message`);
+      const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch { toast('Could not copy: select the log by hand'); } ta.remove(); };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+      break;
+    }
     case 'settings-back': rebinding = null; showScreen(settingsReturn); if (online.active && (settingsReturn === 'select' || settingsReturn === 'map')) onlineRefresh(); break;
     case 'opt': { // Settings screen on/off rows: arg "key:1|0" (no-op when already in that state)
       const [k, v] = (arg ?? '').split(':'); const on = v === '1';
@@ -2322,6 +2393,9 @@ function renderSettings() {
           ${row('Screen shake', seg('a11y-shake', a11y.shake ? '1' : '0', [['1', 'On'], ['0', 'Off']]))}
           ${row('Colour-blind HUD', seg('a11y-cvd', a11y.cvd ? '1' : '0', [['1', 'On'], ['0', 'Off']]), 'Blue / orange players, striped health bar')}
         </section>
+        <section class="set-sec"><h3>Online</h3>
+          ${row('Network log', `<button class="pill" data-nav data-act="netlog-copy">📋 Copy network log</button>`, `After an online match that lagged or froze, copy this and send it over (${netLogSaved().length} lines kept)`)}
+        </section>
         <section class="set-sec set-keys"><h3>Keyboard</h3>${keysPanel()}</section>
         <p class="set-ver">BREAKLINE · version ${__APP_VERSION__} · build ${__APP_BUILD__}</p>
       </div>
@@ -2439,6 +2513,26 @@ function frame(now: number) {
   (window as any).__victoryT = victory ? victory.t : -1;
   // "FIGHT!" stinger the moment the banner appears (READY → FIGHT at introT 45; works for new rounds too).
   if (match) { if (match.introT === 45 && lastIntroT !== 45) sfx.fightStart?.(); lastIntroT = match.introT; }
+  // Resume countdown (see RESUME_MS).
+  if (online.active) {
+    const p = online.paused;
+    if (onlinePausedPrev && !p && match && !match.ended && online.phase === 'fight') resumeCd = RESUME_MS;
+    onlinePausedPrev = p;
+  }
+  if (resumeCd > 0 && (!match || match.ended)) resumeCd = 0;
+  if (resumeCd > 0 && screen === 'none') {
+    resumeCd = Math.max(0, resumeCd - rawMs);
+    // Pause again during the countdown (the sim isn't reading inputs while it runs).
+    if (!online.active) {
+      const b = bindings();
+      const pz = [0, 1].some((i) => b[i] && (i === 0 || setup.mode === 'versus') && readDevices(b[i]!).pause);
+      if (pz && !resumePausePrev) { paused = true; resumeCd = 0; showScreen('pause'); endInputRead(); navCooldown = 250; }
+      resumePausePrev = pz;
+    }
+  } else resumePausePrev = false;
+  online.hold = resumeCd > 0;
+  const rc = resumeCd > 0 && screen === 'none' ? String(Math.ceil(resumeCd / 1000)) : '';
+  if (resumeEl.textContent !== rc) { resumeEl.textContent = rc; resumeEl.classList.toggle('on', !!rc); if (rc) { resumeEl.classList.remove('tick'); void resumeEl.offsetWidth; resumeEl.classList.add('tick'); sfx.select(); } }
   if (online.active) {
     // Online: the lockstep decides when ticks run (both players' inputs known); menus never pause the simulation.
     // This side's pause menu (or How to play opened from it) pauses the match for both players.
@@ -2451,7 +2545,7 @@ function frame(now: number) {
     // Party room: the group lockstep runs the match; menus (pause included) never stop it.
     if (fx.hitstop > 0) fx.hitstop = Math.max(0, fx.hitstop - rawDt);
     party.pump(rawDt * 1000);
-  } else if (match && !paused && screen === 'none' && !manualStep) {
+  } else if (match && !paused && screen === 'none' && !manualStep && resumeCd <= 0) {
     if (fx.hitstop > 0) fx.hitstop -= rawDt; // brief impact emphasis: sim holds, rendering continues
     else {
       acc += replay?.paused ? 0 : rawDt * simSpeed * (replay ? replay.speed : 1) * (match.mods.fast ? 1.25 : 1) * feel.timeScale * finisherPace(); // finisher/K.O. slow-mo: fewer ticks per second, same ticks
@@ -2483,6 +2577,12 @@ function frame(now: number) {
     finCine.update(match.fighters, vcam);
     ffaHud.update(match, partyCfg ? partySeatLabels() : ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i])));
     // Breakthrough cinematic (follow the crash, cut to the new zone, the attacker's line).
+    if ((online.active || party.active) && !!match.breakthrough !== btLogged) {
+      btLogged = !!match.breakthrough;
+      const progs = renderer.info.programs?.length ?? 0;
+      if (btLogged) { btProgs = progs; netlog(`breakthrough ${match.breakthrough!.from} → ${match.breakthrough!.to} at tick ${match.tick}`); }
+      else netlog(`breakthrough over at tick ${match.tick}: ${progs - btProgs} new shader programs (${progs} total)`);
+    }
     if (match.breakthrough && !breakCine) breakCine = new BreakCine(match, vcam, introEl, voicesOn, match.breakthrough.by, LAYOUTS.find((l) => l.id === match!.breakthrough!.to)?.name ?? '');
     if (breakCine && !breakCine.update(rawDt)) breakCine = null;
     if (match.introT > 0) prewarmZone();
@@ -2535,7 +2635,19 @@ function frame(now: number) {
   blurPass.uniforms['damp'].value = blurAmt;
   grade.uniforms.time.value = time;
   grade.uniforms.flash.value = Math.max(Math.min(0.85, fx.screenFlash), feel.flash);
-  if (sceneWarm && !previewBusy && !noRender) { if (postOn) composer.render(); else renderer.render(scene, vcam.cam); }
+  // A new zone (breakthrough): compile whatever it still needs in the background and hold the last drawn frame
+  // meanwhile (see zoneHold); the simulation runs on, so an online opponent never waits on our shader compile.
+  if (match && arena.layout !== zoneSeen) {
+    zoneSeen = arena.layout;
+    if (match.tick > 0 && !zoneHold) {
+      const t0 = performance.now(), n0 = renderer.info.programs?.length ?? 0;
+      zoneHold = true;
+      const done = () => { zoneHold = false; const ms = Math.round(performance.now() - t0); if (online.active || party.active) netlog(`zone ${zoneSeen} shaders ready in ${ms} ms (${(renderer.info.programs?.length ?? 0) - n0} new)`); };
+      compileScene(true).then(done, done);
+      setTimeout(() => { if (zoneHold) done(); }, 2500); // never hold the picture for long
+    }
+  }
+  if (sceneWarm && !previewBusy && !noRender && !zoneHold) { if (postOn) composer.render(); else renderer.render(scene, vcam.cam); }
   adaptQuality(now, PHONE_FPS_CAP ? callbackMs : rawMs, performance.now() - now);
   if (perfEl.style.display !== 'none') {
     const s = perfStats();

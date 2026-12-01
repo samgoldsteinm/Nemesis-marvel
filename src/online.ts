@@ -149,6 +149,9 @@ export class Online {
   get paused() { const s = this.session; return this.phase === 'fight' && !!s && (s.pausedMine || s.pausedTheirs); }
   get pausedByThem() { return this.phase === 'fight' && !!this.session?.pausedTheirs; }
   private wasPaused = false;
+  /** The game's resume countdown is running: no ticks until it ends (both players run one). */
+  hold = false;
+  private held = false;
   setPaused(on: boolean) { this.session?.setPaused(on); }
   /** Each animation frame while online. */
   pump(dtMs: number) {
@@ -156,6 +159,8 @@ export class Online {
     const p = this.paused;
     if (p !== this.wasPaused) { this.wasPaused = p; netlog(p ? 'paused' : 'resumed'); if (!p) this.lock?.resume(); }
     if (p) return;
+    if (this.hold && this.phase === 'fight') { if (!this.held) { this.held = true; } return; } // 3-2-1 after a pause
+    if (this.held) { this.held = false; this.lock?.resume(); }
     // Opponent already through the intro: don't make them sit through the rest of ours.
     if (this.phase === 'intro' && s && !s.readyMine && s.readyTheirsAt && performance.now() - s.readyTheirsAt > INTRO_GRACE_MS) {
       netlog('opponent waiting, cutting intro short');

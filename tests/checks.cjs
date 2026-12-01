@@ -1916,7 +1916,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
               M.attacks++;
               if (['swapGate', 'swapGateAir', 'portalPunch', 'riftStorm', 'riftStep'].includes(mv)) M.portal++;
               if (['snare', 'snareAir', 'tripleSnare', 'swingKick', 'slingshot'].includes(mv)) M.swing++;
-              if (['talonDive', 'featherDarts', 'wallKick', 'gustFan'].includes(mv)) M.skyMoves++;
+              if (['talonDive', 'featherDarts', 'wallKick', 'stormLash'].includes(mv)) M.skyMoves++;
               if (['sonicCone', 'bansheeScream', 'dropBass'].includes(mv)) M.sound++;
               if (['titanFist', 'shrinkSlip', 'giantDrop', 'growthCharge', 'fullScale'].includes(mv)) M.scaled++;
               if (['longArm', 'wrapUp', 'slingshotC'].includes(mv)) M.reach++;

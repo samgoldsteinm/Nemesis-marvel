@@ -209,6 +209,9 @@ interface ArenaStash {
   camColl: CamCollider | null; camJob: Generator<void, CamCollider, void> | null; hw: number; hd: number; circle: number; children: THREE.Object3D[];
 }
 
+/** Point lights per layout (see Arena.padLamps): the most any zone uses. */
+const LAMP_SLOTS = 2;
+
 export class Arena {
   name = 'Clarion Rooftop';
   static = new THREE.Group();
@@ -324,21 +327,41 @@ export class Arena {
    */
   prewarm(id: LayoutId, compile?: () => void) {
     id = layoutOr(id);
-    if (this.isBuilt(id)) return;
+    if (id === this.layout) return;
+    const cached = this.cache.get(id);
+    if (cached) {
+      // Already built (e.g. for the arena previews): swap its scenery in just to compile, then back.
+      if (!compile) return;
+      const cur = this.stash();
+      this.unstash(cached);
+      this.withDynamic(compile);
+      this.unstash(cur);
+      return;
+    }
     const cur = this.stash();
-    const cut = this.cutMats; this.cutMats = null;
-    this.buildLayout(id);
-    compile?.();
+    this.buildLayout(id); // arms the cut-away clipping too, so the shaders compiled here are the ones used
+    if (compile) this.withDynamic(compile);
     this.cache.set(id, this.stash());
     this.unstash(cur);
-    this.cutMats = cut;
   }
 
+  /**
+   * Run `fn` with the current layout's movable pieces (props, walls) built too, then put the live ones back. The
+   * pieces use no gameplay randomness, so this is safe mid-match; it lets a zone's props compile their shaders ahead.
+   */
+  private withDynamic(fn: () => void) {
+    const kids = [...this.dyn.children], walls = this.walls, props = this.props, letters = this.letters;
+    try { this.reset(); fn(); }
+    finally {
+      for (const c of [...this.dyn.children]) this.dyn.remove(c);
+      for (const c of kids) this.dyn.add(c);
+      this.walls = walls; this.props = props; this.letters = letters;
+    }
+  }
   setLayout(id: LayoutId) {
     id = layoutOr(id);
-    if (this.cutMats) for (const m of this.cutMats) { m.clippingPlanes = null; m.needsUpdate = true; }
-    this.cutMats = null;
     this.cutKey = '';
+    this.cutPlanes[0].set(new THREE.Vector3(0, 0, -1), 1e6);
     if (this.static.children.length) this.cache.set(this.layout, this.stash());
     const c = this.cache.get(id);
     if (c && id !== this.layout) { this.unstash(c); this.reset(); return; }
@@ -384,13 +407,38 @@ export class Arena {
       buildLab(this);
     }
     applyLook(this);
+    this.padLamps();
+    this.armCut();
+  }
+  /**
+   * Every layout has exactly LAMP_SLOTS point lights (unlit ones fill the open zones). three.js compiles a shader
+   * per light count, so a breakthrough from an open zone into a lamp-lit one recompiled every lit material on the
+   * spot: measured 41 programs, ~5.7 s frozen (online, the other player waits on the frozen one).
+   */
+  private padLamps() {
+    let n = 0;
+    this.static.traverse((o) => { if ((o as THREE.PointLight).isPointLight) n++; });
+    for (; n < LAMP_SLOTS; n++) { const l = new THREE.PointLight(0x000000, 0, 1, 2); l.position.set(0, -40, 0); this.static.add(l); }
   }
 
   // Cut-away (reference-game style): everything on the camera's side beyond the deck edge and above deck level is
   // clipped, so the anchored camera can sit outside the near wall / behind the near buildings and look in.
-  private cutPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.15)];
-  private cutMats: THREE.Material[] | null = null;
+  /** The cut-away planes every static material carries (see armCut); main.ts primes three's clipping state with them. */
+  readonly cutPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.15)];
   private cutKey = '';
+  /**
+   * Give every static material the cut-away planes once, when its layout is built (a plane at 1e6 cuts nothing).
+   * They used to be attached on the first cut-away and removed on every zone change: each time every arena material
+   * recompiled its shader in the middle of the fight — a multi-second freeze after a breakthrough (worst online, where
+   * the other player's game waits for the frozen one).
+   */
+  private armCut() {
+    this.static.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!(o as THREE.Mesh).isMesh || !m) return;
+      for (const mm of Array.isArray(m) ? m : [m]) if (mm.clippingPlanes !== this.cutPlanes) { mm.clippingPlanes = this.cutPlanes; mm.clipIntersection = true; mm.needsUpdate = true; }
+    });
+  }
   /** Is this world point inside the cut-away region (not drawn)? (Tests: ray casts must ignore cut geometry.) */
   isCut(p: THREE.Vector3) { return this.cutPlanes[0].distanceToPoint(p) < 0 && this.cutPlanes[1].distanceToPoint(p) < 0; }
   /**
@@ -401,16 +449,6 @@ export class Arena {
     const key = cut ? `${cut.n.x.toFixed(3)},${cut.n.y.toFixed(3)},${cut.n.z.toFixed(3)},${cut.c.toFixed(3)}` : 'none';
     if (key === this.cutKey) return;
     this.cutKey = key;
-    if (!this.cutMats) {
-      const set = new Set<THREE.Material>();
-      this.static.traverse((o) => {
-        const m = (o as THREE.Mesh).material;
-        if (!(o as THREE.Mesh).isMesh || !m) return;
-        for (const mm of Array.isArray(m) ? m : [m]) set.add(mm);
-      });
-      this.cutMats = [...set];
-      for (const m of this.cutMats) { m.clippingPlanes = this.cutPlanes; m.clipIntersection = true; m.needsUpdate = true; }
-    }
     if (!cut) { this.cutPlanes[0].set(new THREE.Vector3(0, 0, -1), 1e6); return; }
     this.cutPlanes[0].set(cut.n.clone().negate(), cut.c);
   }

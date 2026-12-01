@@ -35,7 +35,7 @@ const ESCAPE: Record<Difficulty, number> = { easy: 0.15, normal: 0.35, hard: 0.5
  * - rift    "Portal tricks": swap gates, portal punches, rift steps and rift storms.
  * - rime    "Zone and freeze": keeps mid-range, lances you, slides in once you're Chilled, Permafrost up close.
  * - hackle  "Never back off": stays in your face, Rip Lunges to open you up, goes Berserk when hurt.
- * - wren    "Hit from above": jumps and glides over you, Talon Dives and darts; Gust Fans you toward the edge.
+ * - wren    "Hit from above": jumps and glides over you, Talon Dives and darts; Storm Lashes you from range.
  * - decibel "Crowd control": keeps mid range, cones you back, screams when you're close or cornered.
  * - quanta  "Big and small": shrinks under your attacks, grows to punish, goes Full Scale up close.
  * - coil    "Keep away and snap": pokes from outside your reach with Long Arm, wraps you up from range.
@@ -494,12 +494,12 @@ export class CPU {
         // they're still in the air or on the floor, before they can pin him down.
         if (!oOpen && dist < 5 && tp && f.onGround && rnd < 0.45) { this.set('blink-out', 6, { move: this.away(), press: ['mobility'] }); return true; }
         if (close && oOpen) {
-          if (o.state === 'guard' && tp && rnd < 0.6) { this.set('blink-behind', 6, { press: ['mobility'] }); return true; }
+          if (o.state === 'guard' && tp && (f.cd.flank ?? 0) <= 0 && rnd < 0.6) { this.set('blink-behind', 6, { press: ['mobility'] }); return true; } // flank: once every 4 s
           if (f.health < 40 && tp && rnd < 0.3) { this.set('blink-out', 6, { move: this.away(), press: ['mobility'] }); return true; }
           // Pulse (16 energy): a launching blast around him; mixed in with the chain.
           if (f.hasEnergy(22) && rnd < 0.3) { this.faceO(); this.set('pulse', 30, { press: ['power', 'attack'] }); return true; }
           // Throws do most of the lasting damage in this game; a jab chain only drains stamina (and a grab beats it).
-          if (o.state !== 'guard' && rnd < 0.55) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
+          if (o.state !== 'guard' && rnd < 0.45) { this.faceO(); this.set('grab', 6, { press: ['grab'] }); return true; }
           if (rnd < 0.85) { this.set('chain', 34, { press: ['attack'], tapEvery: 9 }); return true; }
           return false;
         }
@@ -565,15 +565,14 @@ export class CPU {
         return false;
       }
       case 'wren': {
-        // Hit from above: jump in, glide over, dive or dart; gust them toward an open edge.
+        // Hit from above: jump in, dive or dart; lash them with lightning from mid range.
         if (!f.onGround) {
           if (f.pos.y - o.pos.y > 1.2 && dist < 3.2 && oOpen && rnd < 0.6) { this.faceO(); this.set('talon-dive', 12, { move: this.toward(), press: ['attack'], hold: ['jump'] }); return true; }
           if (dist > 4 && f.hasEnergy(12) && this.canShoot(o) && rnd < 0.45) { this.shot(); this.faceO(); this.set('darts', 12, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
           this.set('drop-in', 12, { move: this.toward() }); // land and fight (gliding is for getting home)
           return true;
         }
-        const edge = !this.match.arena.enclosed && Math.hypot(o.pos.x, o.pos.z) > Math.min(BOUNDS.hw, BOUNDS.hd) * 0.55;
-        if (close && oOpen && f.hasEnergy(14) && (edge || rnd < 0.15)) { this.faceO(); this.set('gust', 22, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (dist > 2.2 && dist < 10 && oOpen && f.hasEnergy(16) && f.ready(f.def.moves.power, false) && rnd < 0.5) { this.faceO(); this.set('lash', 22, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
         if (close && rnd < 0.7) { this.set('kicks', 30, { press: ['attack'], tapEvery: 6 }); return true; }
         if (dist < 6 && dist > 2.5 && oOpen && rnd < 0.25) { this.set('leap', 14, { move: this.toward(), press: ['jump'], hold: ['jump'] }); return true; }
         return false;

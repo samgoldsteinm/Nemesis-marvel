@@ -78,7 +78,7 @@ type Enc = unknown;
 interface Ctx { m: Match; fighters: Fighter[]; props: Prop[] }
 function isV3(v: unknown): v is THREE.Vector3 { return !!v && (v as THREE.Vector3).isVector3 === true; }
 function plainObj(v: unknown) { return !!v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype; }
-const FIGHTER_SKIP = new Set(['match', 'def', 'rig', 'skinned', 'input', 'statusFx', 'finFx', 'pairClock', 'koHold']);
+const FIGHTER_SKIP = new Set(['match', 'def', 'rig', 'skinned', 'input', 'statusFx', 'finFx', 'pairClock', 'koHold', 'shields', 'lashEnd', 'lashT']);
 function enc(v: unknown, c: Ctx, depth = 0): Enc | undefined {
   if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') return v === undefined ? { u: 1 } : v;
   if (depth > 4) return undefined;
@@ -148,6 +148,7 @@ export function snapshot(m: Match) {
     fighters: m.fighters.map((f) => encObject(f, c, FIGHTER_SKIP)),
     props: m.arena.props.map((p) => encObject(p, c, new Set(['mesh', 'solid', 'hitIds', 'half', 'kind', 'cls', 'explosive']))),
     walls: m.arena.walls.map((w) => ({ hp: w.hp, broken: w.broken })),
+    ext: m.snapExt ? m.snapExt.save() : null,
   };
 }
 export type Snapshot = ReturnType<typeof snapshot>;
@@ -169,6 +170,7 @@ export function applySnapshot(m: Match, s: Snapshot) {
   m.round = s.match.round;
   m.ended = s.match.ended ? { winner: m.fighters[s.match.ended.w], loser: m.fighters[s.match.ended.l], how: s.match.ended.how, tick: s.match.ended.tick } : null;
   s.fighters.forEach((d, i) => applyObject(m.fighters[i] as unknown as Record<string, unknown>, d, c, m.fighters[i]));
+  if (s.ext && m.snapExt) m.snapExt.load(s.ext);
   if (s.props.length === m.arena.props.length) {
     s.props.forEach((d, i) => {
       const p = m.arena.props[i];
@@ -252,7 +254,7 @@ export class Lockstep {
   }
   private onDesync(t: number) {
     this.desyncs++;
-    console.warn(`[net] desync at tick ${t}; requesting snapshot`);
+    console.warn(`[net] desync at tick ${t}; requesting snapshot`); netlog(`desync at tick ${t}; asking for a snapshot`);
     if (performance.now() - this.resyncAsked > 1000) { this.resyncAsked = performance.now(); this.link.send({ k: 'rs', t }); }
   }
   private tryApplySnap() {
@@ -264,7 +266,7 @@ export class Lockstep {
     applySnapshot(m, s);
     // Re-simulate from the snapshot to where we are, with the recorded inputs.
     for (let t = s.tick; t < this.tick; t++) { const p = this.history.get(t); if (p) this.simulate(p); }
-    console.warn(`[net] resynced from host snapshot @${s.tick}, re-simulated ${this.tick - s.tick} ticks`);
+    console.warn(`[net] resynced from host snapshot @${s.tick}, re-simulated ${this.tick - s.tick} ticks`); netlog(`resynced from snapshot @${s.tick}, re-simulated ${this.tick - s.tick} ticks`);
   }
 
   /** Match the input delay to the latency: one-way trip in ticks plus a margin for jitter, 2-10 ticks. */

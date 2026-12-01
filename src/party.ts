@@ -28,7 +28,7 @@ const DROP_MS = 8000;
 export const newPartyCode = () => { let s = ''; for (let i = 0; i < 6; i++) s += 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[(Math.random() * 31) | 0]; return s; };
 export const isPartyCode = (c: string) => /^[A-Z0-9]{6}$/.test(c);
 
-export type PartyMode = 'ffa' | 'tag';
+export type PartyMode = 'ffa' | 'tag' | 'survival';
 export interface Member { name: string; pick: string; locked: boolean; alt: string; fid: string; /** Watching, not playing. */ spec?: boolean }
 /** Everything every machine needs to build the same match. */
 export interface PartyCfg {
@@ -56,7 +56,11 @@ export function lineup(all: (Member | null)[], mode: PartyMode, cpuFill: boolean
   const seats = [0, 1, 2, 3];
   for (const s of seats) {
     const m = members[s];
-    if (mode === 'ffa') {
+    if (mode === 'survival') {
+      // Co-op: the players only (the monsters are added by the game).
+      if (!m) continue;
+      fighters.push(m.pick); alts.push(m.alt ?? ''); owners.push(s); names.push(m.name || `P${s + 1}`);
+    } else if (mode === 'ffa') {
       if (!m && !cpuFill) continue;
       fighters.push(m ? m.pick : spare()); alts.push(m?.alt ?? ''); owners.push(m ? s : -1); names.push(m ? m.name || `P${s + 1}` : 'CPU');
     } else {
@@ -384,7 +388,7 @@ export class Party {
     const lu = lineup(this.members, this.mode, this.cpuFill, seed);
     const rtts = this.links.map((l) => l?.rtt ?? 0);
     const delay = Math.max(2, Math.min(10, Math.ceil(Math.max(80, ...rtts) / TICK_MS) + 2));
-    const cfg: PartyCfg = { seed, mode: this.mode, arena: this.arena, lives: this.mode === 'tag' ? 1 : this.lives, diff: this.diff, delay, ...lu };
+    const cfg: PartyCfg = { seed, mode: this.mode, arena: this.arena, lives: this.mode === 'ffa' ? this.lives : 1, diff: this.diff, delay, ...lu };
     this.cfg = cfg;
     this.loadedSeats.clear();
     this.late.clear();
@@ -449,7 +453,7 @@ export class Party {
       this.members = (m.members as unknown as (Member | null)[]).slice(0, PARTY_SIZE);
       // Our own pick stays ours until the host has echoed it.
       if (mine && this.members[this.seat]) this.members[this.seat] = mine;
-      this.mode = m.mode === 'tag' ? 'tag' : 'ffa';
+      this.mode = m.mode === 'tag' || m.mode === 'survival' ? m.mode : 'ffa';
       this.arena = m.arena as LayoutId; this.lives = Number(m.lives) || 2; this.diff = (m.diff as Difficulty) || 'normal'; this.cpuFill = !!m.cpu;
       if (this.watchOnJoin && this.members[this.seat] && !this.members[this.seat]!.spec) { this.members[this.seat]!.spec = true; this.sendPick(); }
       if (this.phase === 'connecting') { this.phase = 'lobby'; this.g.show('party'); } else this.g.rerender();

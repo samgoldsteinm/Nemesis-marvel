@@ -23,6 +23,7 @@ node tests/checks.cjs            # the main gameplay suite; must pass before pus
 node tests/quickmatch-e2e.cjs --gpu   # online matchmaking + lockstep (two tabs over a local relay)
 node tests/ranked-e2e.cjs        # online ranks
 node tests/party-e2e.cjs         # party rooms (free-for-all / 2v2 Tag online)
+node tests/coop-e2e.cjs --gpu    # Survival co-op online
 ```
 
 Other end-to-end tests live in `tests/`; balance and asset tools in `tools/`.
@@ -32,9 +33,10 @@ Other end-to-end tests live in `tests/`; balance and asset tools in `tools/`.
 - **Arcade:** a 7-fight ladder with a story for each fighter, ending against Basalt Prime. Clears unlock colours.
 - **Survival:** waves of monsters (Husks, then Spitters from wave 3 and Brutes from wave 5) come out of the cracks;
   health refills each wave, pickups (Health, Overcharge, One-Hit, Haste) appear on the floor; one K.O. ends the run.
+  Online, up to 4 players can team up against the waves (Play Online → Host Survival co-op).
 - **Versus:** one on one against the CPU, or Player 2 when a second controller is connected.
 - **Free-for-all** (4 fighters) and **2v2 Tag** (Guard + Jump tags your partner in).
-- **Play Online:** Quick Match, friend rooms with a code, and party rooms for up to 4. Every online 1v1 is rated:
+- **Play Online:** Quick Match, friend rooms with a code, and party rooms for up to 4 (free-for-all, 2v2 Tag or Survival co-op). Every online 1v1 is rated:
   seasonal and lifetime rank, tiers and a leaderboard. Connections are peer-to-peer (WebRTC) with lockstep input.
 - **Training**, a **tutorial**, **fighter trials**, **rewards & stats**, and **replays** of offline fights.
 
@@ -59,6 +61,9 @@ grapple, a passive trait, a CPU personality and two finishers. Move lists are in
 | Finisher (opponent in Danger) | RT+Y | O+L | FINISH |
 | Second finisher (right after a finisher starts) | D-pad down | S | ▼ |
 | Pause | Start | Esc | ‖ |
+
+Pausing and resuming gives a 3-second countdown. After a laggy online match, Settings → Online → Copy network log
+copies the connection log to send in.
 
 Player 2 on a keyboard uses the arrows and `. / , ;` (keys can be remapped in Settings). GameCube-style pads are
 supported (Settings → controller layout). Menus follow the stick in any direction; A confirms, B goes back.

@@ -22,12 +22,32 @@ const qs = (k: string) => { try { return new URLSearchParams(location.search).ge
 const T0 = performance.now();
 export const netDebug = qs('netdebug') !== null;
 export const netLogLines: string[] = [];
-/** Timestamped online event (seconds since page load). Always to the console; kept for the ?netdebug overlay. */
+const LOG_KEY = 'bl.netlog', LOG_MAX = 500;
+const STAMP = new Date().toISOString().slice(0, 19).replace('T', ' ');
+let saveT = 0;
+/** Timestamped online event (seconds since page load). To the console, the ?netdebug overlay and the device (the
+ *  last LOG_MAX lines, across reloads), so a player can copy it from Settings after a laggy match and send it. */
 export function netlog(ev: string) {
   const line = `+${((performance.now() - T0) / 1000).toFixed(2)}s ${ev}`;
+  if (!netLogLines.length) netLogLines.push(`--- session ${STAMP} ---`);
   netLogLines.push(line);
-  if (netLogLines.length > 60) netLogLines.shift();
+  if (netLogLines.length > LOG_MAX) netLogLines.shift();
   console.info('[net] ' + line);
+  if (!saveT) saveT = window.setTimeout(saveLog, 1500);
+}
+function saveLog() {
+  saveT = 0;
+  try {
+    const old = (localStorage.getItem(LOG_KEY) || '').split('\n').filter(Boolean);
+    const start = old.lastIndexOf(netLogLines[0]); // this session's part is replaced, earlier sessions kept
+    const keep = start >= 0 ? old.slice(0, start) : old;
+    localStorage.setItem(LOG_KEY, [...keep, ...netLogLines].slice(-LOG_MAX).join('\n'));
+  } catch { /* storage optional */ }
+}
+/** The kept log: earlier sessions on this device, then this one. */
+export function netLogSaved(): string[] {
+  if (saveT) { clearTimeout(saveT); saveLog(); }
+  try { const s = (localStorage.getItem(LOG_KEY) || '').split('\n').filter(Boolean); return s.length ? s : [...netLogLines]; } catch { return [...netLogLines]; }
 }
 export const randId = (n = 10) => { let s = ''; for (let i = 0; i < n; i++) s += 'abcdefghijkmnpqrstuvwxyz23456789'[(Math.random() * 32) | 0]; return s; };
 /** Room codes: 5 letters/digits without look-alikes. */

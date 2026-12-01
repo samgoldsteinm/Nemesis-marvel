@@ -860,6 +860,11 @@
   .sv-stats { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; grid-template-columns: 1fr; gap: 4px; max-width: 420px; }
   .sv-stats li { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 12px; background: rgba(0,0,0,.45); border-left: 3px solid var(--c, rgba(255,255,255,.3)); font: 600 14px var(--cond); letter-spacing: .04em; color: #ddd; text-transform: uppercase; }
   .sv-stats li b { font: 400 20px var(--display); color: #fff; }
+  /* Resume countdown after a pause (main.ts RESUME_MS) */
+  #resumecd { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 30; pointer-events: none; font: 900 min(28vh, 220px)/1 Oswald, 'Arial Narrow', sans-serif; color: #fff; text-shadow: 0 0 30px rgba(255,59,78,0.8), 0 6px 0 rgba(0,0,0,0.6); }
+  #resumecd.on { display: flex; }
+  #resumecd.tick { animation: rcd 1s ease-out; }
+  @keyframes rcd { 0% { transform: scale(1.6); opacity: 0; } 20% { transform: scale(1); opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0.2; transform: scale(0.85); } }
   #survhud { position: fixed; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 12; display: none; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
   #survhud.on { display: flex; }
   #survhud .sv-top { display: flex; align-items: baseline; gap: 10px; padding: 4px 14px; background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.15); border-radius: 6px; font: 600 13px var(--cond); color: #ddd; letter-spacing: .05em; text-transform: uppercase; }

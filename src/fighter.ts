@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HandShields } from './wrenfx';
 import { srand } from './rng';
 import type { StatusHandle, StatusKind } from './vfx';
 import { CharacterDef, MoveDef, HitSpec, PROP_SWING, finishMaterial } from './characters';
@@ -55,6 +56,17 @@ export const TUNING = {
   counterStun: 26, // the countered attacker's stagger afterwards
   counterStamina: 16, // stamina damage a counter deals, shared between its blows
 };
+
+/** Cooldowns (ticks) after using a move, by move id: [key, ticks]. Moves sharing a key share the wait. */
+const MOVE_CD: Record<string, [string, number]> = {
+  swapGate: ['swap', 300], swapGateAir: ['swap', 300], // Rift: Swap Gate (5 s)
+  blinkStrike: ['blink', 180], phaseLunge: ['blink', 180], riftStep: ['blink', 180], // teleport-behind strikes (3 s)
+  sonicCone: ['cone', 90], // Decibel: Sonic Cone (1.5 s)
+  stormLash: ['lash', 150], // Wren: Storm Lash (2.5 s: its stun can't be chained)
+};
+/** Moves that fire projectiles: four shots in a burst, then a short pause (PROJ_PAUSE) before the next. */
+const PROJ_SPECIALS = new Set(['bolt', 'bigbolt', 'snare', 'tripleSnare', 'fireball', 'frost', 'hail', 'feathers', 'slag', 'droneShot']);
+const PROJ_BURST = 4, PROJ_PAUSE = 80, PROJ_GAP = 90;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const tmpV = new THREE.Vector3();
@@ -212,6 +224,7 @@ export class Fighter {
 
   dispose() {
     if (this.droneMesh) { this.droneMesh.parent?.remove(this.droneMesh); this.droneMesh = null; }
+    if (this.shields) { this.shields.dispose(this.match.scene); this.shields = null; }
     this.clearStatusFx();
     this.match.scene.remove(this.rig.root, this.shadowBlob, this.line, this.glow, this.contact);
     this.ribbon.dispose(this.match.scene);
@@ -326,11 +339,12 @@ export class Fighter {
         // Boom: an explosion that launches.
         this.match.fx.vfx?.explosion(d.pos.clone(), 1.4, false); this.match.fx.ring(d.pos.clone(), 2.2, 0x60d0ff, 0.4); sfx.explosion(0.9);
         o.receiveHit(this, { fwd: 0, up: 0, radius: 0, stamina: 10, health: 9, kbF: 12, kbU: 8, stun: 34, launch: true, heavy: true, breaksWalls: 40 }, to.setY(0).normalize(), { source: 'projectile' });
-        d.diveT = 0; d.rebuildT = 360;
+        d.diveT = 0; d.rebuildT = 600; // 10 s before it's back
+        this.say('DRONE REBUILDING');
         return;
       }
       d.pos.addScaledVector(to.normalize(), 16 * dt);
-      if (d.diveT === 0) d.rebuildT = 0;
+      if (d.diveT === 0) { d.rebuildT = 600; this.match.fx.sparksAt(d.pos.clone(), 12, 0x60d0ff, 5); } // spent: 10 s to rebuild
       return;
     }
     const fwd = this.forward, right = new THREE.Vector3(fwd.z, 0, -fwd.x);
@@ -466,6 +480,8 @@ export class Fighter {
   fullScaleT = 0;
   /** Winch's drone (sim state): where it is, rebuild ticks left after being knocked out, dive ticks left. */
   drone: { pos: THREE.Vector3; vel: THREE.Vector3; rebuildT: number; diveT: number } | null = null;
+  /** Wren's guard sigils (presentation only; never in snapshots: FIGHTER_SKIP). */
+  shields: HandShields | null = null;
   private droneMesh: THREE.Object3D | null = null;
   /** Lumen: afterimage glow left where she stepped from (presentation; ticks left). */
   ghostT = 0;
@@ -536,9 +552,9 @@ export class Fighter {
       this.berserkT--;
       if (this.tick % 3 === 0 && this.rig.root.visible) this.match.fx.wisp(this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 0.8)), new THREE.Color(0xff3a10).multiplyScalar(0.7), 0.5);
     }
-    // Regeneration: two seconds after the last hit, the pool heals back (twice as fast in Berserk).
-    if (this.def.regen && this.regenPool > 0 && this.alive && this.lastHit > 120 && this.state !== 'finished' && this.state !== 'ko') {
-      const h = Math.min(this.regenPool, (this.berserkT > 0 ? 2.4 : 1.2) * dt);
+    // Regeneration: four seconds after the last hit, the pool heals back slowly (twice as fast in Berserk).
+    if (this.def.regen && this.regenPool > 0 && this.alive && this.lastHit > 240 && this.state !== 'finished' && this.state !== 'ko') {
+      const h = Math.min(this.regenPool, (this.berserkT > 0 ? 1.0 : 0.5) * dt);
       this.health = Math.min(100, this.health + h);
       this.regenPool -= h;
       if (this.tick % 10 === 0 && this.rig.root.visible) this.match.fx.sparksAt(this.center.add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.2) * 1.0, (Math.random() - 0.5) * 0.5)), 2, 0x8aff9a, 1.0, 0.05, -2);
@@ -558,6 +574,7 @@ export class Fighter {
     }
     if (this.state !== 'charge' && this.state !== 'fly' && this.state !== 'sblock') this.energy = Math.min(100, this.energy + TUNING.energyRegen * (this.match.mods.turbo ? 3 : 1) * dt);
     if (this.mobAtkCd > 0) this.mobAtkCd--;
+    this.tickCooldowns();
     if (this.rageTime > 0) {
       this.energy = 100;
       // The timer holds while a breakthrough cinematic plays (the fight is on hold).
@@ -763,6 +780,7 @@ export class Fighter {
       const hs = Math.hypot(this.vel.x, this.vel.z);
       const running = ground && hs > this.def.speed * 0.7 && this.stickMag() > 0.6;
       const m = !ground ? this.def.moves.powerAir : running ? this.def.moves.dashPower : this.def.moves.power;
+      if (!this.ready(m)) return true;
       if (!this.hasEnergy(m.energy ?? 0)) { this.noPower(); return true; }
       this.spend(m.energy ?? 0);
       // Standing R+A: keep A held to charge into the character's charged power.
@@ -881,11 +899,13 @@ export class Fighter {
     }
     if (fam === 'teleport' && b.mobility.pressed && !this.heldProp) {
       if (!this.hasEnergy(TUNING.teleportCost)) { this.noPower(); return true; }
-      this.spend(TUNING.teleportCost);
       const wish = this.wishDir();
+      if (wish.lengthSq() <= 0.1 && (this.cd.flank ?? 0) > 0) { this.noPower(); return true; } // flank on cooldown
+      this.spend(TUNING.teleportCost);
       let target: THREE.Vector3;
       if (wish.lengthSq() > 0.1) target = this.pos.clone().addScaledVector(wish.normalize(), 7);
       else {
+        this.cd.flank = 240; // flank: once every 4 s (checked before the energy is spent)
         const o = this.opp;
         target = o.pos.clone().addScaledVector(o.forward, -2.2);
       }
@@ -1078,6 +1098,7 @@ export class Fighter {
     if ((b.attack.pressed && R) || (b.power.pressed && b.attack.down)) {
       this.rUsed = true;
       const m = this.def.moves.powerAir;
+      if (!this.ready(m)) return;
       if (!this.hasEnergy(m.energy ?? 0)) { this.noPower(); return; }
       this.spend(m.energy ?? 0);
       this.startMove(m, true);
@@ -1092,6 +1113,26 @@ export class Fighter {
   flyAfterMove = false;
   /** Ticks until the mobility attack (LB+X) can be used again: it can't be chained into itself. */
   mobAtkCd = 0;
+  /** Per-ability cooldowns in ticks (MOVE_CD keys, plus 'flank', 'yank', 'spin'); a plain object so snapshots carry it. */
+  cd: Record<string, number> = {};
+  /** Projectile bursts: shots in the current burst, ticks until it counts as over, and the pause after a full one. */
+  shots = 0;
+  shotT = 0;
+  shotCd = 0;
+  /** Survival: tick of each recent monster blow on this player (three quickly = break free). */
+  mobHits: number[] = [];
+  /** May `m` start now? (cooldown and projectile burst; `buzz` = the no-power flash when not). */
+  ready(m: MoveDef, buzz = true): boolean {
+    const c = MOVE_CD[m.id];
+    const ok = !(c && (this.cd[c[0]] ?? 0) > 0) && !(PROJ_SPECIALS.has(m.special ?? '') && this.shotCd > 0);
+    if (!ok && buzz) this.noPower();
+    return ok;
+  }
+  private tickCooldowns() {
+    for (const k in this.cd) if (this.cd[k] > 0) this.cd[k]--;
+    if (this.shotCd > 0) this.shotCd--;
+    if (this.shotT > 0 && --this.shotT === 0) this.shots = 0;
+  }
   /**
    * LB+X: the mobility attack, gated by its energy cost and a short cooldown. Without these Aerin's flight dash
    * (and Magna's ram, gravity off while active) could be mashed to stay airborne forever and re-hit a stunned opponent.
@@ -1099,6 +1140,7 @@ export class Fighter {
   mobilityAttack(fromFlight = false): boolean {
     const m = this.def.moves.mobilityAtk;
     if (this.mobAtkCd > 0) return false;
+    if (!this.ready(m)) return false;
     if (m.energy && !this.hasEnergy(m.energy)) { this.noPower(); return false; }
     if (m.energy) this.spend(m.energy);
     this.mobAtkCd = 50;
@@ -1109,6 +1151,12 @@ export class Fighter {
   // ======================================================================== attacks
   startMove(m: MoveDef, fromFlight = false) {
     if (this.def.mob) this.match.mobAttackAt = this.match.tick;
+    const cdOf = MOVE_CD[m.id];
+    if (cdOf) this.cd[cdOf[0]] = cdOf[1];
+    if (PROJ_SPECIALS.has(m.special ?? '')) {
+      this.shots++; this.shotT = PROJ_GAP;
+      if (this.shots >= PROJ_BURST) { this.shots = 0; this.shotT = 0; this.shotCd = PROJ_PAUSE; }
+    }
     this.lastStarted = m.id;
     this.move = m;
     this.moveHitDone = false;
@@ -1118,7 +1166,7 @@ export class Fighter {
     // Soft lock-on: face the opponent if they're reasonably close or the stick is neutral.
     const o = this.opp;
     const to = o.pos.clone().sub(this.pos).setY(0);
-    if (to.length() < 7 || this.stickMag() < 0.2 || m.special === 'bolt' || m.special === 'snare' || m.special === 'frost' || m.special === 'hail') {
+    if (to.length() < 7 || this.stickMag() < 0.2 || m.special === 'bolt' || m.special === 'snare' || m.special === 'frost' || m.special === 'hail' || m.special === 'lightning') {
       if (o.alive && to.length() < 40) this.turnTarget = Math.atan2(to.x, to.z);
     }
     this.setState('attack');
@@ -1127,7 +1175,7 @@ export class Fighter {
     }
     // Signature sounds: each fighter's powers, dashes, charged moves and mobility attacks.
     const mv = this.def.moves, id = this.def.id;
-    if (m === mv.power || m === mv.powerAir) sfx.ability(id, ['bolt', 'bigbolt', 'snare', 'tripleSnare', 'fireball', 'frost', 'hail', 'feathers'].includes(m.special ?? '') ? 'projectile' : 'power');
+    if (m === mv.power || m === mv.powerAir) sfx.ability(id, ['bolt', 'bigbolt', 'snare', 'tripleSnare', 'fireball', 'frost', 'hail', 'feathers', 'lightning'].includes(m.special ?? '') ? 'projectile' : 'power');
     else if (m === mv.dashPower) { sfx.power(id); sfx.ability(id, 'dash'); }
     else if (m === mv.chargePower) { sfx.power(id); sfx.ability(id, 'charged'); }
     else if (m === mv.mobilityAtk) sfx.ability(id, 'mobility');
@@ -1144,7 +1192,7 @@ export class Fighter {
     if (t <= 3 && m === this.def.moves.chain[0] && b.power.pressed) {
       const pm = this.onGround ? this.def.moves.power : this.def.moves.powerAir;
       this.rUsed = true;
-      if (this.hasEnergy(pm.energy ?? 0)) { this.spend(pm.energy ?? 0); this.startMove(pm); return; }
+      if (this.ready(pm, false) && this.hasEnergy(pm.energy ?? 0)) { this.spend(pm.energy ?? 0); this.startMove(pm); return; }
     }
     if (b.attack.pressed && t > 2 && this.chainIdx < this.def.moves.chain.length - 1 && m === this.def.moves.chain[this.chainIdx]) this.chainQueued = true;
 
@@ -1158,6 +1206,7 @@ export class Fighter {
     if (m.lunge && m.lunge >= 12 && t >= m.startup && t < activeEnd) this.match.fx.blur = Math.max(this.match.fx.blur, 0.45);
 
     if (t === activeStart) this.onActiveStart(m);
+    if (m.special === 'lightning' && this.lashT > 0 && --this.lashT % 3 === 0) this.match.fx.vfx?.zap(this.hand(), this.lashEnd, 0xbfe4ff, 0.1, 0.12, false);
     if (m.special === 'blinkStrike' && t === 5) {
       const o = this.opp;
       const target = o.pos.clone().addScaledVector(o.forward, -1.6);
@@ -1234,6 +1283,7 @@ export class Fighter {
       this.match.resolveArea(this, m, c);
     }
     if (m.special === 'bolt') this.match.spawnProjectile(this, 'bolt');
+    if (m.special === 'lightning') this.stormLash(m);
     if (m.special === 'frost') this.match.spawnProjectile(this, 'frost');
     if (m.special === 'slag') this.match.spawnProjectile(this, 'slag');
     if (m.special === 'feathers') for (const a of [-0.2, 0, 0.2]) this.match.spawnProjectile(this, 'feather', a);
@@ -1248,10 +1298,11 @@ export class Fighter {
     }
     if (m.special === 'flash') {
       // A burst of light: anyone close who is looking at her is stunned for a moment.
-      this.match.fx.flash(this.center, 3.5, 0xfff4c0, 0.25); this.match.fx.screenFlash = Math.max(this.match.fx.screenFlash, 0.25); sfx.zap();
+      this.match.fx.flash(this.center, 5.5, 0xfff4c0, 0.3); this.match.fx.screenFlash = Math.max(this.match.fx.screenFlash, 0.25); sfx.zap();
+      for (let i = 1; i <= 4; i++) this.match.fx.ring(this.center.addScaledVector(this.forward, i * 2.2), 0.8 + i * 0.5, 0xfff4c0, 0.25 + i * 0.04);
       const o = this.opp, to = this.pos.clone().sub(o.pos).setY(0), dist = to.length();
-      if (o.alive && dist < 6.5 && (dist < 0.5 || to.normalize().dot(o.forward) > 0.3) && !['teleport', 'out', 'finished', 'grabbed'].includes(o.state)) {
-        const r = o.receiveHit(this, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 1, kbF: 1, kbU: 0, stun: 24 }, to.clone().negate(), { source: 'area' });
+      if (o.alive && dist < 10 && (dist < 0.5 || to.normalize().dot(o.forward) > 0.3) && !['teleport', 'out', 'finished', 'grabbed'].includes(o.state)) {
+        const r = o.receiveHit(this, { fwd: 0, up: 0, radius: 0, stamina: 7, health: 4, kbF: 1, kbU: 0, stun: 24 }, to.clone().negate(), { source: 'area' });
         if (r === 'hit' && o.alive && o.snareImmune <= 0) { o.setState('stunned'); o.stun = 20; o.snareImmune = 30 + 60; o.say('BLINDED'); }
       }
     }
@@ -1328,6 +1379,34 @@ export class Fighter {
   }
 
   // ======================================================================== signature specials
+  /** Storm Lash (Wren): a long lightning bolt from her hand; the first one in its line is shocked (stunned ~1 s). */
+  private stormLash(m: MoveDef) {
+    const RANGE = 11;
+    const dir = this.forward.clone().setY(0).normalize();
+    const from = this.pos.clone().setY(this.pos.y + 1.3);
+    let best: Fighter | null = null, bestAlong = RANGE;
+    for (const o of this.match.hitTargets(this)) {
+      if (!o.alive || ['teleport', 'out', 'finished', 'grabbed'].includes(o.state) || o.invuln > 0) continue;
+      const rel = o.center.sub(from), along = rel.dot(dir);
+      if (along < 0 || along > RANGE) continue;
+      const off = rel.addScaledVector(dir, -along).length();
+      if (off < o.def.radius * o.size + 0.55 && along < bestAlong) { bestAlong = along; best = o; }
+    }
+    const end = best ? best.center : from.clone().addScaledVector(dir, RANGE);
+    const fx = this.match.fx, hand = this.hand();
+    for (const [w, c] of [[0.24, 0xbfe4ff], [0.12, 0x8fd0ff], [0.1, 0xe8f6ff]] as [number, number][]) fx.vfx?.zap(hand, end, c, w, 0.32, w > 0.2);
+    fx.flash(hand, 1.0, 0xbfe4ff, 0.15);
+    fx.light(hand, 0x9fd8ff, 18, 0.25, 9);
+    sfx.zap(); sfx.shock();
+    this.lashEnd = end.clone(); this.lashT = 10;
+    if (!best) return;
+    fx.vfx?.electricBall(end, 0x9fd8ff, 0.9, 0.35);
+    const r = best.receiveHit(this, m.hit!, dir, { source: 'projectile' });
+    if (r === 'hit' && best.alive && best.snareImmune <= 0 && !best.def.armored) { best.setState('stunned'); best.stun = 60; best.snareImmune = 60 + 90; best.say('SHOCKED'); }
+  }
+  /** Storm Lash's lingering crackle (visual only). */
+  lashEnd = new THREE.Vector3();
+  lashT = 0;
   /** Swap Gate: trade places with the opponent — turns your own edge danger into theirs. */
   private swapGate() {
     const o = this.opp;
@@ -1563,7 +1642,11 @@ export class Fighter {
     if (!tgt) { this.startMove({ id: 'whiffGrab', wind: P.grab, strike: P.grab, startup: 4, active: 2, recovery: this.def.weight >= 1.3 ? 16 : 8 }); return; }
     if (tgt.kind === 'fighter') { this.grabFighter(tgt.f, false); return; }
     if (tgt.kind === 'prop') { this.liftProp(tgt.p); return; }
-    if (tgt.kind === 'line-fighter') { this.lineTarget = { kind: 'fighter', f: tgt.f, point: this.center }; this.setState('lineGrab'); this.lineTarget = { kind: 'fighter', f: tgt.f, point: this.center }; sfx.line(); return; }
+    if (tgt.kind === 'line-fighter') {
+      if ((this.cd.yank ?? 0) > 0) { this.noPower(); return; } // the line yank needs 2 s between pulls
+      this.cd.yank = 120;
+      this.lineTarget = { kind: 'fighter', f: tgt.f, point: this.center }; this.setState('lineGrab'); this.lineTarget = { kind: 'fighter', f: tgt.f, point: this.center }; sfx.line(); return;
+    }
     if (tgt.kind === 'line-prop') { this.setState('lineGrab'); this.lineTarget = { kind: 'prop', p: tgt.p, point: this.center }; sfx.line(); return; }
   }
 
@@ -1650,8 +1733,10 @@ export class Fighter {
     this.grabbed = null;
     o.grabbedBy = null;
     const dir = this.forward;
-    const heavy = this.def.lift === 2;
-    const spec: HitSpec = superThrow
+    const heavy = this.def.lift === 2, mag = this.def.id === 'magna';
+    const spec: HitSpec = mag && !superThrow
+      ? { fwd: 0, up: 0, radius: 0, stamina: 8, health: 7, kbF: 6.5, kbU: 5, stun: 34, launch: true, heavy: true, breaksWalls: 30 } // a short toss, not off the map
+      : superThrow
       ? { fwd: 0, up: 0, radius: 0, stamina: 12, health: 16, kbF: heavy ? 17 : 14, kbU: 8, stun: 40, launch: true, heavy: true, breaksWalls: 60 }
       : { fwd: 0, up: 0, radius: 0, stamina: 8, health: 7, kbF: heavy ? 11 : 10, kbU: 6, stun: 34, launch: true, heavy: true, breaksWalls: 40 };
     o.setState('air');
@@ -1670,7 +1755,7 @@ export class Fighter {
     if (this.t === full) { this.match.fx.flash(this.center, 0.8, 0xfff0a0, 0.12); sfx.charge(); }
     if (!b.attack.down || this.t >= 45) {
       const cm = this.def.moves.chargePower;
-      if (this.t >= full && this.hasEnergy(cm.energy ?? 0)) { this.spend(cm.energy ?? 0); this.startMove(cm); }
+      if (this.t >= full && this.ready(cm, false) && this.hasEnergy(cm.energy ?? 0)) { this.spend(cm.energy ?? 0); this.startMove(cm); }
       else this.startMove(this.def.moves.power);
     }
   }
@@ -1866,7 +1951,7 @@ export class Fighter {
           const wish = this.wishDir();
           const dir = wish.lengthSq() > 0.2 ? wish.normalize() : fwd;
           sfx.zap();
-          release(dir, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 8, kbF: 18, kbU: 6, stun: 40, launch: true, heavy: true, breaksWalls: 80 });
+          release(dir, { fwd: 0, up: 0, radius: 0, stamina: 8, health: 8, kbF: 9, kbU: 4, stun: 40, launch: true, heavy: true, breaksWalls: 50 });
         }
         break;
       }
@@ -1939,8 +2024,10 @@ export class Fighter {
       this.beginFinisher(o, alt);
       return;
     }
+    if (this.def.powerGrapple === 'webSpin' && (this.cd.spin ?? 0) > 0) { this.noPower(); return; } // Line Spin: once every 5 s
     if (!this.hasEnergy(TUNING.superThrowCost)) { this.noPower(); if (tgt!.kind === 'fighter') this.grabFighter(o, false); return; }
     this.spend(TUNING.superThrowCost);
+    if (this.def.powerGrapple === 'webSpin') { this.cd.spin = 300; if (tgt!.kind === 'line-fighter') this.cd.yank = 120; }
     if (tgt!.kind === 'fighter') this.grabFighter(o, true);
     else { this.setState('lineGrab'); this.lineTarget = { kind: 'fighter', f: o, point: this.center }; this.superGrabbing = true; }
   }
@@ -2283,7 +2370,7 @@ export class Fighter {
     this.health = Math.max(this.match.mods.finishersOnly ? 1 : 0, this.health); // Finishers only: hits can't K.O.
     this.stamina = Math.min(this.stamina, this.health);
     this.lastHit = 0;
-    if (this.def.regen && this.health > 0 && h0 > this.health) this.regenPool = Math.min(30, this.regenPool + (h0 - this.health) * 0.4);
+    if (this.def.regen && this.health > 0 && h0 > this.health) this.regenPool = Math.min(18, this.regenPool + (h0 - this.health) * 0.25);
   }
 
   receiveHit(att: Fighter, spec: HitSpec, dir: THREE.Vector3, opts: { unblockable?: boolean; source?: string; noLaunchOnBlock?: boolean } = {}): HitResult['result'] {
@@ -2292,10 +2379,10 @@ export class Fighter {
     // (a shove that throws them back and a moment of invulnerability), so a crowd can't lock you down.
     if (att.def.mob && !this.def.mob && this.match.horde && this.invuln <= 0) {
       spec = { ...spec, stun: Math.round(spec.stun * 0.55), kbF: spec.kbF * 0.7 };
-      const now = this.match.tick, hits = this.match.mobHits.filter((t) => now - t < 90);
-      hits.push(now); this.match.mobHits = hits;
+      const now = this.match.tick, hits = this.mobHits.filter((t) => now - t < 90);
+      hits.push(now); this.mobHits = hits;
       if (hits.length >= 3) {
-        this.match.mobHits = [];
+        this.mobHits = [];
         this.invuln = 50;
         this.say('BREAK FREE');
         this.match.fx.ring(this.pos.clone(), 3.2, 0xffffff, 0.4);
@@ -2754,6 +2841,13 @@ export class Fighter {
       dm.rotation.y = this.yaw + (this.drone.diveT > 0 ? this.tick * 0.6 : 0);
       if (this.drone.diveT > 0 && this.tick % 2 === 0) this.match.fx.trail(this.drone.pos, 0x60d0ff, 0.12, 0.3);
     }
+    if (this.def.handShields) {
+      // Wren: glowing shield sigils on both hands while she guards (look only).
+      if (!this.shields) this.shields = new HandShields(this.match.scene);
+      const on = (this.state === 'guard' || this.state === 'sblock') && this.rig.root.visible;
+      const hands = this.skinned ? [this.skinned.boneWorld('hand_l'), this.skinned.boneWorld('hand_r')] : [this.hand(), this.hand()];
+      this.shields.update(on, hands, this.forward, dt, this.tick / 60);
+    }
     if (this.ghostT > 0) {
       this.ghostT--;
       // The afterimage: a fading column of light where she stood.
@@ -2991,7 +3085,7 @@ const STYLE: Record<string, AnimStyle> = {
   coil: { idle: 'M_GuardStance', idleSpeed: 1.3, chain: ['Punch_Jab', 'Melee_Hook', 'M_Uppercut_L'], run: 'M_FrontKick', dash: 'Sword_Dash', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,
     moves: { counter: 'M_SpinKick', longArm: 'M_Cross_R', slingshotC: 'Sword_Dash', wrapUp: 'Spell_Simple_Shoot', whipKick: 'M_FrontKick' } },
   wren: { idle: 'M_GuardStance', idleSpeed: 1.2, chain: ['Punch_Jab', 'M_SpinKick', 'M_JumpFrontKick'], run: 'M_HighKick', dash: 'Sword_Dash', victory: 'Dance_Loop', jumpStart: 'NinjaJump_Start', land: 'NinjaJump_Land', dodge: true,
-    moves: { counter: 'M_Roundhouse_R', wallKick: 'M_JumpKick', gustFan: 'Spell_Simple_Shoot', featherDarts: 'Spell_Simple_Shoot', cyclone: 'M_JumpSpinKick' } },
+    moves: { counter: 'M_Roundhouse_R', wallKick: 'M_JumpKick', stormLash: 'Spell_Simple_Shoot', featherDarts: 'Spell_Simple_Shoot', cyclone: 'M_JumpSpinKick' } },
   decibel: { idle: 'M_GuardStance', idleSpeed: 1.0, chain: ['Melee_Hook', 'M_Knee', 'Sword_Attack'], run: 'M_Elbow', dash: 'Shield_Dash', victory: 'Yes',
     moves: { counter: 'M_Elbow', sonicCone: 'Spell_Simple_Shoot', bansheeScream: 'Spell_Simple_Shoot', feedbackDash: 'Shield_Dash' } },
   rime: { idle: 'M_GuardStance', idleSpeed: 0.8, chain: ['M_Cross_L', 'M_Teep', 'M_FrontKick'], run: 'M_SideKick', dash: 'Shield_Dash', victory: 'Idle_FoldArms_Loop', dodge: true,

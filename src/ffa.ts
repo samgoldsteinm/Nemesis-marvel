@@ -28,9 +28,14 @@ export class FfaHud {
   }
   show(on: boolean) { this.el.classList.toggle('on', on); document.getElementById('hud')?.classList.toggle('ffa', on); }
   update(m: Match | null, seats: string[] = ['P1', 'CPU', 'CPU', 'CPU']) {
-    if (!m || !m.multi || m.tag || m.horde) { if (this.el.classList.contains('on')) this.show(false); return; }
+    const coop = !!m && m.horde && m.fighters.filter((f) => !f.def.mob).length > 1;
+    if (!m || !m.multi || m.tag || (m.horde && !coop)) { if (this.el.classList.contains('on')) this.show(false); return; }
     if (!this.el.classList.contains('on')) this.show(true);
-    const parts = m.fighters.map((f, i) => {
+    const parts = m.fighters.filter((f) => !f.def.mob).map((f) => {
+      const i = f.idx;
+      if (coop) return `<div class="fh ${m.knocked[i] ? 'out' : ''}" style="--c:${f.def.color}"><b>${seats[i] === 'YOU' ? 'YOU · ' : seats[i] ? seats[i] + ' · ' : ''}${f.def.name}</b>`
+        + `<i class="h"><s style="width:${Math.max(0, f.health).toFixed(0)}%"></s><u style="width:${Math.max(0, Math.min(f.health, f.stamina)).toFixed(0)}%"></u></i>`
+        + `<em>${m.knocked[i] ? 'DOWN · back next wave' : ''}</em></div>`;
       const out = m.lives[i] <= 0;
       return `<div class="fh ${out ? 'out' : ''}" style="--c:${f.def.color}"><b>${seats[i] === 'CPU' ? '' : seats.filter((s) => s !== 'CPU').length > 1 ? seats[i] + ' · ' : 'YOU · '}${f.def.name}</b>`
         + `<i class="h"><s style="width:${Math.max(0, f.health).toFixed(0)}%"></s><u style="width:${Math.max(0, Math.min(f.health, f.stamina)).toFixed(0)}%"></u></i>`

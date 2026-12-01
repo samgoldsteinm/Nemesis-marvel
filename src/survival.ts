@@ -5,8 +5,10 @@
 // monster) and Haste (faster movement and recovery). The best wave per fighter (and overall) is kept on the device
 // (`bl.survival`). No breakthroughs, no replays.
 //
-// It is one long offline match: the player is fighter 0 (team 0), the monsters are a fixed pool of fighter slots
-// (team 1) that are parked off the floor ('out') until spawned. Everything here runs inside the fixed sim tick and
+// It is one long match: the players are fighters 0..players-1 (team 0), the monsters are a fixed pool of fighter
+// slots (team 1) that are parked off the floor ('out') until spawned. Online co-op (party rooms, up to 4 players)
+// runs the same code on every machine: a player who goes down is back at the start of the next wave, and the run
+// ends when every player is down at once. Everything here runs inside the fixed sim tick and
 // draws from the gameplay RNG, so a run is deterministic; meshes and labels are presentation only.
 
 import * as THREE from 'three';
@@ -71,31 +73,45 @@ export class SurvivalRun {
   killsWave = 0;
   /** Monsters downed, by type. */
   killsBy: Record<MobId, number> = { husk: 0, spitter: 0, brute: 0 };
-  /** Lasting health the player lost over the run. */
-  taken = 0;
-  lastHp = 100;
+  /** Lasting health each player lost over the run. */
+  taken: number[] = [0];
+  lastHp: number[] = [100];
   over = false;
   newBest = false;
-  dealt = 0;
+  /** Damage each player dealt (copied from their stats when the run ends). */
+  dealt: number[] = [0];
   pickups: Pickup[] = [];
   pickCd = PICK_EVERY[0];
   /** Last pickup taken (HUD flash): kind and the tick it was taken. */
   lastPick: { kind: PickKind; at: number } | null = null;
   arena: LayoutId;
   inMatch = false;
-  constructor(public player: string, public alt: string, seed = 0) { this.arena = ARENAS[Math.abs(seed) % ARENAS.length]; }
+  /** Players (fighters 0..players-1); more than one = online co-op. */
+  players = 1;
+  /** Name per player (co-op results). */
+  names: string[] = [];
+  constructor(public player: string, public alt: string, seed = 0, arena?: LayoutId) { this.arena = arena ?? ARENAS[Math.abs(seed) % ARENAS.length]; }
+  get coop() { return this.players > 1; }
   get plan() { return waveFor(this.wave); }
   get cleared() { return this.over ? this.wave - 1 : this.wave - 1; }
 }
 
 export const survival = { run: null as SurvivalRun | null, picking: false };
 export function survivalBegin(player: string, alt: string) { survival.picking = false; survival.run = new SurvivalRun(player, alt, Math.floor(Math.random() * 7)); return survival.run; }
+/** Online co-op run (party room): every machine builds the same one from the room's settings. */
+export function survivalBeginCoop(players: string[], names: string[], arena: LayoutId) {
+  survival.picking = false;
+  const r = new SurvivalRun(players[0], '', 0, arena);
+  r.players = players.length; r.names = names;
+  survival.run = r;
+  return r;
+}
 export function survivalEnd() { const r = survival.run; if (r) clearPickups(r); survival.run = null; survival.picking = false; }
 
-/** The fighters of a Survival match: the player, then the monster slots (fixed pool per type). */
-export function survivalDefs(playerDef: CharacterDef): CharacterDef[] | null {
+/** The fighters of a Survival match: the player(s), then the monster slots (fixed pool per type). */
+export function survivalDefs(playerDef: CharacterDef | CharacterDef[]): CharacterDef[] | null {
   if (!survival.run) return null;
-  const out = [playerDef];
+  const out = Array.isArray(playerDef) ? [...playerDef] : [playerDef];
   for (const id of MOB_ORDER) for (let i = 0; i < MOBS[id].slots; i++) out.push(MOB_DEFS[id]);
   return out;
 }
@@ -114,6 +130,8 @@ function vents(m: Match): THREE.Vector3[] {
   return out;
 }
 const mobOf = (f: Fighter) => (f.def as CharacterDef & { mob?: boolean }).mob ? (f.def.id as MobId) : null;
+/** The players' fighters (not monsters). */
+const playersOf = (m: Match) => m.fighters.filter((f) => !f.def.mob);
 function park(f: Fighter) { f.setState('out'); f.rig.root.visible = false; f.pos.set(0, -50, 0); f.vel.set(0, 0, 0); f.clearStatusFx(); }
 
 /** The run's match was just built: teams, the monster pool parked, the first wave queued. */
@@ -122,10 +140,23 @@ export function survivalStart(m: Match) {
   if (!r) return;
   r.inMatch = true;
   m.horde = true;
+  r.taken = Array(r.players).fill(0); r.lastHp = Array(r.players).fill(100); r.dealt = Array(r.players).fill(0);
   m.onMobDown = (mob) => { r.kills++; r.killsWave++; const id = mob.def.id as MobId; if (id in r.killsBy) r.killsBy[id]++; };
-  m.teams = m.fighters.map((_, i) => (i === 0 ? 0 : 1));
+  m.teams = m.fighters.map((f) => (f.def.mob ? 1 : 0));
   m.introT = 0;
-  for (const f of m.fighters) if (f.idx > 0) park(f);
+  for (const f of m.fighters) if (f.def.mob) park(f);
+  // Online co-op: a resync from the host's snapshot carries the run too (waves, queue, pickups).
+  type Ext = { wave: number; phase: 'break' | 'fight'; phaseT: number; queue: MobId[]; spawnCd: number; kills: number; killsWave: number; killsBy: Record<MobId, number>; pickCd: number; mobAt: number; pickups: { kind: PickKind; pos: number[]; life: number }[] };
+  m.snapExt = {
+    save: (): Ext => ({ wave: r.wave, phase: r.phase, phaseT: r.phaseT, queue: [...r.queue], spawnCd: r.spawnCd, kills: r.kills, killsWave: r.killsWave, killsBy: { ...r.killsBy }, pickCd: r.pickCd, mobAt: m.mobAttackAt, pickups: r.pickups.map((p) => ({ kind: p.kind, pos: p.pos.toArray(), life: p.life })) }),
+    load: (d) => {
+      const v = d as Ext;
+      r.wave = v.wave; r.phase = v.phase; r.phaseT = v.phaseT; r.queue = [...v.queue]; r.spawnCd = v.spawnCd;
+      r.kills = v.kills; r.killsWave = v.killsWave; r.killsBy = { ...v.killsBy }; r.pickCd = v.pickCd; m.mobAttackAt = v.mobAt;
+      clearPickups(r);
+      r.pickups = v.pickups.map((p) => { const pos = new THREE.Vector3().fromArray(p.pos); return { kind: p.kind, pos, life: p.life, mesh: pickupMesh(m, p.kind, pos) }; });
+    },
+  };
   r.phase = 'break'; r.phaseT = 60;
 }
 
@@ -136,17 +167,27 @@ function startWave(m: Match, r: SurvivalRun) {
   const left = { ...p.counts };
   while (q.length < p.total) for (const id of ['husk', 'husk', 'spitter', 'husk', 'brute'] as MobId[]) if (left[id] > 0 && q.length < p.total) { q.push(id); left[id]--; }
   r.queue = q; r.phase = 'fight'; r.phaseT = 0; r.spawnCd = 30; r.killsWave = 0;
-  const pl = m.fighters[0];
-  pl.health = 100; pl.stamina = 100; pl.energy = Math.max(pl.energy, 50); pl.burnT = 0; pl.bleedT = 0; pl.chillT = 0;
-  m.fx.ring(pl.pos.clone(), 2.4, 0x5aff7a, 0.5);
+  for (const pl of playersOf(m)) {
+    // Co-op: a player who went down last wave is back on their feet.
+    if (m.knocked[pl.idx]) {
+      const s = m.spawnFor(pl.idx);
+      pl.reset(s.p, s.yaw);
+      pl.rig.root.visible = true;
+      m.knocked[pl.idx] = false; m.lives[pl.idx] = 1; m.respawnAt[pl.idx] = 0;
+      pl.invuln = 90;
+    }
+    pl.health = 100; pl.stamina = 100; pl.energy = Math.max(pl.energy, 50); pl.burnT = 0; pl.bleedT = 0; pl.chillT = 0;
+    r.lastHp[pl.idx] = 100;
+    m.fx.ring(pl.pos.clone(), 2.4, 0x5aff7a, 0.5);
+  }
 }
 
 function spawnMob(m: Match, r: SurvivalRun, id: MobId): boolean {
-  const slot = m.fighters.find((f) => f.idx > 0 && f.def.id === id && f.state === 'out' && !m.knocked[f.idx]);
+  const slot = m.fighters.find((f) => f.def.mob && f.def.id === id && f.state === 'out' && !m.knocked[f.idx]);
   if (!slot) return false;
-  const vs = vents(m), pl = m.fighters[0];
-  // A crack away from the player (not on top of them), picked by the gameplay RNG.
-  const far = vs.filter((v) => v.distanceTo(pl.pos) > 5);
+  const vs = vents(m), pls = playersOf(m).filter((f) => !m.knocked[f.idx]), pl = pls[0] ?? m.fighters[0];
+  // A crack away from the players (not on top of them), picked by the gameplay RNG.
+  const far = vs.filter((v) => pls.every((q) => v.distanceTo(q.pos) > 5));
   const at = (far.length ? far : vs)[Math.floor(srand() * (far.length || vs.length)) % (far.length || vs.length)];
   const plan = r.plan, spec = MOBS[id];
   slot.reset(at.clone(), Math.atan2(pl.pos.x - at.x, pl.pos.z - at.z));
@@ -218,8 +259,8 @@ function clearPickups(r: SurvivalRun) {
   for (const p of r.pickups) if (p.mesh) disposePickup(p.mesh);
   r.pickups = [];
 }
-function take(m: Match, r: SurvivalRun, p: Pickup) {
-  const pl = m.fighters[0], spec = PICKUPS[p.kind], t = spec.secs * 60;
+function take(m: Match, r: SurvivalRun, p: Pickup, pl: Fighter) {
+  const spec = PICKUPS[p.kind], t = spec.secs * 60;
   if (p.kind === 'health') { pl.health = 100; pl.stamina = 100; }
   if (p.kind === 'energy') pl.infEnergyT = t;
   if (p.kind === 'onehit') pl.oneHitT = t;
@@ -235,25 +276,34 @@ export function survivalBeforeTick(m: Match) {
   const r = survival.run;
   if (!r || !r.inMatch || !m.horde || m.ended) return;
   // Monsters never build Rage or go hungry for energy (they don't use the meter).
-  for (const f of m.fighters) if (f.idx > 0 && f.state !== 'out') { f.rage = 0; f.energy = 100; }
+  for (const f of m.fighters) if (f.def.mob && f.state !== 'out') { f.rage = 0; f.energy = 100; }
 }
 
 /** After every tick: the wave's spawns, the downed monsters, pickups; the run's end. */
 export function survivalAfterTick(m: Match, res: MatchEnd | null) {
   const r = survival.run;
   if (!r || !r.inMatch || !m.horde) return;
-  const pl = m.fighters[0];
-  // Damage taken: every drop in the player's health (refills and pickups don't count against it).
-  if (pl.health < r.lastHp) r.taken += r.lastHp - pl.health;
-  r.lastHp = pl.health;
+  if (m.introT > 0 && !m.ended) return; // online co-op: nothing moves until everyone is in
+  const pls = playersOf(m);
+  // Damage taken: every drop in a player's health (refills and pickups don't count against it).
+  for (const pl of pls) {
+    const was = r.lastHp[pl.idx] ?? 100;
+    if (pl.health < was) r.taken[pl.idx] = (r.taken[pl.idx] ?? 0) + was - pl.health;
+    r.lastHp[pl.idx] = pl.health;
+  }
   if (res || m.ended) {
-    if (!r.over) { r.over = true; r.inMatch = false; r.dealt = pl.stats.dmg; r.newBest = saveBest(r.player, r.wave - 1); clearPickups(r); }
+    if (!r.over) {
+      r.over = true; r.inMatch = false;
+      for (const pl of pls) r.dealt[pl.idx] = pl.stats.dmg;
+      if (!r.coop) r.newBest = saveBest(r.player, r.wave - 1);
+      clearPickups(r);
+    }
     return;
   }
   r.phaseT++;
   // Downed monsters leave the floor after a moment (the corpse crumbles into ash).
   for (const f of m.fighters) {
-    if (f.idx === 0 || f.state === 'out' || !m.knocked[f.idx]) continue;
+    if (!f.def.mob || f.state === 'out' || !m.knocked[f.idx]) continue;
     if (m.respawnAt[f.idx] && m.tick >= m.respawnAt[f.idx]) {
       m.fx.burstDebris(f.pos.clone().setY(f.pos.y + 0.4), 14, 0x2a2826, 4, 0.1);
       m.fx.sparksAt(f.center, 12, new THREE.Color(f.def.color).getHex(), 4);
@@ -265,16 +315,16 @@ export function survivalAfterTick(m: Match, res: MatchEnd | null) {
   if (r.phase === 'break') {
     if (r.phaseT >= (r.wave === 1 ? 60 : BREAK_TICKS)) startWave(m, r);
   } else {
-    const alive = m.fighters.filter((f) => f.idx > 0 && f.state !== 'out').length;
+    const alive = m.fighters.filter((f) => f.def.mob && f.state !== 'out').length;
     if (r.spawnCd > 0) r.spawnCd--;
     if (r.queue.length && r.spawnCd <= 0 && alive < r.plan.maxAlive) {
       // The next one in the queue if its slot is free, else any other type still queued.
-      const i = r.queue.findIndex((id) => m.fighters.some((f) => f.idx > 0 && f.def.id === id && f.state === 'out'));
+      const i = r.queue.findIndex((id) => m.fighters.some((f) => f.def.mob && f.def.id === id && f.state === 'out'));
       if (i >= 0 && spawnMob(m, r, r.queue[i])) { r.queue.splice(i, 1); r.spawnCd = SPAWN_GAP; }
     }
     if (!r.queue.length && alive === 0) {
       // Wave cleared.
-      r.newBest = saveBest(r.player, r.wave) || r.newBest;
+      if (!r.coop) r.newBest = saveBest(r.player, r.wave) || r.newBest;
       r.wave++;
       r.phase = 'break'; r.phaseT = 0;
       sfx.charge();
@@ -290,7 +340,8 @@ export function survivalAfterTick(m: Match, res: MatchEnd | null) {
       if (gem) { gem.position.y = 0.85 + Math.sin(m.tick * 0.08) * 0.12; gem.rotation.y = m.tick * 0.05; }
       p.mesh.visible = p.life > 120 || (p.life >> 3) % 2 === 0; // blinks before it goes
     }
-    if (pl.alive && pl.pos.distanceTo(p.pos) < 1.1 + pl.def.radius && Math.abs(pl.pos.y - p.pos.y) < 2) { take(m, r, p); p.life = 0; }
+    const by = pls.find((pl) => pl.alive && !m.knocked[pl.idx] && pl.pos.distanceTo(p.pos) < 1.1 + pl.def.radius && Math.abs(pl.pos.y - p.pos.y) < 2);
+    if (by && p.life > 0) { take(m, r, p, by); p.life = 0; }
   }
   for (const p of r.pickups) if (p.life <= 0 && p.mesh) { disposePickup(p.mesh); p.mesh = null; }
   r.pickups = r.pickups.filter((p) => p.life > 0);
@@ -298,28 +349,46 @@ export function survivalAfterTick(m: Match, res: MatchEnd | null) {
 /** A monster went down (match.knockOut in horde mode). */
 export function survivalKill() { const r = survival.run; if (r) { r.kills++; r.killsWave++; } }
 
-/** Survival HUD (top centre): wave, monsters left, active pickups. */
-export function survivalHud(m: Match | null): string {
+/** Survival HUD (top centre): wave, monsters left, active pickups (of the local player, fighter `me`). */
+export function survivalHud(m: Match | null, me = 0): string {
   const r = survival.run;
   if (!r || !m || !m.horde) return '';
-  const pl = m.fighters[0];
-  const left = r.queue.length + m.fighters.filter((f) => f.idx > 0 && f.state !== 'out' && !m.knocked[f.idx]).length;
+  const pl = m.fighters[me] ?? m.fighters[0];
+  const left = r.queue.length + m.fighters.filter((f) => f.def.mob && f.state !== 'out' && !m.knocked[f.idx]).length;
   const chips = ([['energy', pl.infEnergyT], ['onehit', pl.oneHitT], ['haste', pl.hasteT]] as [PickKind, number][])
     .filter(([, t]) => t > 0).map(([k, t]) => `<span class="sv-chip" style="--c:#${PICKUPS[k].color.toString(16).padStart(6, '0')}">${PICKUPS[k].name} ${Math.ceil(t / 60)}</span>`).join('');
   const banner = r.phase === 'break' && !r.over ? `<div class="sv-banner">${r.wave > 1 ? `<small>Wave ${r.wave - 1} cleared</small>` : ''}<b>WAVE ${r.wave}</b>${r.wave === MOBS.spitter.from ? '<small>Spitters join the fight</small>' : r.wave === MOBS.brute.from ? '<small>Brutes join the fight</small>' : ''}</div>` : '';
   const pick = r.lastPick && m.tick - r.lastPick.at < 90 ? `<div class="sv-pick" style="--c:#${PICKUPS[r.lastPick.kind].color.toString(16).padStart(6, '0')}">${PICKUPS[r.lastPick.kind].name} · ${PICKUPS[r.lastPick.kind].desc}</div>` : '';
-  return `<div class="sv-top"><b>WAVE ${r.wave}</b><span>${r.phase === 'fight' ? `${left} left` : 'get ready'} · ${r.kills} down</span></div>${chips ? `<div class="sv-chips">${chips}</div>` : ''}${banner}${pick}`;
+  const down = r.coop && m.knocked[pl.idx] && !r.over ? '<div class="sv-pick" style="--c:#ff3b4e">You are down · back next wave</div>' : '';
+  return `${down}<div class="sv-top"><b>WAVE ${r.wave}</b><span>${r.phase === 'fight' ? `${left} left` : 'get ready'} · ${r.kills} down</span></div>${chips ? `<div class="sv-chips">${chips}</div>` : ''}${banner}${pick}`;
 }
 
 const arenaName = (id: LayoutId) => LAYOUTS.find((l) => l.id === id)?.name ?? id;
 function img(url: string, cls: string, filter = '', alt = '') { return url ? `<img class="${cls}" src="${url}" alt="${alt}"${filter ? ` style="filter:${filter}"` : ''}>` : `<b class="${cls} ini">${alt[0] ?? '?'}</b>`; }
 
 /** The end of a run: the fighter, waves survived, monsters downed by type, damage dealt and taken. */
-export function renderSurvivalResult(how: string): string {
+export function renderSurvivalResult(how: string, m: Match | null = null, buttons = ''): string {
   const r = survival.run!;
   const p = charById(r.player);
   const cleared = r.wave - 1;
   const row = (label: string, value: string, c = '') => `<li${c ? ` style="--c:${c}"` : ''}><span>${label}</span><b>${value}</b></li>`;
+  if (r.coop && m) {
+    const pls = playersOf(m);
+    return `
+    <div class="screen result-screen ar-result sv-result" style="--c:#ff3b4e">
+      <div class="result-body">
+        <p class="kicker">${how} · Survival co-op · ${arenaName(r.arena)}</p>
+        <h1 class="result-big">${cleared} wave${cleared === 1 ? '' : 's'}</h1>
+        <p class="sub">${pls.length} players · ${r.kills} monsters downed together</p>
+        <ul class="sv-stats">
+          ${row('Waves survived', String(cleared))}
+          ${MOB_ORDER.map((id) => row(MOBS[id].name.charAt(0) + MOBS[id].name.slice(1).toLowerCase() + 's downed', String(r.killsBy[id]), MOBS[id].color)).join('')}
+          ${pls.map((f) => row(`${r.names[f.idx] || `P${f.idx + 1}`} · ${f.def.name}`, `${Math.round(r.dealt[f.idx] ?? 0)} dealt · ${Math.round(r.taken[f.idx] ?? 0)} taken`, f.def.color)).join('')}
+        </ul>
+        <div class="row-btns">${buttons}</div>
+      </div>
+    </div>`;
+  }
   return `
     <div class="screen result-screen ar-result sv-result" style="--c:#ff3b4e">
       <div class="result-art"><div class="bg"></div>${img(comicOf(p), 'result-img', altCss(p, r.alt), p.name)}</div>
@@ -331,8 +400,8 @@ export function renderSurvivalResult(how: string): string {
           ${row('Fighter', p.name, p.color)}
           ${row('Waves survived', String(cleared))}
           ${MOB_ORDER.map((id) => row(MOBS[id].name.charAt(0) + MOBS[id].name.slice(1).toLowerCase() + 's downed', String(r.killsBy[id]), MOBS[id].color)).join('')}
-          ${row('Damage dealt', String(Math.round(r.dealt)))}
-          ${row('Damage taken', String(Math.round(r.taken)))}
+          ${row('Damage dealt', String(Math.round(r.dealt[0] ?? 0)))}
+          ${row('Damage taken', String(Math.round(r.taken[0] ?? 0)))}
         </ul>
         <div class="row-btns"><button class="btn2 primary" data-nav data-act="surv-again">↻ Try again</button><button class="btn2" data-nav data-act="surv-quit">Main menu</button></div>
       </div>

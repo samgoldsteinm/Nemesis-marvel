@@ -105,8 +105,9 @@ export class Match {
   onMobDown: ((mob: Fighter) => void) | null = null;
   /** Survival: tick a monster last started an attack (they take turns, so a crowd can't stunlock the player). */
   mobAttackAt = -999;
+  /** Extra sim state a mode keeps outside the fighters (Survival's waves and pickups), for online snapshots. */
+  snapExt: { save(): unknown; load(d: unknown): void } | null = null;
   /** Survival: monster hits on the player in the last moments (3 within 90 ticks breaks free). */
-  mobHits: number[] = [];
   // ---- 2v2 Tag (tag.ts): fighters 0/1 start on the floor, 2/3 are their partners on the bench.
   tag = false;
   /** The fighter on the floor for each side. */
@@ -294,11 +295,13 @@ export class Match {
     if (this.horde) {
       const by = loser.lastAttacker && loser.lastAttacker !== loser ? loser.lastAttacker : winner;
       this.knocked[loser.idx] = true;
-      if (loser.idx === 0) {
-        this.lives[0] = 0;
-        this.ended = { winner: by, loser, how, tick: this.tick };
-        this.emitFeel({ kind: how === 'finisher' ? 'ko' : how, victim: loser, by, final: true });
-        this.log(`END survival ${how}`);
+      if (!loser.def.mob) {
+        // A player down: the run ends when no player is left standing (co-op: the others fight on).
+        this.lives[loser.idx] = 0;
+        const standing = this.fighters.some((f) => !f.def.mob && !this.knocked[f.idx]);
+        if (!standing) this.ended = { winner: by, loser, how, tick: this.tick };
+        this.emitFeel({ kind: how === 'finisher' ? 'ko' : how, victim: loser, by, final: !standing });
+        this.log(standing ? `survival: ${loser.def.id} down` : `END survival ${how}`);
       } else {
         this.respawnAt[loser.idx] = this.tick + 70; // survival.ts takes the body off the floor
         if (how === 'ko') sfx.ko();
@@ -390,10 +393,10 @@ export class Match {
   }
 
   // ------------------------------------------------------------------ combat resolution
-  /** Who `att`'s blows can land on: its opponent; in Survival the player hits every monster on the floor. */
+  /** Who `att`'s blows can land on: its opponent; in Survival a player hits every monster on the floor. */
   hitTargets(att: Fighter): Fighter[] {
-    if (!this.horde || att.idx !== 0) return [att.opp];
-    return this.fighters.filter((g) => g.idx > 0 && g.state !== 'out' && !this.knocked[g.idx]);
+    if (!this.horde || att.def.mob) return [att.opp];
+    return this.fighters.filter((g) => g.def.mob && g.state !== 'out' && !this.knocked[g.idx]);
   }
   resolveMelee(att: Fighter, m: MoveDef) {
     const spec = m.hit!, k = att.size; // Quanta: a giant reaches further, a shrunk one less
@@ -603,7 +606,7 @@ export class Match {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 4, kbF: 4, kbU: f.onGround ? 0 : 5, stun: 18, launch: !f.onGround }, dir, { source: 'projectile' });
           this.fx.sparksAt(p.pos, 12, 0x9fe8ff, 6);
         } else if (p.kind === 'feather') {
-          f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 3, health: 2, kbF: 3, kbU: f.onGround ? 0 : 3, stun: 14, launch: !f.onGround }, dir, { source: 'projectile' });
+          f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 4, kbF: 3, kbU: f.onGround ? 0 : 3, stun: 18, launch: !f.onGround }, dir, { source: 'projectile' });
           this.fx.sparksAt(p.pos, 8, 0xffb0d8, 4);
         } else if (p.kind === 'slag') {
           f.receiveHit(p.owner, { fwd: 0, up: 0, radius: 0, stamina: 6, health: 4, kbF: 5, kbU: 3, stun: 22, launch: !f.onGround }, dir, { source: 'projectile' });

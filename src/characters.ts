@@ -23,7 +23,7 @@ export interface HitSpec {
 export type Special =
   | 'thunderclap' | 'groundPound' | 'bolt' | 'snare' | 'pulse' | 'blinkStrike' | 'counter' | 'dash'
   | 'quake' | 'tripleSnare' | 'bigbolt' | 'mines' | 'slingshot' | 'propSwing'
-  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag' | 'feathers' | 'cone' | 'scream' | 'fullScale' | 'wrap' | 'droneShot' | 'droneStrike' | 'flash' | 'lightstep';
+  | 'swap' | 'portalPunch' | 'riftStorm' | 'shadeRend' | 'implode' | 'fireball' | 'frost' | 'hail' | 'berserk' | 'slag' | 'feathers' | 'cone' | 'scream' | 'fullScale' | 'wrap' | 'droneShot' | 'droneStrike' | 'flash' | 'lightstep' | 'lightning';
 
 /** Which limb draws the strike swoosh. */
 export type Limb = 'rh' | 'lh' | 'rf' | 'lf' | 'both';
@@ -110,6 +110,8 @@ export interface CharacterDef {
   longReach?: boolean;
   /** Winch: a companion drone (Fighter.drone) that follows him, shoots, dives and can be knocked out. */
   drone?: boolean;
+  /** Glowing shield sigils on both hands while guarding (Wren; look only). */
+  handShields?: boolean;
   adorn?: (b: SkinnedBody, rig: Rig) => THREE.MeshStandardMaterial[];
 }
 
@@ -952,9 +954,10 @@ const wren: CharacterDef = {
   id: 'wren',
   name: 'WREN',
   title: 'Rooftop Glider',
-  blurb: 'Rides the updrafts on a wing-suit: glides, dives from above and blows you off the roof with a gust.',
+  blurb: 'Rides the updrafts on a wing-suit: glides, dives from above and lashes you with lightning from her hand.',
   color: '#ff4fa0',
   recovery: 'glide',
+  handShields: true,
   lift: 0,
   speed: 7.1,
   jumpV: 12.5,
@@ -967,21 +970,22 @@ const wren: CharacterDef = {
   proportions: { thigh: 0.52, shin: 0.5, torso: 0.6, shoulderW: 0.5, hipW: 0.28, upperArm: 0.33, foreArm: 0.31, neck: 0.11 },
   moves: {
     chain: [{ ...jab(6, 0.95), id: 'wjab' }, { ...cross(7, 1.05), id: 'spinHeel', limb: 'rf', strike: P.kickS }, launcher(10, 1.1, 7, 11, { id: 'flipKick', limb: 'lf', wind: P.upperW, strike: P.kickS })],
-    airRise: { ...airRise(6), id: 'updraftKick', name: 'Updraft Kick' },
+    airRise: { ...airRise(8), id: 'updraftKick', name: 'Updraft Kick' },
     airDive: { ...airDive(11), id: 'talonDive', name: 'Talon Dive', riseV: -18 },
     mobilityAtk: {
       id: 'wallKick', name: 'Wall Kick', limb: 'rf', wind: P.evade, strike: P.kickS, startup: 5, active: 10, recovery: 12, lunge: 14, energy: 10, riseV: 7, airOk: true,
-      hit: { fwd: 0.9, up: 1.1, radius: 0.85, stamina: 8, health: 3, kbF: 11, kbU: 6, stun: 26, launch: true, heavy: true, breaksWalls: 20 },
+      hit: { fwd: 0.9, up: 1.1, radius: 0.85, stamina: 9, health: 6, kbF: 11, kbU: 6, stun: 26, launch: true, heavy: true, breaksWalls: 20 },
     },
     power: {
-      id: 'gustFan', name: 'Gust Fan', limb: 'both', wind: P.charge.bind(null, 0), strike: P.clapS, startup: 9, active: 5, recovery: 16, energy: 14,
-      hit: { fwd: 1.4, up: 1.1, radius: 1.5, stamina: 7, health: 3, kbF: 17, kbU: 4, stun: 22 },
+      // Storm Lash: a long lightning bolt from her hand (fighter.ts stormLash): the first one in line is shocked for a second.
+      id: 'stormLash', name: 'Storm Lash', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 8, active: 10, recovery: 16, energy: 16, special: 'lightning',
+      hit: { fwd: 0, up: 1.2, radius: 0.7, stamina: 8, health: 7, kbF: 3, kbU: 0, stun: 30 },
     },
     powerAir: { id: 'featherDarts', name: 'Feather Darts', limb: 'rh', wind: P.shoot, strike: P.shoot, startup: 6, active: 2, recovery: 12, energy: 12, special: 'feathers', airOk: true },
     counter: counter(),
     runAttack: {
       id: 'skimKick', name: 'Skim Kick', limb: 'lf', wind: P.crossW, strike: P.kickS, startup: 5, active: 6, recovery: 11, lunge: 10,
-      hit: { fwd: 0.9, up: 1.0, radius: 0.85, stamina: 7, health: 1, kbF: 8, kbU: 3, stun: 22 },
+      hit: { fwd: 0.9, up: 1.0, radius: 0.85, stamina: 8, health: 4, kbF: 8, kbU: 3, stun: 22 },
     },
     dashPower: {
       id: 'slipstream', name: 'Slipstream', limb: 'both', wind: P.evade, strike: P.diveS, startup: 5, active: 14, recovery: 12, lunge: 19, energy: 16,
@@ -989,17 +993,17 @@ const wren: CharacterDef = {
     },
     chargePower: {
       id: 'cyclone', name: 'Cyclone', limb: 'both', wind: P.charge.bind(null, 0), strike: P.kickS, startup: 7, active: 10, recovery: 18, energy: 18, riseV: 10,
-      hit: { fwd: 0.3, up: 1.2, radius: 1.7, stamina: 10, health: 8, kbF: 5, kbU: 15, stun: 34, launch: true, heavy: true, breaksWalls: 30 },
+      hit: { fwd: 0.3, up: 1.2, radius: 1.7, stamina: 12, health: 11, kbF: 5, kbU: 15, stun: 34, launch: true, heavy: true, breaksWalls: 30 },
     },
   },
   powerGrapple: 'skyDrop',
   sheet: {
-    mobility: 'LB: Sprint · LB+X Wall Kick (also in the air) · hold A in the air: glide',
-    power: 'RT+X: Gust Fan (blows them back, sets up ring-outs) · air: Feather Darts · running RT+X: Slipstream · hold RT+X: Cyclone',
+    mobility: 'LB: Sprint · LB+X Wall Kick (also in the air) · hold A in the air: glide · guarding raises glowing shields on both hands',
+    power: 'RT+X: Storm Lash (a long lightning bolt: shocks them for a second) · air: Feather Darts · running RT+X: Slipstream · hold RT+X: Cyclone',
     grapple: 'Lifts light props only. RT+Y: Skyfall (carries them up and spikes them down).',
     finisher: 'Updraft — throws them high on a gust, then dives through them',
-    weakness: 'The lightest fighter: heavy hits send her far, and Gust Fan does no damage of its own.',
-    moves: [['X X X', 'Jab, spin heel, flip kick'], ['X (running)', 'Skim Kick'], ['RT+X', 'Gust Fan — a wind push, no damage'], ['RT+X (air)', 'Feather Darts — three darts in a fan'], ['RT+X (running)', 'Slipstream'], ['Hold RT+X', 'Cyclone — a spinning updraft kick'], ['Air ↓ attack', 'Talon Dive — bounces her back up on a hit'], ['LB+X', 'Wall Kick'], ['Hold A (air)', 'Glide'], ['RT+Y', 'Skyfall Drop']],
+    weakness: 'Light: heavy hits send her far, and Storm Lash needs a moment to recharge between bolts.',
+    moves: [['X X X', 'Jab, spin heel, flip kick'], ['X (running)', 'Skim Kick'], ['RT+X', 'Storm Lash — lightning from her hand, stuns for a second'], ['RT+X (air)', 'Feather Darts — three darts in a fan'], ['RT+X (running)', 'Slipstream'], ['Hold RT+X', 'Cyclone — a spinning updraft kick'], ['Air ↓ attack', 'Talon Dive — bounces her back up on a hit'], ['LB+X', 'Wall Kick'], ['Hold A (air)', 'Glide'], ['RT+Y', 'Skyfall Drop']],
   },
   build: genericBuild(0x2e2a26, 0x3a342e, 0xff4fa0),
 };

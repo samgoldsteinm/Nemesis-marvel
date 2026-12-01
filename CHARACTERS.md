@@ -82,7 +82,7 @@ courier bag. Alts: Dusk, Pigeon Grey.
 - Chain: jab, spin heel, flip kick (launcher).
 - Air rise / dive: Updraft Kick / **Talon Dive** (a steep dive kick that bounces her back up on hit).
 - Mobility: Wall Kick, off any wall or crate she rebounds with a kick.
-- Power: Gust Fan, a short-range wind push (sets up ring-outs, no damage).
+- Power: Storm Lash, a long lightning bolt from her hand (shocks the first one in line for about a second; 2.5 s between bolts). Guarding raises glowing shield sigils on both hands.
 - Air power: Feather Darts, a fan of three light projectiles.
 - Running power: Slipstream, a low dash that passes through the opponent and hits from behind.
 **New mechanic.** *Glide*: hold Jump in the air to fall slowly and steer (Aerin's flight without the climb).
