@@ -20,7 +20,8 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: macos-latest
+    # Intel Mac image: GitHub's Apple-chip (arm64) Macs were often unavailable ("not acquired… even after multiple attempts").
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +39,9 @@ jobs:
 
       - name: Copy the game into the iOS project
         run: npx cap sync ios
+
+      - name: Use the newest Xcode on the image
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
 
       - name: Tool versions
         run: |
