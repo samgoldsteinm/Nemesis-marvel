@@ -9,7 +9,14 @@
 type Ctx = BaseAudioContext;
 let ctx: Ctx | null = null;
 let live: AudioContext | null = null;
-export let muted = false;
+const pref = (k: string, d: boolean) => { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch { return d; } };
+const save = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch { /* storage optional */ } };
+/** All sound off (Settings → Sound). Saved on the device. */
+export let muted = !pref('bl.sound', true);
+/** Music and sound effects can be turned off separately (Settings → Sound); voices follow "Intro voices". */
+export let musicOn = pref('bl.music', true);
+export let sfxOn = pref('bl.sfx', true);
+const MUSIC_LEVEL = 0.42;
 
 interface Graph {
   out: GainNode; // master (mute lives here)
@@ -43,8 +50,8 @@ function buildGraph(c: Ctx): Graph {
   const out = c.createGain(); out.gain.value = muted ? 0 : MASTER;
   glue.connect(lim).connect(out).connect(c.destination);
 
-  const sfx = c.createGain(); sfx.gain.value = 1; sfx.connect(glue);
-  const music = c.createGain(); music.gain.value = 0.42;
+  const sfx = c.createGain(); sfx.gain.value = sfxOn ? 1 : 0; sfx.connect(glue);
+  const music = c.createGain(); music.gain.value = musicOn ? MUSIC_LEVEL : 0;
   const duck = c.createGain(); duck.gain.value = 1;
   music.connect(duck).connect(glue);
   const voice = c.createGain(); voice.gain.value = 1; voice.connect(glue);
@@ -92,8 +99,16 @@ export function initAudio() {
 }
 
 export function setMuted(m: boolean) {
-  muted = m;
+  muted = m; save('bl.sound', !m);
   if (G && ctx) G.out.gain.setTargetAtTime(m ? 0 : MASTER, ctx.currentTime, 0.02);
+}
+export function setMusicOn(on: boolean) {
+  musicOn = on; save('bl.music', on);
+  if (G && ctx) G.music.gain.setTargetAtTime(on ? MUSIC_LEVEL : 0, ctx.currentTime, 0.05);
+}
+export function setSfxOn(on: boolean) {
+  sfxOn = on; save('bl.sfx', on);
+  if (G && ctx) G.sfx.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.02);
 }
 
 /** The audio context and the voice bus (for spoken intro lines), or null before audio is unlocked. */
@@ -118,7 +133,8 @@ const free = (n: AudioScheduledSourceNode, ...rest: AudioNode[]) => { n.onended 
 interface ToneOpts { type?: OscillatorType; detune?: number; attack?: number; dest?: AudioNode; send?: number; drive?: number; filter?: [BiquadFilterType, number, number?, number?]; curve?: 'exp' | 'lin' }
 /** An enveloped oscillator gliding f0 -> f1. */
 function tone(t: number, f0: number, f1: number, dur: number, vol: number, o: ToneOpts = {}) {
-  if (!ctx || !G) return;
+  if (!ctx || !G || (!sfxOn && !o.dest)) return;
+  if (o.dest && !musicOn && o.send) o = { ...o, send: 0 }; // music's reverb send skips the music bus
   const osc = ctx.createOscillator();
   osc.type = o.type ?? 'sine';
   osc.frequency.setValueAtTime(f0, t);
@@ -151,7 +167,8 @@ function tone(t: number, f0: number, f1: number, dur: number, vol: number, o: To
 interface NoiseOpts { dest?: AudioNode; send?: number; drive?: number; f1?: number; attack?: number; rate?: number }
 /** An enveloped, filtered noise burst (filter can sweep freq -> f1). */
 function noise(t: number, dur: number, type: BiquadFilterType, freq: number, q: number, vol: number, o: NoiseOpts = {}) {
-  if (!ctx || !G) return;
+  if (!ctx || !G || (!sfxOn && !o.dest)) return;
+  if (o.dest && !musicOn && o.send) o = { ...o, send: 0 }; // music's reverb send skips the music bus
   const src = ctx.createBufferSource();
   src.buffer = G.noise;
   if (o.rate) src.playbackRate.value = o.rate;

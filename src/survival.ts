@@ -69,6 +69,11 @@ export class SurvivalRun {
   spawnCd = 0;
   kills = 0;
   killsWave = 0;
+  /** Monsters downed, by type. */
+  killsBy: Record<MobId, number> = { husk: 0, spitter: 0, brute: 0 };
+  /** Lasting health the player lost over the run. */
+  taken = 0;
+  lastHp = 100;
   over = false;
   newBest = false;
   dealt = 0;
@@ -117,7 +122,7 @@ export function survivalStart(m: Match) {
   if (!r) return;
   r.inMatch = true;
   m.horde = true;
-  m.onMobDown = () => { r.kills++; r.killsWave++; };
+  m.onMobDown = (mob) => { r.kills++; r.killsWave++; const id = mob.def.id as MobId; if (id in r.killsBy) r.killsBy[id]++; };
   m.teams = m.fighters.map((_, i) => (i === 0 ? 0 : 1));
   m.introT = 0;
   for (const f of m.fighters) if (f.idx > 0) park(f);
@@ -172,20 +177,45 @@ function spawnPickup(m: Match, r: SurvivalRun) {
   p.y = Number.isFinite(g) ? g : 0;
   r.pickups.push({ kind, pos: p, life: PICK_LIFE, mesh: pickupMesh(m, kind, p) });
 }
+/** The pickup's icon, as an extruded 2D shape (about 0.5 m across): a cross, a lightning bolt, a starburst, chevrons. */
+function iconShapes(kind: PickKind): THREE.Shape[] {
+  const sh = (pts: [number, number][]) => { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts.slice(1)) s.lineTo(x, y); s.closePath(); return s; };
+  if (kind === 'health') { const a = 0.09, b = 0.27; return [sh([[-a, b], [a, b], [a, a], [b, a], [b, -a], [a, -a], [a, -b], [-a, -b], [-a, -a], [-b, -a], [-b, a], [-a, a]])]; }
+  if (kind === 'energy') return [sh([[0.06, 0.3], [-0.16, 0.0], [-0.01, 0.0], [-0.08, -0.3], [0.17, 0.06], [0.02, 0.06]])];
+  if (kind === 'onehit') { const pts: [number, number][] = []; for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, r = i % 2 ? 0.13 : 0.3; pts.push([Math.cos(a) * r, Math.sin(a) * r]); } return [sh(pts)]; }
+  const chev = (x: number) => sh([[x - 0.12, 0.24], [x - 0.02, 0.24], [x + 0.14, 0], [x - 0.02, -0.24], [x - 0.12, -0.24], [x + 0.04, 0]]);
+  return [chev(-0.1), chev(0.1)];
+}
+/** Pickup: its icon spinning inside a floating orb of light, over a pulsing floor ring (presentation only). */
 function pickupMesh(m: Match, kind: PickKind, p: THREE.Vector3): THREE.Object3D {
   const c = PICKUPS[kind].color;
   const g = new THREE.Group();
-  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.8, roughness: 0.25, metalness: 0.2 }));
-  gem.name = 'gem';
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.04, 8, 32), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.75 }));
-  ring.rotation.x = Math.PI / 2; ring.position.y = 0.05;
+  const gem = new THREE.Group(); gem.name = 'gem';
+  const iconMat = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.6, roughness: 0.3, metalness: 0.1 });
+  const icon = new THREE.Mesh(new THREE.ExtrudeGeometry(iconShapes(kind), { depth: 0.08, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 2 }), iconMat);
+  icon.geometry.center();
+  gem.add(icon);
+  // White outline copy just behind, so the icon pops against any floor.
+  const rim = new THREE.Mesh(icon.geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide }));
+  rim.scale.setScalar(1.12); gem.add(rim);
+  // The orb of light: a soft glowing shell and a brighter core halo behind the icon.
+  const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 14), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+  gem.add(bubble, halo);
+  // A pulsing ring on the floor under it.
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.035, 8, 40), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85 }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.04; ring.name = 'ring';
   g.add(gem, ring);
   g.position.copy(p);
   m.scene.add(g);
   return g;
 }
+function disposePickup(o: THREE.Object3D) {
+  o.parent?.remove(o);
+  o.traverse((x) => { const mm = x as THREE.Mesh; mm.geometry?.dispose(); const mat = mm.material as THREE.Material & { map?: THREE.Texture }; mat?.map?.dispose(); mat?.dispose?.(); });
+}
 function clearPickups(r: SurvivalRun) {
-  for (const p of r.pickups) if (p.mesh) { p.mesh.parent?.remove(p.mesh); p.mesh.traverse((o) => { const mm = o as THREE.Mesh; if (mm.geometry) mm.geometry.dispose(); }); }
+  for (const p of r.pickups) if (p.mesh) disposePickup(p.mesh);
   r.pickups = [];
 }
 function take(m: Match, r: SurvivalRun, p: Pickup) {
@@ -213,6 +243,9 @@ export function survivalAfterTick(m: Match, res: MatchEnd | null) {
   const r = survival.run;
   if (!r || !r.inMatch || !m.horde) return;
   const pl = m.fighters[0];
+  // Damage taken: every drop in the player's health (refills and pickups don't count against it).
+  if (pl.health < r.lastHp) r.taken += r.lastHp - pl.health;
+  r.lastHp = pl.health;
   if (res || m.ended) {
     if (!r.over) { r.over = true; r.inMatch = false; r.dealt = pl.stats.dmg; r.newBest = saveBest(r.player, r.wave - 1); clearPickups(r); }
     return;
@@ -252,13 +285,14 @@ export function survivalAfterTick(m: Match, res: MatchEnd | null) {
   for (const p of r.pickups) {
     p.life--;
     if (p.mesh) {
-      const gem = p.mesh.getObjectByName('gem');
-      if (gem) { gem.position.y = 0.7 + Math.sin(m.tick * 0.08) * 0.12; gem.rotation.y = m.tick * 0.05; }
+      const gem = p.mesh.getObjectByName('gem'), ring = p.mesh.getObjectByName('ring');
+      if (ring) { const k = 1 + ((m.tick % 60) / 60) * 0.35; ring.scale.set(k, k, k); }
+      if (gem) { gem.position.y = 0.85 + Math.sin(m.tick * 0.08) * 0.12; gem.rotation.y = m.tick * 0.05; }
       p.mesh.visible = p.life > 120 || (p.life >> 3) % 2 === 0; // blinks before it goes
     }
     if (pl.alive && pl.pos.distanceTo(p.pos) < 1.1 + pl.def.radius && Math.abs(pl.pos.y - p.pos.y) < 2) { take(m, r, p); p.life = 0; }
   }
-  for (const p of r.pickups) if (p.life <= 0 && p.mesh) { p.mesh.parent?.remove(p.mesh); p.mesh = null; }
+  for (const p of r.pickups) if (p.life <= 0 && p.mesh) { disposePickup(p.mesh); p.mesh = null; }
   r.pickups = r.pickups.filter((p) => p.life > 0);
 }
 /** A monster went down (match.knockOut in horde mode). */
@@ -280,18 +314,26 @@ export function survivalHud(m: Match | null): string {
 const arenaName = (id: LayoutId) => LAYOUTS.find((l) => l.id === id)?.name ?? id;
 function img(url: string, cls: string, filter = '', alt = '') { return url ? `<img class="${cls}" src="${url}" alt="${alt}"${filter ? ` style="filter:${filter}"` : ''}>` : `<b class="${cls} ini">${alt[0] ?? '?'}</b>`; }
 
-/** The end of a run. */
+/** The end of a run: the fighter, waves survived, monsters downed by type, damage dealt and taken. */
 export function renderSurvivalResult(how: string): string {
   const r = survival.run!;
   const p = charById(r.player);
   const cleared = r.wave - 1;
+  const row = (label: string, value: string, c = '') => `<li${c ? ` style="--c:${c}"` : ''}><span>${label}</span><b>${value}</b></li>`;
   return `
-    <div class="screen result-screen ar-result" style="--c:#ff3b4e">
+    <div class="screen result-screen ar-result sv-result" style="--c:#ff3b4e">
       <div class="result-art"><div class="bg"></div>${img(comicOf(p), 'result-img', altCss(p, r.alt), p.name)}</div>
       <div class="result-body">
         <p class="kicker">${how} · Survival · ${arenaName(r.arena)}</p>
         <h1 class="result-big">${cleared} wave${cleared === 1 ? '' : 's'}</h1>
-        <p class="sub">${r.newBest ? '<b>New best!</b> ' : ''}${p.name} fell on wave ${r.wave} after taking down ${r.kills} monster${r.kills === 1 ? '' : 's'}. Best with ${p.name}: <b>${survivalBest(r.player)}</b> · best overall: <b>${survivalBest()}</b> · damage dealt ${Math.round(r.dealt)}.</p>
+        <p class="sub">${r.newBest ? '<b>New best!</b> ' : ''}${p.name} survived ${cleared} wave${cleared === 1 ? '' : 's'} · best with ${p.name}: <b>${survivalBest(r.player)}</b> · best overall: <b>${survivalBest()}</b></p>
+        <ul class="sv-stats">
+          ${row('Fighter', p.name, p.color)}
+          ${row('Waves survived', String(cleared))}
+          ${MOB_ORDER.map((id) => row(MOBS[id].name.charAt(0) + MOBS[id].name.slice(1).toLowerCase() + 's downed', String(r.killsBy[id]), MOBS[id].color)).join('')}
+          ${row('Damage dealt', String(Math.round(r.dealt)))}
+          ${row('Damage taken', String(Math.round(r.taken)))}
+        </ul>
         <div class="row-btns"><button class="btn2 primary" data-nav data-act="surv-again">↻ Try again</button><button class="btn2" data-nav data-act="surv-quit">Main menu</button></div>
       </div>
     </div>`;

@@ -23,7 +23,7 @@ import { Feel, vibrationEnabled, setVibration } from './feel';
 import { CPU, Difficulty } from './ai';
 import { ROSTER, CharacterDef, charById } from './characters';
 import { EdgeTracker, installKeyboard, installTouch, readDevices, readGamepad, emptyRaw, RawState, DeviceBinding, connectedPads, isTouchActive, refreshTouchLabels, padLayout, setPadLayout, autoLayoutForPads, layoutText, actionLabel, getBinding, saveBinding, bindingFor, PadBinding, PadSrc, ACTIONS, keyDown, endInputRead, padActivity, noteInput, lastInputKind, setTouchContext, kbKey, keyName, setKbKey, resetKbKeys, kbCustomised, KB_SLOTS, type KbSlot } from './input';
-import { initAudio, sfx, startMusic, stopMusic, setMuted, muted, setIntensity } from './audio';
+import { initAudio, sfx, startMusic, stopMusic, setMuted, muted, setIntensity, musicOn, sfxOn, setMusicOn, setSfxOn } from './audio';
 import { TUNING } from './fighter';
 import { RIM_COLOR } from './characters';
 import { renderPortraits, portraitOf, comicOf, faceOf, profileOf, bustOf } from './portraits';
@@ -43,6 +43,7 @@ import { checksum } from './netplay';
 import { StoryTalk, fightLines, endingOf } from './story';
 import { speakLine, stopSpoken } from './intro';
 import { defaultPartner, nextPartner, renderTagResult } from './tag';
+import { MOBS, MOB_ORDER } from './mobs';
 import { survival, survivalBegin, survivalEnd, survivalDefs, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalHud } from './survival';
 // Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
 import { arcade, arcadeBegin, arcadeStart, arcadeEnd, arcadeContinue, arcadeOppDef, beforeTick, afterTick, renderLadder, renderVersusCard, renderArcadeResult, arcadeCpuLabel, arcadeBossName, lastUnlocks, clearLastUnlocks, ARCADE_LIVES, ladderFor } from './arcade';
@@ -1447,6 +1448,18 @@ window.addEventListener('orientationchange', onTitleResize);
 /** Phones: each select panel's stats are tucked behind a tap so the fighter art can be big. */
 const statsOpen: [boolean, boolean] = [false, false];
 function selHalf(side: 0 | 1) {
+  // Survival: there is no CPU fighter to pick, the other side is the monsters.
+  if (side === 1 && survival.picking) return `
+    <div class="half h1 sv-mobs" style="--c:#ff3b4e;--sky:${skyline(11)}">
+      <div class="bg"></div>
+      <div class="tag"><span class="badge p1">MONSTERS</span></div>
+      <div class="info">
+        <div class="nm">THE BREAKLINE</div>
+        <div class="ttl">Waves of monsters</div>
+        <ul class="sv-mob-list">${MOB_ORDER.map((id) => `<li style="--c:${MOBS[id].color}"><b>${MOBS[id].name}</b><small>${id === 'husk' ? 'from wave 1 · comes in numbers' : id === 'spitter' ? `from wave ${MOBS.spitter.from} · spits slag from range` : `from wave ${MOBS.brute.from} · armoured, slams the floor`}</small></li>`).join('')}</ul>
+        <div class="trait">Your health refills every wave · grab the pickups · one K.O. ends the run</div>
+      </div>
+    </div>`;
   const id = side === 0 ? setup.p1 : setup.p2;
   const def = charById(id);
   const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : ffaPicking ? 'CPU · + 2 MORE' : survival.picking ? 'MONSTERS' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' || (setup.mode === 'tag' && setup.tagVs === 'cpu') ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
@@ -1486,10 +1499,10 @@ function renderSelect() {
       <div class="strip">
         ${ROSTER.map((c) => {
           const f = faceOf(c);
-          return `<button class="th ${setup.p1 === c.id ? 'pick1' : ''} ${setup.p2 === c.id ? 'pick2' : ''}" data-nav data-act="pick" data-arg="${c.id}" style="--c:${c.color}" title="${c.name}">
+          return `<button class="th ${setup.p1 === c.id ? 'pick1' : ''} ${setup.p2 === c.id && !survival.picking ? 'pick2' : ''}" data-nav data-act="pick" data-arg="${c.id}" style="--c:${c.color}" title="${c.name}">
             <span class="thi">${f ? `<img src="${f}" alt="${c.name}">` : `<b>${c.name[0]}</b>`}</span>
             <span class="thn">${c.name}</span>
-            ${setup.p1 === c.id ? '<i class="t1">1</i>' : ''}${setup.p2 === c.id ? `<i class="t2">${setup.mode === 'cpu' ? 'C' : '2'}</i>` : ''}
+            ${setup.p1 === c.id ? '<i class="t1">1</i>' : ''}${setup.p2 === c.id && !survival.picking ? `<i class="t2">${setup.mode === 'cpu' ? 'C' : '2'}</i>` : ''}
           </button>`;
         }).join('')}
       </div>
@@ -1572,9 +1585,9 @@ function renderResult() {
   if (match.tag) return withReplay(renderTagResult(match, [true, setup.tagVs === 'versus']));
   if (replay) return replayEnd();
   if (party.active) return partyResult();
+  if (survival.run && !online.active) return renderSurvivalResult(how); // before the free-for-all check: Survival is a multi-fighter match too
   if (match.multi) return withReplay(renderFfaResult(match, ffaSeatsFor([0, 1, 2, 3].filter((i) => ffaHuman[i]))));
   if (arcade.run && !online.active) return withReplay(renderArcadeResult(how));
-  if (survival.run && !online.active) return renderSurvivalResult(how);
   const wIdx = e.winner.idx;
   const label = setup.mode === 'cpu' ? (wIdx === 0 ? 'You win!' : 'CPU wins') : setup.mode === 'online' ? (wIdx === online.side ? 'You win!' : `${online.theirName || 'Opponent'} wins`) : `Player ${wIdx + 1} wins!`;
   // Every life of the match: finished ones from match.lifeStats, the last one from the fighters' current stats.
@@ -1922,6 +1935,8 @@ function act(a: string, arg?: string) {
     case 'opt': { // Settings screen on/off rows: arg "key:1|0" (no-op when already in that state)
       const [k, v] = (arg ?? '').split(':'); const on = v === '1';
       if (k === 'sound' && muted === on) setMuted(!on);
+      if (k === 'music' && musicOn !== on) setMusicOn(on);
+      if (k === 'sfx' && sfxOn !== on) setSfxOn(on);
       if (k === 'intros' && introsOn !== on) { introsOn = on; try { localStorage.setItem('bl.intros', on ? '1' : '0'); } catch { /* */ } }
       if (k === 'voices' && voicesOn !== on) { voicesOn = on; try { localStorage.setItem('bl.voices', on ? '1' : '0'); } catch { /* */ } }
       if (k === 'vibe' && vibrationEnabled() !== on) setVibration(on);
@@ -2287,7 +2302,9 @@ function renderSettings() {
           ${row('Name', `<button class="pill" data-nav data-act="profile">👤 ${playerName || 'Set your name'}</button>`, 'Shown on the HUD, results and to online opponents')}
         </section>
         <section class="set-sec"><h3>Sound</h3>
-          ${row('Sound', onOff('sound', !muted))}
+          ${row('Sound', onOff('sound', !muted), 'All sound')}
+          ${row('Music', onOff('music', musicOn))}
+          ${row('Sound effects', onOff('sfx', sfxOn), 'Hits, moves, explosions and menus')}
           ${row('Fight intros', onOff('intros', introsOn), 'Cinematic intro and victory scenes')}
           ${row('Intro voices', onOff('voices', voicesOn))}
         </section>

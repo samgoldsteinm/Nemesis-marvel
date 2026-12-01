@@ -352,6 +352,8 @@ export class Fighter {
   update(dt: number) {
     this.tick++;
     this.t++;
+    // Monsters can't guard, evade, parry or counter: their guard input is ignored.
+    if (this.def.mob) { const g = this.input.b.guard; g.down = false; g.pressed = false; g.held = 0; if (this.state === 'guard' || this.state === 'sblock' || this.state === 'evade') this.setState(this.onGround ? 'ground' : 'air'); }
     if (this.fullScaleT > 0) this.fullScaleT--;
     if (this.drone) this.updateDrone(dt);
     if (this.size !== 1 || this.fullScaleT > 0 || this.move?.grow || this.state === 'pgrapple') {
@@ -1106,6 +1108,7 @@ export class Fighter {
 
   // ======================================================================== attacks
   startMove(m: MoveDef, fromFlight = false) {
+    if (this.def.mob) this.match.mobAttackAt = this.match.tick;
     this.lastStarted = m.id;
     this.move = m;
     this.moveHitDone = false;
@@ -1249,7 +1252,7 @@ export class Fighter {
       const o = this.opp, to = this.pos.clone().sub(o.pos).setY(0), dist = to.length();
       if (o.alive && dist < 6.5 && (dist < 0.5 || to.normalize().dot(o.forward) > 0.3) && !['teleport', 'out', 'finished', 'grabbed'].includes(o.state)) {
         const r = o.receiveHit(this, { fwd: 0, up: 0, radius: 0, stamina: 4, health: 1, kbF: 1, kbU: 0, stun: 24 }, to.clone().negate(), { source: 'area' });
-        if (r === 'hit' && o.alive && o.snareImmune <= 0) { o.setState('stunned'); o.stun = 30; o.snareImmune = 30 + 60; o.say('BLINDED'); }
+        if (r === 'hit' && o.alive && o.snareImmune <= 0) { o.setState('stunned'); o.stun = 20; o.snareImmune = 30 + 60; o.say('BLINDED'); }
       }
     }
     if (m.special === 'lightstep') {
@@ -2285,11 +2288,31 @@ export class Fighter {
 
   receiveHit(att: Fighter, spec: HitSpec, dir: THREE.Vector3, opts: { unblockable?: boolean; source?: string; noLaunchOnBlock?: boolean } = {}): HitResult['result'] {
     if (att.fullScaleT > 0 && !spec.launch) spec = { ...spec, launch: true, kbU: Math.max(spec.kbU, 5) }; // Full Scale: every hit knocks down
+    // Survival: monster blows stun the player for less, and three in quick succession make the player break free
+    // (a shove that throws them back and a moment of invulnerability), so a crowd can't lock you down.
+    if (att.def.mob && !this.def.mob && this.match.horde && this.invuln <= 0) {
+      spec = { ...spec, stun: Math.round(spec.stun * 0.55), kbF: spec.kbF * 0.7 };
+      const now = this.match.tick, hits = this.match.mobHits.filter((t) => now - t < 90);
+      hits.push(now); this.match.mobHits = hits;
+      if (hits.length >= 3) {
+        this.match.mobHits = [];
+        this.invuln = 50;
+        this.say('BREAK FREE');
+        this.match.fx.ring(this.pos.clone(), 3.2, 0xffffff, 0.4);
+        sfx.shock();
+        for (const g of this.match.fighters) {
+          if (!g.def.mob || g.state === 'out' || g.pos.distanceTo(this.pos) > 3.4) continue;
+          const away = g.pos.clone().sub(this.pos).setY(0); if (away.lengthSq() < 1e-4) away.set(1, 0, 0);
+          g.receiveHit(this, { fwd: 0, up: 0, radius: 0, stamina: 2, health: 1, kbF: 12, kbU: 5, stun: 30, launch: true }, away.normalize(), { source: 'area', unblockable: true });
+        }
+        return 'miss';
+      }
+    }
     if (!this.alive || this.invuln > 0 || this.state === 'teleport' || this.state === 'finisher' || this.state === 'grabbed' && opts.source !== 'throw' && this.grabbedBy !== att) return 'miss';
     const reeling0 = REELING.has(this.state);
     // Grab beats a light punch: pressed within a few frames before a non-launching melee hit lands, from neutral
     // (or out of a whiffed grab), the punch is caught and the puncher is grabbed instead.
-    if (opts.source === 'melee' && !spec.launch && !spec.heavy && this.tick - this.grabPressedAt <= TUNING.grabBeatsWindow && !this.heldProp && att.alive
+    if (opts.source === 'melee' && !spec.launch && !spec.heavy && !this.def.mob && this.tick - this.grabPressedAt <= TUNING.grabBeatsWindow && !this.heldProp && att.alive
       && (this.state === 'ground' || (this.state === 'attack' && this.move?.id === 'whiffGrab'))
       && att.pos.distanceTo(this.pos) < this.def.radius + att.def.radius + 1.5) {
       this.move = null;

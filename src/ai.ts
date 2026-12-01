@@ -569,13 +569,13 @@ export class CPU {
         if (!f.onGround) {
           if (f.pos.y - o.pos.y > 1.2 && dist < 3.2 && oOpen && rnd < 0.6) { this.faceO(); this.set('talon-dive', 12, { move: this.toward(), press: ['attack'], hold: ['jump'] }); return true; }
           if (dist > 4 && f.hasEnergy(12) && this.canShoot(o) && rnd < 0.45) { this.shot(); this.faceO(); this.set('darts', 12, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
-          this.set('glide-in', 16, { move: this.toward(), hold: ['jump'] });
+          this.set('drop-in', 12, { move: this.toward() }); // land and fight (gliding is for getting home)
           return true;
         }
         const edge = !this.match.arena.enclosed && Math.hypot(o.pos.x, o.pos.z) > Math.min(BOUNDS.hw, BOUNDS.hd) * 0.55;
         if (close && oOpen && f.hasEnergy(14) && (edge || rnd < 0.15)) { this.faceO(); this.set('gust', 22, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
-        if (dist < 7 && oOpen && rnd < 0.45) { this.set('leap', 14, { move: this.toward(), press: ['jump'], hold: ['jump'] }); return true; }
-        if (close && rnd < 0.5) { this.set('kicks', 30, { press: ['attack'], tapEvery: 6 }); return true; }
+        if (close && rnd < 0.7) { this.set('kicks', 30, { press: ['attack'], tapEvery: 6 }); return true; }
+        if (dist < 6 && dist > 2.5 && oOpen && rnd < 0.25) { this.set('leap', 14, { move: this.toward(), press: ['jump'], hold: ['jump'] }); return true; }
         return false;
       }
       case 'decibel': {
@@ -587,7 +587,8 @@ export class CPU {
         return false;
       }
       case 'husk': {
-        // Shamble in and claw; now and then a lunging bite. Never guards.
+        // Shamble in and claw; now and then a lunging bite. Never guards. Takes turns with the other monsters.
+        if (close && this.match.tick - this.match.mobAttackAt < 28) { this.set('circle', 16, { move: this.sideStep() }); return true; }
         if (close && oOpen) {
           if (rnd < 0.35) { this.set('sway', 26, {}); return true; } // a beat between swings: a crowd, not a blender
           if (rnd < 0.5) { this.faceO(); this.set('bite', 20, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
@@ -606,12 +607,13 @@ export class CPU {
           this.set('back-off', 18, { move: this.away() });
           return true;
         }
-        if (dist < 11 && rnd < 0.55) { this.faceO(); this.set('spit', 30, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
+        if (dist < 11 && rnd < 0.55 && this.match.tick - this.match.mobAttackAt > 20) { this.faceO(); this.set('spit', 30, { hold: ['power'], seq: [[1, ['attack']]] }); return true; }
         this.set(dist > 9 ? 'close-in' : 'circle', 22, { move: dist > 9 ? this.toward() : this.sideStep() });
         return true;
       }
       case 'brute': {
-        // Lumber in; heavy chain or a floor slam up close, a charge from mid range.
+        // Lumber in; heavy chain or a floor slam up close, a charge from mid range. Takes turns too.
+        if (close && this.match.tick - this.match.mobAttackAt < 28) { this.set('loom', 16, {}); return true; }
         if (close && oOpen) {
           if (rnd < 0.3 && f.onGround) { this.set('slam', 30, { hold: ['power'], seq: [[1, ['attack']]], commit: true }); return true; }
           if (rnd < 0.45 && o.state === 'guard') { this.set('grab', 6, { press: ['grab'] }); return true; }

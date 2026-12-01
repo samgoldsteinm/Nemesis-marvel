@@ -102,7 +102,11 @@ export class Match {
   /** Survival (survival.ts): fighter 0 against a pool of monster slots; the run ends when fighter 0 goes down. */
   horde = false;
   /** Survival: a monster went down. */
-  onMobDown: (() => void) | null = null;
+  onMobDown: ((mob: Fighter) => void) | null = null;
+  /** Survival: tick a monster last started an attack (they take turns, so a crowd can't stunlock the player). */
+  mobAttackAt = -999;
+  /** Survival: monster hits on the player in the last moments (3 within 90 ticks breaks free). */
+  mobHits: number[] = [];
   // ---- 2v2 Tag (tag.ts): fighters 0/1 start on the floor, 2/3 are their partners on the bench.
   tag = false;
   /** The fighter on the floor for each side. */
@@ -298,7 +302,7 @@ export class Match {
       } else {
         this.respawnAt[loser.idx] = this.tick + 70; // survival.ts takes the body off the floor
         if (how === 'ko') sfx.ko();
-        this.onMobDown?.();
+        this.onMobDown?.(loser);
       }
       return;
     }

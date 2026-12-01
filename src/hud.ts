@@ -176,7 +176,7 @@ export class HUD {
     if (m.ended) {
       const how = END_WORD[m.ended.how] ?? 'BROKEN';
       big = how;
-      if (m.finalBout) sub = `${m.ended.winner.def.name} WINS`;
+      if (m.finalBout) sub = m.horde ? 'THE MONSTERS GOT YOU' : `${m.ended.winner.def.name} WINS`;
       else {
         const left = m.lives[m.ended.loser.idx] - 1;
         sub = `${m.ended.loser.def.name} · ${left} ${left === 1 ? 'LIFE' : 'LIVES'} LEFT`;
