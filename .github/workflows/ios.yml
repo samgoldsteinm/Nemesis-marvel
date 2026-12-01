@@ -64,13 +64,15 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           APP=$(find build/Build/Products -name 'App.app' -maxdepth 3 | head -1)
           xcrun simctl install "$UDID" "$APP"
-          xcrun simctl launch "$UDID" com.breaklinegame.app
           mkdir -p shots
-          for t in 10 30 60; do
-            sleep $(( t == 10 ? 10 : (t == 30 ? 20 : 30) ))
+          # --console-pty: the app's output, which includes the game's JavaScript console in a Debug build (⚡️ lines).
+          xcrun simctl launch --console-pty "$UDID" com.breaklinegame.app > shots/console.txt 2>&1 &
+          # GitHub's Macs have no GPU: the simulator draws WebGL in software, so the 3D game is very slow here.
+          for t in 20 60 120 180; do
+            sleep $(( t == 20 ? 20 : (t == 60 ? 40 : 60) ))
             xcrun simctl io "$UDID" screenshot "shots/after_${t}s.png"
           done
-          xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process == "App"' > shots/app-log.txt || true
+          xcrun simctl spawn "$UDID" log show --last 4m --style compact --predicate 'process == "App"' > shots/app-log.txt || true
 
       - name: Upload screenshots
         if: always()
