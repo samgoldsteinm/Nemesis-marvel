@@ -13,8 +13,8 @@
 // Snapshot contents (see snapshot()/applySnapshot()): every fighter's own primitive/vector fields (position,
 // velocity, yaw, state/timers, health, stamina, energy, rage, statuses, current move, grab/held references…), every
 // prop (position, velocity, spin, state, holder, uses, power, life), every wall segment (hp, broken), match timers
-// (tick, introT, ended, lives, round) and the gameplay RNG state. Not included: projectiles and mines in flight
-// (cleared on resync — rare) and anything visual.
+// (tick, introT, ended, lives, round) and the gameplay RNG state. Projectiles and mines in flight too
+// (Match.saveShots). Nothing visual.
 
 import * as THREE from 'three';
 import type { Match } from './match';
@@ -148,6 +148,7 @@ export function snapshot(m: Match) {
     fighters: m.fighters.map((f) => encObject(f, c, FIGHTER_SKIP)),
     props: m.arena.props.map((p) => encObject(p, c, new Set(['mesh', 'solid', 'hitIds', 'half', 'kind', 'cls', 'explosive']))),
     walls: m.arena.walls.map((w) => ({ hp: w.hp, broken: w.broken })),
+    shots: m.saveShots(),
     ext: m.snapExt ? m.snapExt.save() : null,
   };
 }
@@ -185,7 +186,7 @@ export function applySnapshot(m: Match, s: Snapshot) {
     if (w.broken && !seg.broken) seg.damage(1e6, m.fx);
     seg.hp = w.hp;
   });
-  m.clearShots();
+  m.loadShots(s.shots); // absent when the other side runs an older version: nothing in flight
 }
 
 // ------------------------------------------------------------------ lockstep

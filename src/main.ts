@@ -904,6 +904,8 @@ function replaySeek(tick: number) {
   if (!replay || !match || match.ended) return;
   const n = replay.seek(Math.min(tick, replay.rep.ticks - 2));
   fx.hitstop = 0; acc = 0;
+  for (const tr of trackers) tr.reset();
+  for (const row of replay.before(300)) row.forEach((r, i) => trackers[i]?.update(r));
   for (let i = 0; i < n && replay && !replay.done; i++) simTick();
   updateReplayBar();
 }
@@ -1565,6 +1567,7 @@ function renderSelect() {
       </div>
       ${netNote}
       <div class="vs">${selHalf(0)}${selHalf(1)}<svg class="seam" viewBox="0 0 100 100" preserveAspectRatio="none">${['glow', 'edge', 'core'].map((k) => `<line class="${k} ls" x1="54" y1="0" x2="46" y2="100"/><line class="${k} pt" x1="0" y1="54" x2="100" y2="46"/>`).join('')}</svg><div class="vsmark">VS</div></div>
+      <div class="sel-bot">
       <div class="strip">
         ${ROSTER.map((c) => {
           const f = faceOf(c);
@@ -1580,6 +1583,7 @@ function renderSelect() {
         ${net && locked[0] && locked[1] ? '<button class="fight" disabled>Arena…</button>' : locked[0] && locked[1]
           ? '<button class="fight" data-nav data-act="fight">ARENA ▶</button>'
           : `<button class="fight confirm" data-nav data-act="confirm">${net && locked[online.side] ? 'Waiting…' : `✓ Lock in<span class="cname"> ${charById(selectSide === 0 ? setup.p1 : setup.p2).name}</span>`}</button>`}
+      </div>
       </div>
     </div>`;
 }
@@ -2297,8 +2301,8 @@ function simTick() {
   }
   endInputRead();
   // Online the stick arrives already in a fixed world frame (identical on both machines).
-  match.camBasis.fwd = setup.mode === 'online' || partyCfg ? CANON.fwd : vcam.fwd;
-  match.camBasis.right = setup.mode === 'online' || partyCfg ? CANON.right : vcam.right;
+  // (A replay restores the basis its inputs were made in.)
+  if (!replay) match.camBasis = setup.mode === 'online' || partyCfg ? { ...CANON } : { fwd: vcam.fwd, right: vcam.right };
   // Record the last fight (not while watching one, and not the training/tutorial/trials rooms).
   if (!replay) {
     if (match.tick === 0 && !practiceMode()) recorder.begin(match, { fighters: match.fighters.map((f) => f.def.id), alts: [...setup.alts, '', ''].slice(0, match.fighters.length).map((a, i) => (i < 2 && !partyCfg ? a : partyCfg?.alts[i] ?? '')), special: match.fighters.map((f) => (f.def.name === 'BASALT PRIME' ? 'boss' : '')), mods: { ...match.mods }, title: replayTitle() });

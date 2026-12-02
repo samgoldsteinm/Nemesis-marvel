@@ -320,6 +320,9 @@ export class Fighter {
     this.state = s;
     this.t = 0;
     if (s !== 'swing') this.anchor = null;
+    // A ranged finisher or power grab that missed or was interrupted must not carry over to the next yank.
+    this.pendingFinisher = false;
+    if (s !== 'grabbing') this.superGrabbing = false;
     if (s !== 'lineGrab') this.lineTarget = null;
   }
 

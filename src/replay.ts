@@ -6,6 +6,7 @@
 
 import type { Match } from './match';
 import type { RawState } from './input';
+import * as THREE from 'three';
 import { encodeRaw, decodeRaw, snapshot, applySnapshot, type Frame, type Snapshot } from './netplay';
 import type { LayoutId } from './arena';
 import type { Mods } from './match';
@@ -18,8 +19,14 @@ export interface ReplaySetup {
   breakthroughs: boolean; hazards: boolean; title: string;
 }
 /** `rng`: the gameplay RNG state right before each tick's simulation (CPUs draw from it while deciding, and a replay
- *  has no CPUs, so it is restored rather than re-derived). */
-export interface Replay { setup: ReplaySetup; frames: Frame[][]; rng: number[]; keys: Map<number, string>; ticks: number }
+ *  has no CPUs, so it is restored rather than re-derived).
+ *  `frames`: stick at full precision (offline fights use it unrounded; online it is already rounded) plus action bits.
+ *  `cams`: the camera basis those sticks were relative to (fwd xyz, right xyz).
+ *  `aim`: each fighter's yaw and perfect-guard roll going into the tick (CPUs set these directly while deciding).
+ */
+export interface Replay { aim: [number, boolean][][]; cams: number[][]; setup: ReplaySetup; frames: Frame[][]; rng: number[]; keys: Map<number, string>; ticks: number }
+
+const unpack = ([mx, my, bits]: Frame): RawState => { const r = decodeRaw([0, 0, bits]); r.mx = mx; r.my = my; return r; };
 
 const KEY_EVERY = 60;
 const MAX_TICKS = 60 * 60 * 8; // 8 minutes
@@ -31,7 +38,7 @@ export class Recorder {
   /** Start a new recording (the match has just been (re)started at tick 0). */
   begin(m: Match, setup: Omit<ReplaySetup, 'seed' | 'lives' | 'tag' | 'arena' | 'breakthroughs' | 'hazards'>) {
     this.finish();
-    this.cur = { setup: { ...setup, seed: m.seed, lives: m.livesMax, tag: m.tag, arena: m.arena.layout, breakthroughs: m.breakthroughs, hazards: m.hazards }, frames: [], rng: [], keys: new Map(), ticks: 0 };
+    this.cur = { setup: { ...setup, seed: m.seed, lives: m.livesMax, tag: m.tag, arena: m.arena.layout, breakthroughs: m.breakthroughs, hazards: m.hazards }, frames: [], cams: [], aim: [], rng: [], keys: new Map(), ticks: 0 };
   }
   /** One tick's inputs (index = fighter), recorded before the tick is simulated. */
   tick(m: Match, raws: RawState[]) {
@@ -39,7 +46,9 @@ export class Recorder {
     if (!r) return;
     if (m.tick !== r.ticks || r.ticks >= MAX_TICKS) { this.finish(); return; } // out of step (resync, restart): stop
     if (r.ticks % KEY_EVERY === 0) r.keys.set(r.ticks, JSON.stringify(snapshot(m)));
-    r.frames.push(raws.map(encodeRaw));
+    r.frames.push(raws.map((x) => [x.mx, x.my, encodeRaw(x)[2]]));
+    r.aim.push(m.fighters.map((f) => [f.yaw, f.perfectGuardOk]));
+    r.cams.push([...m.camBasis.fwd.toArray(), ...m.camBasis.right.toArray()]);
     r.ticks++;
   }
   /** The RNG state just before the tick recorded last is simulated. */
@@ -63,8 +72,11 @@ export class Player {
     const k = this.rep.keys.get(this.t);
     if (k) applySnapshot(m, JSON.parse(k) as Snapshot);
     this.rngNow = this.rep.rng[this.t] ?? this.rngNow;
+    const cam = this.rep.cams[this.t];
+    if (cam) m.camBasis = { fwd: new THREE.Vector3(cam[0], cam[1], cam[2]), right: new THREE.Vector3(cam[3], cam[4], cam[5]) };
+    this.rep.aim[this.t]?.forEach(([yaw, pg], i) => { const f = m.fighters[i]; f.yaw = yaw; f.perfectGuardOk = pg; });
     const f = this.rep.frames[this.t++];
-    return f.map(decodeRaw);
+    return f.map(unpack);
   }
   /** Seek: the keyframe at or before `tick` (the next call to `next` restores it); returns how many ticks the caller
    *  must then simulate to reach `tick`. */
@@ -75,6 +87,8 @@ export class Player {
     this.t = k;
     return target - k;
   }
+  /** The inputs just before the current position (after a seek: they rebuild which buttons were already held). */
+  before(n: number): RawState[][] { return this.rep.frames.slice(Math.max(0, this.t - n), this.t).map((f) => f.map(unpack)); }
   /** Jump back to the start (the caller restarts the match with the replay's seed first). */
   rewind() { this.t = 0; }
 }

@@ -435,6 +435,26 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: JSON.stringify({ rounds: m.round, lives: L.map((l) => [l.loser, l.how, l.stats.map((s) => `${s.hits}h/${s.dmg.toFixed(0)}d`)]), last: m.fighters.map((f) => `${f.stats.hits}h/${f.stats.dmg.toFixed(0)}d`), total: [sum(0, 'hits'), sum(1, 'hits')] }) };
   });
 
+  await check('A ranged finisher that is interrupted does not carry over: the next ordinary yank (or the next life) is a plain grab', () => {
+    const out = [];
+    for (const how of ['hit', 'life']) {
+      const m = T.setup('tether', 'ember');
+      m.setLives(2);
+      const [a, b] = m.fighters;
+      a.setState('lineGrab'); a.pendingFinisher = true; a.superGrabbing = true;
+      a.lineTarget = { kind: 'fighter', f: b, point: a.center };
+      if (how === 'hit') { a.setState('hitstun'); a.stun = 10; } else { a.reset(a.pos.clone(), a.yaw); }
+      out.push(!a.pendingFinisher && !a.superGrabbing);
+      // A real yank afterwards, at full health.
+      T.faceEachOther(m, 6); b.health = 100; b.stamina = 100; b.setState('ground'); a.setState('ground');
+      a.setState('lineGrab'); a.lineTarget = { kind: 'fighter', f: b, point: a.center };
+      let fin = false, grabbed = false;
+      for (let i = 0; i < 90; i++) { T.G.step(1); fin = fin || a.state === 'finisher'; grabbed = grabbed || b.state === 'grabbed' || b.state === 'yanked'; }
+      out.push(!fin && grabbed);
+    }
+    return { pass: out.every(Boolean), info: JSON.stringify(out) };
+  });
+
   await check('Music: every arena has its own fight track; no clipping, levels within a few dB', async () => {
     const A = await import('/src/audio.ts');
     const out = {}, sigs = [];
@@ -1744,8 +1764,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const fight = (setupFn) => {
       setupFn(); const m = G.match; G.setManual(true); m.introT = 0; G.allCpus('hard');
       for (let i = 0; i < 4; i++) G.forced[i] = null;
-      let endSum = 0, endTick = -1;
-      for (let t = 0; t < 30000 && !(m.ended && m.resultReady); t++) { G.step(1); if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
+      let endSum = 0, endTick = -1; sums = [];
+      for (let t = 0; t < 30000 && !(m.ended && m.resultReady); t++) { G.step(1); sums[m.tick] = np.checksum(m); if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
       return { winner: m.ended?.winner.def.id ?? '-', endTick, endSum };
     };
     const watch = (scrub = false) => {
@@ -1754,10 +1774,10 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       let endSum = 0, endTick = -1;
       // Scrubbing (right stick / dragging the bar): jump ahead, then back before the start point, then carry on.
       if (scrub) { for (let t = 0; t < 400; t++) G.step(1); G.replaySeek(p.rep.ticks * 0.6); G.replaySeek(130); seekOk = m.tick === 130 && p.t === 130; }
-      for (let t = 0; t < 30000 && G.replaying() && !p.done; t++) { G.step(1); if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
+      for (let t = 0; t < 30000 && G.replaying() && !p.done; t++) { G.step(1); if (sums[m.tick] !== np.checksum(m)) drift++; if (m.ended && endTick < 0) { endTick = m.tick; endSum = np.checksum(m); } }
       return { winner: m.ended?.winner.def.id ?? '-', endTick, endSum };
     };
-    let seekOk = false;
+    let seekOk = false, sums = [], drift = 0;
     const a = fight(() => G.start('vanta', 'ember', 'versus', 'hard', 'market'));
     const ra = watch(true);
     G.act('replay-exit');
@@ -1767,8 +1787,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     G.act('replay-exit');
     G.setManual(false); G.act('title');
     const same = (x, y) => !!y && x.winner === y.winner && x.endTick === y.endTick && x.endSum === y.endSum && x.endTick > 0;
-    const pass = same(a, ra) && same(b, rb) && back && seekOk;
-    return { pass, info: `seek ${seekOk} · 1v1 ${JSON.stringify(a)} → replay (scrubbed) ${JSON.stringify(ra)} · tag ${JSON.stringify(b)} → replay ${JSON.stringify(rb)} · exit to results ${back}` };
+    const pass = same(a, ra) && same(b, rb) && back && seekOk && drift === 0;
+    return { pass, info: `ticks off ${drift} · seek ${seekOk} · 1v1 ${JSON.stringify(a)} → replay (scrubbed) ${JSON.stringify(ra)} · tag ${JSON.stringify(b)} → replay ${JSON.stringify(rb)} · exit to results ${back}` };
   });
 
   await check('Breakthrough lines: every fighter has three of their own, each voiced (with lip-sync) for every opponent, and they vary between breakthroughs', async () => {

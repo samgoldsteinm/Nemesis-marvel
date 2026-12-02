@@ -650,6 +650,7 @@
   .half .stats { margin-top: var(--s1); }
   .half .trait { margin-top: var(--s1); }
   /* roster strip: square face tiles sized from the space available, faces centred; 16 fighters = two rows of 8 */
+  .sel-bot { display: contents; }
   .strip { --thH: min(calc(8.6vh / var(--ui, 1)), calc((100vw / var(--ui, 1) - 140px) / 8.6), 100px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; padding: var(--s1) max(var(--s2), calc((100% - 8 * var(--thH) - 80px) / 2)); }
   .th { flex: 0 0 auto; width: var(--thH); height: var(--thH); max-height: none; aspect-ratio: auto; }
   .th .thi { inset: 0 -12%; }
@@ -683,9 +684,17 @@
     .half .info { top: 30px; bottom: 6px; padding: 6px var(--s1); }
     .half .tag { top: 6px; }
     .half .art { top: 6px; }
-    .strip { --thH: min(8.6vh, calc((100vw - 100px) / 8.6), 40px); padding: 3px max(var(--s1), calc((100% - 8 * var(--thH) - 42px) / 2)); gap: 4px 6px; } /* short landscape: two rows of 8 too, smaller tiles */
-    .th .thn { display: none; }
-    .select-screen .options { padding: 6px var(--s2); gap: var(--s2); }
+    /* Short landscape: two rows of 8 filling the width, with Lock in beside them instead of on a bar of its own. */
+    .sel-bot { display: flex; gap: 6px; flex: 0 0 auto; }
+    .sel-bot .strip { flex: 1 1 0; min-width: 0; --thH: min(13.8vh, 72px); display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 4px 8px; gap: 5px 6px; }
+    .sel-bot .th { width: 100%; height: var(--thH); }
+    .th .thn { padding: 5px 2px 2px; font-size: 9px; letter-spacing: .04em; }
+    .select-screen .vs { flex: 1 1 0; height: auto; }
+    .select-screen .sel-opts { flex: 0 0 auto; width: min(19vw, 170px); flex-direction: column; justify-content: center; align-items: stretch; padding: 6px var(--s1); gap: var(--s1); }
+    .half .info .alts, .half .stats-tog { margin-top: 2px; }
+    .half:not(.stats-open) .info { padding: 3px var(--s1); top: 27px; }
+    .sel-bot .sel-next { font-size: 10px; line-height: 1.2; overflow: hidden; min-height: 0; }
+    .sel-bot .fight, .sel-bot .fight.confirm { font-size: min(18px, 2.2vw); letter-spacing: .04em; padding: 12px 4px; width: 100%; min-width: 0; text-align: center; }
     .topbar { margin-bottom: var(--s3); }
   }
   @media (orientation: portrait) and (max-width: 700px) {

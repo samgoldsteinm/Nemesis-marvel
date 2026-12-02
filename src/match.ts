@@ -218,7 +218,33 @@ export class Match {
     for (const m of this.mines) this.scene.remove(m.mesh);
   }
 
-  /** Remove projectiles and mines in flight (restart, new round, online resync). */
+  /** Projectiles and mines in flight, as plain data (snapshots). */
+  saveShots() {
+    return {
+      p: this.projectiles.map((p) => ({ k: p.kind, o: p.owner.idx, pos: p.pos.toArray(), vel: p.vel.toArray(), life: p.life })),
+      m: this.mines.map((m) => ({ o: m.owner.idx, pos: m.pos.toArray(), t: m.t })),
+    };
+  }
+  /** Restore saveShots(): shots already on screen are moved rather than respawned, so nothing flickers. */
+  loadShots(s?: ReturnType<Match['saveShots']>) {
+    if (!s) { this.clearShots(); return; }
+    const old = this.projectiles;
+    this.projectiles = [];
+    for (const d of s.p) {
+      const i = old.findIndex((q) => q.kind === d.k);
+      const pos = new THREE.Vector3().fromArray(d.pos), vel = new THREE.Vector3().fromArray(d.vel);
+      const p = i >= 0 ? old.splice(i, 1)[0] : this.makeProjectile(this.fighters[d.o], d.k, pos, vel);
+      if (!p) continue;
+      p.owner = this.fighters[d.o]; p.life = d.life; p.alive = true;
+      p.pos.copy(pos); p.vel.copy(vel); p.mesh.position.copy(pos); p.vis?.set(p.pos, p.vel);
+      this.projectiles.push(p);
+    }
+    for (const p of old) { p.alive = false; p.mesh.visible = false; p.vis?.stop(false); }
+    for (const m of this.mines) this.scene.remove(m.mesh);
+    this.mines = [];
+    for (const d of s.m) this.addMine(this.fighters[d.o], new THREE.Vector3().fromArray(d.pos), d.t);
+  }
+  /** Remove projectiles and mines in flight (restart, new round, resync from an older version). */
   clearShots() {
     for (const p of this.projectiles) { p.mesh.visible = false; p.vis?.stop(false); }
     for (const m of this.mines) this.scene.remove(m.mesh);
@@ -493,6 +519,12 @@ export class Match {
 
   // ------------------------------------------------------------------ proximity mines
   mines: { pos: THREE.Vector3; owner: Fighter; t: number; mesh: THREE.Mesh }[] = [];
+  private addMine(owner: Fighter, pos: THREE.Vector3, t: number) {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.12, 12), new THREE.MeshBasicMaterial({ color: 0x37f2ff }));
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+    this.mines.push({ pos, owner, t, mesh });
+  }
   dropMines(owner: Fighter) {
     const base = owner.pos.clone();
     const fwd = owner.forward;
@@ -501,10 +533,7 @@ export class Match {
       const p = base.clone().add(off);
       p.y = Math.max(0, this.arena.groundAt(p.x, p.z, base.y + 0.5)) + 0.08;
       if (!Number.isFinite(p.y)) continue;
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.12, 12), new THREE.MeshBasicMaterial({ color: 0x37f2ff }));
-      mesh.position.copy(p);
-      this.scene.add(mesh);
-      this.mines.push({ pos: p, owner, t: 0, mesh });
+      this.addMine(owner, p, 0);
     }
     this.fx.flash(owner.center, 1.2, 0x37f2ff, 0.15);
     sfx.zap();
@@ -536,20 +565,28 @@ export class Match {
   }
 
   spawnProjectile(owner: Fighter, kind: ProjKind, angle = 0, from?: THREE.Vector3, dirOverride?: THREE.Vector3) {
-    const mesh = this.projPool.find((m) => !m.visible);
-    if (!mesh) return;
+    if (!this.projPool.some((m) => !m.visible)) return;
     const o = owner.opp;
     const origin = from ? from.clone() : owner.handSim();
     const aim = o.center.sub(origin);
     const dir = dirOverride ? dirOverride.clone().normalize()
       : aim.lengthSq() > 0 && aim.clone().setY(0).normalize().dot(owner.forward) > 0.5 ? aim.normalize() : owner.forward.clone().setY(0);
     if (angle) dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
-    const speed = PROJ[kind].speed;
+    const proj = this.makeProjectile(owner, kind, origin, dir.multiplyScalar(PROJ[kind].speed));
+    if (!proj) return;
+    this.projectiles.push(proj);
+    this.fx.vfx?.muzzle(origin, proj.vel.clone().normalize(), PROJ[kind].color, kind === 'bigbolt' || kind === 'fireball' ? 1.1 : 0.7);
+    if (kind !== 'snare') this.fx.light(origin, PROJ[kind].light, kind === 'bigbolt' || kind === 'fireball' ? 14 : 6, 1.2, 6, () => (proj.alive ? proj.pos : null));
+    if (kind === 'rift') sfx.ability('rift', 'projectile');
+  }
+  private makeProjectile(owner: Fighter, kind: ProjKind, origin: THREE.Vector3, vel: THREE.Vector3): Projectile | null {
+    const mesh = this.projPool.find((m) => !m.visible);
+    if (!mesh) return null;
     (mesh.material as THREE.MeshBasicMaterial).color.setHex(PROJ[kind].color);
     mesh.scale.setScalar(PROJ[kind].scale);
     mesh.visible = true;
     mesh.position.copy(origin);
-    const proj: Projectile = { kind, owner, pos: origin.clone(), vel: dir.multiplyScalar(speed), life: kind === 'fireball' ? 1.6 : 1.3, mesh, alive: true };
+    const proj: Projectile = { kind, owner, pos: origin.clone(), vel, life: kind === 'fireball' ? 1.6 : 1.3, mesh, alive: true };
     const vfx = this.fx.vfx;
     if (vfx) {
       // Shader projectile replaces the plain sphere; the pooled mesh only marks the slot as used.
@@ -558,11 +595,8 @@ export class Match {
       const size = kind === 'bigbolt' ? 1.1 : kind === 'fireball' ? 0.9 : kind === 'snare' ? 0.55 : 0.5;
       proj.vis = vfx.projectile(shape, PROJ[kind].color, size);
       proj.vis.set(proj.pos, proj.vel);
-      vfx.muzzle(origin, proj.vel.clone().normalize(), PROJ[kind].color, kind === 'bigbolt' || kind === 'fireball' ? 1.1 : 0.7);
     } else (mesh.material as THREE.Material).visible = true;
-    this.projectiles.push(proj);
-    if (kind !== 'snare') this.fx.light(origin, PROJ[kind].light, kind === 'bigbolt' || kind === 'fireball' ? 14 : 6, 1.2, 6, () => (proj.alive ? proj.pos : null));
-    if (kind === 'rift') sfx.ability('rift', 'projectile');
+    return proj;
   }
 
   private updateProjectiles(dt: number) {
