@@ -74,6 +74,25 @@ jobs:
           gh release upload pc desktop/out/Breakline-Windows.zip -R "$GITHUB_REPOSITORY" --clobber
           gh release edit pc -R "$GITHUB_REPOSITORY" --notes "$notes"
 
+      # The public copy: once this repo goes private its release files are no longer public, so the same zip also goes
+      # to the public repo samgoldsteinm/breakline-releases (needs the RELEASES_TOKEN secret: a fine-grained token with
+      # Contents read/write on that one repo). breakline.live/download points there (vercel.json). Skipped without the secret.
+      - name: Publish to the public releases repo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          PUB: samgoldsteinm/breakline-releases
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set: skipping the public copy"; exit 0; fi
+          v=$(node -p "require('./version.json').commits")
+          notes="Breakline for Windows, game version ${v}. Unzip and run Breakline.exe. Download page: https://breakline.live/pc"
+          if ! gh release view pc -R "$PUB" > /dev/null 2>&1; then
+            gh release create pc -R "$PUB" --title "Breakline for Windows" --notes "$notes" --latest
+          fi
+          gh release upload pc desktop/out/Breakline-Windows.zip -R "$PUB" --clobber
+          gh release edit pc -R "$PUB" --notes "$notes"
+
       - uses: actions/upload-artifact@v4
         with:
           name: Breakline-Windows

@@ -1529,9 +1529,20 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const end = { over: r.over, ended: !!m.ended };
     G.setManual(false);
     G.act('surv-quit');
+    // The furthest wave shows in Rewards & Stats: died in wave 2 = reached 2; a save with only cleared waves reads one further.
+    const RW = await import('/src/rewards.ts');
+    RW.rewardsState.tab = 'stats';
+    const page = RW.renderRewards();
+    const reach = { ember: SV.survivalReached('ember'), all: SV.survivalReached(), other: SV.survivalReached('vanta'), coop: SV.survivalReached('coop'), page: page.toLowerCase().includes('<b>wave 2</b><small>furthest wave · ember') };
+    localStorage.setItem('bl.survival', '{"ember":4,"*":4}');
+    const oldSave = SV.survivalReached('ember') === 5 && SV.survivalReached() === 5;
+    localStorage.setItem('bl.survival', '{"ember":4,"*":4,"to:coop":9}');
+    const coopShown = RW.renderRewards().includes('<b>Wave 9</b><small>Furthest co-op wave');
+    const reachOk = reach.ember === 2 && reach.all === 2 && reach.other === 0 && reach.coop === 0 && reach.page && oldSave && coopShown;
+    RW.rewardsState.tab = 'challenges';
     localStorage.removeItem('bl.survival');
-    const pass = mix && setupOk && w1.wave === 1 && w1.husksOnly && multiHit && oneHit && energy && healed && cleared.wave === 2 && cleared.best === 1 && cleared.kills >= 1 && reset && end.over && end.ended;
-    return { pass, info: `mix ${mix} · setup ${setupOk} · wave1 ${JSON.stringify(w1)} · multi-hit ${multiHit} · one-hit ${oneHit} · overcharge ${energy} · health pickup ${healed} · cleared ${JSON.stringify(cleared)} · health reset ${reset} · end ${JSON.stringify(end)}` };
+    const pass = mix && setupOk && w1.wave === 1 && w1.husksOnly && multiHit && oneHit && energy && healed && cleared.wave === 2 && cleared.best === 1 && cleared.kills >= 1 && reset && end.over && end.ended && reachOk;
+    return { pass, info: `mix ${mix} · setup ${setupOk} · wave1 ${JSON.stringify(w1)} · multi-hit ${multiHit} · one-hit ${oneHit} · overcharge ${energy} · health pickup ${healed} · cleared ${JSON.stringify(cleared)} · health reset ${reset} · end ${JSON.stringify(end)} · furthest wave ${JSON.stringify(reach)} old save ${oldSave} co-op ${coopShown}` };
   });
 
   await check('Free-for-all: four fighters on one floor (you + 3 CPUs), K.O.s cost a life and fighters respawn, the last one standing wins; all-CPU bouts finish and replay identically', async () => {

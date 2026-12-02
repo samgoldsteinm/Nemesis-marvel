@@ -27,6 +27,9 @@ npm run pack             # out/Breakline/Breakline.exe and out/Breakline-Windows
 .exe once, and replaces `Breakline-Windows.zip` on the `pc` release. The download page is `public/pc.html`
 (https://breakline.live/pc; the button goes through https://breakline.live/download, a redirect in
 `vercel.json` to the release file, so the link can change without touching the page).
+With the `RELEASES_TOKEN` secret set, the same zip is also published to the public repo
+`samgoldsteinm/breakline-releases`, so the download stays public if this repo goes private; point the two
+`vercel.json` redirects there once its `pc` release has the file.
 
 ## Steam later
 

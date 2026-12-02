@@ -57,6 +57,19 @@ function saveBest(fighter: string, cleared: number) {
   return better;
 }
 
+/** The furthest wave reached (started, cleared or not): per fighter alone, '*' = any fighter alone, 'coop' = online co-op.
+ *  Kept beside the cleared waves as `to:<key>`. Saves from before this existed only have cleared waves: clearing N led into N + 1. */
+export function survivalReached(key = '*') {
+  const b = loadBest(), cleared = Number(b[key]) || 0;
+  return Math.max(Number(b['to:' + key]) || 0, cleared ? cleared + 1 : 0);
+}
+function saveReached(keys: string[], wave: number) {
+  const b = loadBest();
+  let better = false;
+  for (const k of keys) if ((Number(b['to:' + k]) || 0) < wave) { b['to:' + k] = wave; better = true; }
+  if (better) try { localStorage.setItem(KEY, JSON.stringify(b)); } catch { /* storage optional */ }
+}
+
 const BREAK_TICKS = 150; // between waves: banner, then the next wave starts
 const SPAWN_GAP = 55; // ticks between two monsters coming out
 const PICK_EVERY: [number, number] = [600, 900]; // ticks between pickups (10–15 s)
@@ -161,6 +174,7 @@ export function survivalStart(m: Match) {
 }
 
 function startWave(m: Match, r: SurvivalRun) {
+  saveReached(r.coop ? ['coop'] : [r.player, '*'], r.wave);
   const p = r.plan;
   const q: MobId[] = [];
   // Interleave: the tougher ones come out among the husks, not all at the end.

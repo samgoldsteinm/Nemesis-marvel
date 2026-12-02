@@ -5,6 +5,7 @@ import { ROSTER, charById } from './characters';
 import { faceOf } from './portraits';
 import { ALT_IDS, altName, altSwatch, altCss } from './alts';
 import { progress, CHALLENGES, challengeDone, unlockedAlts, totals, favourite } from './progress';
+import { survivalBest, survivalReached } from './survival';
 
 export type RewardsTab = 'challenges' | 'colours' | 'stats';
 export const rewardsState = { tab: 'challenges' as RewardsTab };
@@ -48,8 +49,16 @@ function stats() {
   const rows = ROSTER.map((c) => {
     const x = s.f[c.id] ?? { w: 0, l: 0 };
     const n = x.w + x.l;
-    return `<tr class="${fav === c.id ? 'fav' : ''}"><td>${faceOf(c) ? `<img src="${faceOf(c)}" alt="">` : ''}${c.name}${fav === c.id ? ' <em>★ favourite</em>' : ''}</td><td>${x.w}</td><td>${x.l}</td><td>${n ? pct(x.w, n) + '%' : '—'}</td></tr>`;
+    const sv = survivalReached(c.id);
+    return `<tr class="${fav === c.id ? 'fav' : ''}"><td>${faceOf(c) ? `<img src="${faceOf(c)}" alt="">` : ''}${c.name}${fav === c.id ? ' <em>★ favourite</em>' : ''}</td><td>${x.w}</td><td>${x.l}</td><td>${n ? pct(x.w, n) + '%' : '—'}</td><td>${sv || '—'}</td></tr>`;
   }).join('');
+  const to = survivalReached(), best = ROSTER.filter((c) => to > 0 && survivalReached(c.id) === to).map((c) => c.name), co = survivalReached('coop');
+  const survivalTiles = `<h3 class="rw-h">Survival <small>the furthest wave you reached</small></h3>
+    <div class="rw-tiles rw-surv">
+      ${tile(to ? `Wave ${to}` : '—', best.length ? `Furthest wave · ${best.slice(0, 2).join(', ')}${best.length > 2 ? ` +${best.length - 2}` : ''}` : 'Furthest wave')}
+      ${tile(survivalBest(), 'Most waves cleared')}
+      ${tile(co ? `Wave ${co}` : '—', 'Furthest co-op wave')}
+    </div>`;
   return `<div class="rw-tiles">
       ${tile(`${t.w}–${t.l}`, 'Wins – losses')}
       ${tile(fav ? charById(fav).name : '—', 'Favourite fighter')}
@@ -60,8 +69,9 @@ function stats() {
       ${tile(s.arcade.clears, 'Arcade clears')}
       ${tile(progress.best.hard ? `${progress.best.standard}/7 · ${progress.best.hard}/7` : `${progress.best.standard}/7`, progress.best.hard ? 'Best fight (std · hard)' : 'Best Arcade fight')}
     </div>
-    <table class="rw-tab"><thead><tr><th>Fighter</th><th>W</th><th>L</th><th>Win %</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="note">Stats are saved on this device. Matches against the CPU, in Arcade and online count; local 2-player matches don't.</p>`;
+    ${survivalTiles}
+    <table class="rw-tab"><thead><tr><th>Fighter</th><th>W</th><th>L</th><th>Win %</th><th>Survival wave</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note">Stats are saved on this device. Matches against the CPU, in Arcade and online count; local 2-player matches don't. The Survival wave column is your furthest wave with that fighter, playing alone.</p>`;
 }
 
 export function renderRewards(): string {

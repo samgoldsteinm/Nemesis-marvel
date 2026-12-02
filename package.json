@@ -10,14 +10,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/samgoldsteinm/Nemesis-marvel.git"
+    "url": "git+https://github.com/samgoldsteinm/breakline-game.git"
   },
   "author": "",
   "license": "UNLICENSED",
   "bugs": {
-    "url": "https://github.com/samgoldsteinm/Nemesis-marvel/issues"
+    "url": "https://github.com/samgoldsteinm/breakline-game/issues"
   },
-  "homepage": "https://github.com/samgoldsteinm/Nemesis-marvel#readme",
+  "homepage": "https://github.com/samgoldsteinm/breakline-game#readme",
   "dependencies": {
     "@capacitor/core": "^9.0.0",
     "three": "^0.170.0"
