@@ -10,17 +10,17 @@ Everything below gets pasted into App Store Connect → your app. Character limi
 - **Privacy Policy URL:** https://breakline.live/privacy.html
 - **Support URL:** https://breakline.live/support.html
 - **Marketing URL** (optional): https://breakline.live/
-- **Copyright:** `2026 Breakline`
+- **Copyright:** App Store Connect requires this field: the year and the developer's own name (not the game's name)
 - **Price:** Free · no in-app purchases
 
 ## Promotional text (170, can change any time without review)
-16 original fighters, 7 arenas, fights that break the scenery. Climb the Arcade ladder, survive the waves, or take your rank online.
+16 fighters, 7 arenas, fights that break the scenery. Climb the Arcade ladder, survive the waves, or take your rank online.
 
 ## Description (4000)
 Breakline is a fast 3D arena brawler set on city rooftops, foundries, markets and labs, where every fight can smash
 through the scenery.
 
-Pick from 16 original fighters, each with their own powers: freeze opponents, set them on fire, glide over the
+Pick from 16 fighters, each with their own powers: freeze opponents, set them on fire, glide over the
 skyline, stretch across the arena, throw cars, teleport, shock, swing and more. Every fighter has quick attacks,
 grabs and throws, a guard, a dash, a special move with a charged version, and a finisher.
 

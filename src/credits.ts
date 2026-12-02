@@ -44,7 +44,7 @@ export function renderCredits(): string {
     <div class="screen settings-screen credits-screen">
       <div class="topbar"><button class="pill" data-nav data-act="credits-back">← Back</button><h2>Credits</h2><span></span></div>
       <div class="set-grid">
-        <section class="set-sec"><h3>Breakline</h3><p class="cr-note">An original game. Characters, story, music and sound effects were made for it.</p></section>
+        <section class="set-sec"><h3>Breakline</h3><p class="cr-note">Characters, story, music and sound effects were made for this game.</p></section>
         ${CREDITS.map((g) => `<section class="set-sec"><h3>${esc(g.title)}</h3><ul class="cr-list">${g.items.map((c) =>
           `<li><b>${esc(c.what)}</b><span>${esc(c.who)} · <i>${esc(c.licence)}</i></span></li>`).join('')}</ul></section>`).join('')}
       </div>

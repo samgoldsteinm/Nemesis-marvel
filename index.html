@@ -650,7 +650,7 @@
   .half .stats { margin-top: var(--s1); }
   .half .trait { margin-top: var(--s1); }
   /* roster strip: square face tiles sized from the space available, faces centred; 16 fighters = two rows of 8 */
-  .strip { --thH: min(8.6vh, calc((100vw - 140px) / 8.6), 100px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; padding: var(--s1) max(var(--s2), calc((100% - 8 * var(--thH) - 80px) / 2)); }
+  .strip { --thH: min(calc(8.6vh / var(--ui, 1)), calc((100vw / var(--ui, 1) - 140px) / 8.6), 100px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; padding: var(--s1) max(var(--s2), calc((100% - 8 * var(--thH) - 80px) / 2)); }
   .th { flex: 0 0 auto; width: var(--thH); height: var(--thH); max-height: none; aspect-ratio: auto; }
   .th .thi { inset: 0 -12%; }
   .th img { object-fit: cover; object-position: 50% 42%; transform: none; }
@@ -1022,6 +1022,23 @@
     .hud-sub { font-size: min(3vw, 6vh); }
     #toast { bottom: 24px; }
   }
+  /* ---------------- big monitors (mouse/keyboard): menus and the HUD grow with the window. --ui is set in main.ts fitView()
+     (1 up to 1280x720 and on touch screens). Inside a zoomed element vw/vh are zoomed too, so divide those by --ui.
+     Full-window screens (home, start, versus card) keep their own layout; only their small text grows. */
+  #menu > .screen:not(.home):not(.start-screen):not(.vscard), .home-top > *, .home-bot > *, .hud-p, .hud-combo, .hud .keys, #hud .keys, #hud .mod-tag,
+  #survhud, #ffahud, #replaybar, #toast, #frnote, #netstat, .tut-offer .card, #netwait .nw-box, #netwait .nw-hint, #trainui .tr-band, #trainui .tut-box, #fincine .fc-alt { zoom: var(--ui, 1); }
+  #survhud .sv-banner { margin-top: calc(14vh / var(--ui, 1)); } #survhud .sv-pick { margin-top: calc(8vh / var(--ui, 1)); }
+  #survhud .sv-banner b { font-size: clamp(48px, calc(9vw / var(--ui, 1)), 110px); } #survhud .sv-banner small { font-size: clamp(14px, calc(2vw / var(--ui, 1)), 22px); }
+  #hud .hud-big { font-size: clamp(44px, 12vw, calc(120px * var(--ui, 1))); } #hud .hud-sub { font-size: clamp(16px, 3vw, calc(26px * var(--ui, 1))); }
+  /* Health bars: wide and thick on a computer screen. */
+  @media (pointer: fine) and (min-width: 1000px) and (min-height: 561px) {
+    .hud-p { width: calc(35vw / var(--ui, 1)); }
+    .por { flex-basis: 58px; height: 64px; }
+    .bar, .bar.vit { height: 12px; } .bar.rg { height: 6px; }
+    .pips { height: 13px; } .pips b { height: 8px; } .pips .nm { font-size: 15px; }
+    .flags { font-size: 13px; } .flags span { line-height: 18px; }
+    .hud-combo { top: calc(max(10px, env(safe-area-inset-top)) + 100px); }
+  }
   .lshort { display: none; }
   @media (max-width: 1100px) { .fight.confirm .cname { display: none; } }
   @media (orientation: landscape) and (max-width: 720px) { .arena-pick .arena-cur { min-width: 74px; } .arena-pick .anum { display: none; } .lfull { display: none; } .lshort { display: inline; } .fight.confirm .cname { display: none; } .options .segbtn { padding: 6px 5px; } }
@@ -1086,9 +1103,9 @@
       linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(8,0,2,0.15) 30%, rgba(5,0,1,0.72) 58%, rgba(0,0,0,0.93) 80%, #000 100%); }
   @keyframes gapdrift { from { transform: translate(-2%, 0) scale(1.02); } to { transform: translate(2%, -1%) scale(1.06); } }
   .home-menu { position: absolute; z-index: 2; top: 0; bottom: 0; left: calc((100% - var(--gapW)) / 8 * 2 + var(--slant) * 0.9); width: calc(var(--gapW) - var(--slant)); display: flex; flex-direction: column; justify-content: flex-end; padding: var(--s4) var(--s3) var(--s5) var(--s4); gap: var(--s3); }
-  .home-menu .chrome { font-size: clamp(36px, 4.4vw, 80px); align-self: flex-start; margin: 0 0 auto; }
+  .home-menu .chrome { font-size: clamp(36px, 4.4vw, calc(80px * var(--ui, 1))); align-self: flex-start; margin: 0 0 auto; }
   .hm-list { display: flex; flex-direction: column; gap: clamp(2px, .6vh, 8px); }
-  .hm-item { position: relative; text-align: left; background: none; border: 0; padding: 4px 0 4px 26px; color: #b9cfcc; font: 600 clamp(15px, min(2.3vw, 3.6vh), 32px)/1.05 var(--cond); letter-spacing: .07em; text-transform: uppercase; transition: color .15s, transform .15s; }
+  .hm-item { position: relative; text-align: left; background: none; border: 0; padding: 4px 0 4px 26px; color: #b9cfcc; font: 600 clamp(15px, min(2.3vw, 3.6vh), calc(32px * var(--ui, 1)))/1.05 var(--cond); letter-spacing: .07em; text-transform: uppercase; transition: color .15s, transform .15s; }
   .hm-item.focus { outline: none !important; color: #ffc93a; transform: translateX(6px); text-shadow: 0 0 18px rgba(255,180,40,0.55); animation: hmglow 1.6s ease-in-out infinite; }
   .hm-item::before { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 12px; background: var(--hot); transform: skewX(-18deg) scaleX(0); transform-origin: left; transition: transform .15s; box-shadow: 0 0 12px var(--hot); }
   .hm-item.focus::before { transform: skewX(-18deg) scaleX(1); }

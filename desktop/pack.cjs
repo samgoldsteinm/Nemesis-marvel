@@ -24,7 +24,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf
     icon: path.join(__dirname, 'icon.ico'),
     appVersion: `1.0.${version}`,
     buildVersion: String(version),
-    appCopyright: '© 2026 Breakline. All rights reserved.',
+    appCopyright: 'Breakline',
     win32metadata: { CompanyName: 'Breakline', FileDescription: 'Breakline', ProductName: 'Breakline', InternalName: 'Breakline' },
     asar: true,
     prune: true,

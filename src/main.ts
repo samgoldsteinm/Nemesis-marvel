@@ -450,6 +450,9 @@ function fitView() {
   vcam.cam.fov = aspect < 1 ? 66 : 57;
   vcam.cam.updateProjectionMatrix();
   document.body.classList.toggle('landscape-short', aspect > 1 && h < 560);
+  // Big monitors: menus and the HUD are laid out for about 1280×720, so they grow with the window (index.html, --ui). Touch screens keep 1.
+  const ui = window.matchMedia('(pointer: coarse)').matches ? 1 : THREE.MathUtils.clamp(Math.min(w / 1300, h / 740), 1, 4);
+  document.documentElement.style.setProperty('--ui', ui.toFixed(3));
 }
 window.addEventListener('resize', fitView);
 window.addEventListener('orientationchange', () => setTimeout(fitView, 250));
@@ -1455,7 +1458,6 @@ function renderStart() {
       <div class="band"><i class="smoke s1"></i><i class="smoke s2"></i><i class="smoke s3"></i>${prof ? `<img class="prof" src="${prof}" alt="">` : ''}</div>
       <div class="logo-wrap"><h1 class="chrome"><b class="ch-sh" aria-hidden="true">BREAKLINE</b><b class="ch-tx">BREAK<span>LINE</span></b></h1><div class="chrome-sub">ROOFTOP · OVERPASS · NO WAY DOWN</div></div>
       <div class="press">${assetsReady ? pressLabel() : 'Loading…'}</div>
-      <div class="copy">© 2026 BREAKLINE</div>
     </div>`;
 }
 const TITLE_ITEMS: [string, string, string, string][] = [
@@ -1502,7 +1504,6 @@ function renderTitle() {
           ${!NATIVE && !matchMedia('(pointer: coarse)').matches ? '<a class="pill" data-nav href="https://breakline.live/pc" target="_blank" rel="noopener"><i class="pi">🖥</i> Get it for PC</a>' : ''}
           <span class="pill static${pads ? '' : ' kb'}">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: ' + ['up', 'left', 'down', 'right'].map((x) => keyName(kbKey(0, x as KbSlot))).join('') + ' + ' + (['attack', 'jump', 'grab', 'guard', 'mobility', 'power'] as const).map((a) => keyName(kbKey(0, a))).join(' ')}</span>
         </div>
-        <span class="home-copy">© 2026 BREAKLINE</span>
       </div>
     </div>`;
 }
