@@ -24,7 +24,7 @@ import { HUD } from './hud';
 import { Feel, vibrationEnabled, setVibration } from './feel';
 import { CPU, Difficulty } from './ai';
 import { ROSTER, CharacterDef, charById } from './characters';
-import { EdgeTracker, installKeyboard, installTouch, readDevices, readGamepad, emptyRaw, RawState, DeviceBinding, connectedPads, isTouchActive, refreshTouchLabels, padLayout, setPadLayout, autoLayoutForPads, layoutText, actionLabel, getBinding, saveBinding, bindingFor, PadBinding, PadSrc, ACTIONS, keyDown, endInputRead, padActivity, noteInput, lastInputKind, setTouchContext, kbKey, keyName, setKbKey, resetKbKeys, kbCustomised, KB_SLOTS, type KbSlot } from './input';
+import { EdgeTracker, installKeyboard, installTouch, readDevices, readGamepad, emptyRaw, RawState, DeviceBinding, connectedPads, padSeatsCompact, padSlot, isTouchActive, refreshTouchLabels, padLayout, setPadLayout, autoLayoutForPads, layoutText, actionLabel, getBinding, saveBinding, bindingFor, PadBinding, PadSrc, ACTIONS, keyDown, endInputRead, padActivity, noteInput, lastInputKind, setTouchContext, kbKey, keyName, setKbKey, resetKbKeys, kbCustomised, KB_SLOTS, type KbSlot } from './input';
 import { initAudio, sfx, startMusic, stopMusic, setMuted, muted, setIntensity, musicOn, sfxOn, setMusicOn, setSfxOn } from './audio';
 import { TUNING } from './fighter';
 import { RIM_COLOR } from './characters';
@@ -541,11 +541,12 @@ let simSpeed = 1;
 let manualStep = false;
 /** Presentation-only combat feel: finisher/K.O. slow-mo (offline only), white flash, boom, rumble (feel.ts). */
 const feel = new Feel();
-feel.padFor = (i) => (setup.mode === 'online' ? (i === online.side ? bindings()[0].gamepad : null) : cpus[i] ? null : bindings()[i]?.gamepad ?? null);
+const rumbleSeat = (b?: DeviceBinding) => (b?.gamepad === 'any' ? 0 : b?.gamepad ?? null);
+feel.padFor = (i) => (setup.mode === 'online' ? (i === online.side ? rumbleSeat(bindings()[0]) : null) : cpus[i] ? null : rumbleSeat(bindings()[i]));
 
 function bindings(): DeviceBinding[] {
-  if (setup.mode === 'ffa') return ffaHuman.map((h, i) => (i === 0 ? { keyboard: ffaHuman.some((x, k) => k > 0 && x) ? [0] : [0, 1], gamepad: 0, touch: true } : h ? { keyboard: [], gamepad: i, touch: false } : { keyboard: [], gamepad: null, touch: false }));
-  if (setup.mode !== 'versus' && !(setup.mode === 'tag' && setup.tagVs === 'versus')) return [{ keyboard: [0, 1], gamepad: 0, touch: true }, { keyboard: [], gamepad: null, touch: false }];
+  if (setup.mode === 'ffa') return ffaHuman.map((h, i) => (i === 0 ? { keyboard: ffaHuman.some((x, k) => k > 0 && x) ? [0] : [0, 1], gamepad: ffaHuman.some((x, k) => k > 0 && x) ? 0 : 'any', touch: true } : h ? { keyboard: [], gamepad: i, touch: false } : { keyboard: [], gamepad: null, touch: false }));
+  if (setup.mode !== 'versus' && !(setup.mode === 'tag' && setup.tagVs === 'versus')) return [{ keyboard: [0, 1], gamepad: 'any', touch: true }, { keyboard: [], gamepad: null, touch: false }];
   return [{ keyboard: [0], gamepad: 0, touch: true }, { keyboard: [1], gamepad: 1, touch: false }];
 }
 
@@ -687,7 +688,7 @@ function startMatch(withIntro = true, seed?: number) {
     : [skinDef(charById(setup.p1), setup.alts[0]), arcadeOppDef() ?? skinDef(charById(setup.p2), setup.alts[1])];
   if (setup.mode === 'ffa' || setup.mode === 'tag') withIntro = false; // the fight intro is a one-on-one
   if (partyCfg) ffaHuman = [0, 1, 2, 3].map((i) => (partyCfg!.owners[i] ?? -1) >= 0);
-  else if (setup.mode === 'ffa') { const pads = connectedPads(); ffaHuman = [0, 1, 2, 3].map((i) => i === 0 || pads.includes(i)); }
+  else if (setup.mode === 'ffa') { const pads = connectedPads(); padSeatsCompact(); ffaHuman = [0, 1, 2, 3].map((i) => i === 0 || i < pads.length); }
   if (arena.layout !== setup.arena) arena.setLayout(setup.arena);
   arenaView(setup.arena);
   // Camera collision against this arena's buildings and solids (built once per layout, cached by the arena;
@@ -827,7 +828,7 @@ const party = new Party({
   sample: () => {
     if (!match) return emptyRaw();
     if (party.members[party.seat]?.spec || party.seat < 0) return emptyRaw();
-    const raw = readDevices({ keyboard: [0, 1], gamepad: 0, touch: true });
+    const raw = readDevices({ keyboard: [0, 1], gamepad: 'any', touch: true });
     // Pause opens this player's menu only; the match keeps running for everyone (this player stands still).
     const pz = raw.pause && !partyPausePrev; partyPausePrev = raw.pause;
     if (pz && screen === 'none' && !match.ended) { showScreen('pause'); return emptyRaw(); }
@@ -2202,6 +2203,7 @@ function pollMapBumpers() {
   bumperPrev = now;
 }
 function menuInput(dtMs: number) {
+  if (screen === 'start' || screen === 'title' || screen === 'select' || screen === 'map') padSeatsCompact();
   // Controllers drive an on-screen arrow cursor; the keyboard keeps step-by-step focus navigation.
   if (screen === 'start') { hidePadCursor(); pollStartPads(); endInputRead(); return; }
   startPadPrev = true;
@@ -2241,13 +2243,12 @@ function menuInput(dtMs: number) {
   endInputRead();
 }
 
-window.addEventListener('gamepadconnected', (e) => { toast(`Controller ${((e as GamepadEvent).gamepad?.index ?? 0) + 1} connected`); vsAutoSwitch(); if (screen === 'title' || screen === 'start' || screen === 'select' || screen === 'map') rerender(); });
-window.addEventListener('gamepaddisconnected', (e) => {
-  const idx = (e as GamepadEvent).gamepad.index;
-  toast(`Controller ${idx + 1} disconnected`);
+window.addEventListener('gamepadconnected', () => { toast(connectedPads().length > 1 ? `${connectedPads().length} controllers connected` : 'Controller connected'); vsAutoSwitch(); if (screen === 'title' || screen === 'start' || screen === 'select' || screen === 'map') rerender(); });
+window.addEventListener('gamepaddisconnected', () => {
+  toast('Controller disconnected');
   if (vsAutoSwitch() && (screen === 'select' || screen === 'map')) rerender();
   // A human player's pad dropped mid-bout: pause so nobody loses to a dead controller.
-  if (match && !paused && !match.ended && (idx === 0 || (idx === 1 && setup.mode === 'versus'))) { paused = true; showScreen('pause'); }
+  if (match && !paused && !match.ended && (padSlot(0) < 0 || (padSlot(1) < 0 && setup.mode === 'versus'))) { paused = true; showScreen('pause'); }
 });
 let toastT = 0;
 function toast(msg: string) {

@@ -1830,6 +1830,36 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       info: `ticks ${hsA.length}/${hsB.length} firstDiff=${diff} end ${endA}/${endB} slowmos=${feel.stats.slowmos} minScale=${minScale.toFixed(2)} slowFrames=${slowFrames}/${frames} flash=${maxFlash.toFixed(2)}` };
   });
 
+  await check('Controller slots: the only pad plays as player 1 from any browser slot, two pads keep their seats when one drops, a custom setup keeps A/B in menus', async () => {
+    const I = await import('/src/input.ts');
+    const real = Object.getOwnPropertyDescriptor(navigator, 'getGamepads');
+    const pad = (index, down = []) => ({ index, id: 'Test Pad (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', mapping: 'standard', connected: true, timestamp: 1, axes: [0.9, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) });
+    let pads = [];
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    const read = (seat) => I.readDevices({ keyboard: [], gamepad: seat, touch: false });
+    const only = [];
+    try {
+      for (const slot of [0, 1, 4]) { pads = [null, null, null, null, null]; I.padSeatsCompact(); pads[slot] = pad(slot, [2]); const r = read(0); only.push(r.down.attack && r.mx > 0.5 && read(1).mx === 0); }
+      pads = [null, pad(1), null, pad(3, [2])];
+      only.push(I.readDevices({ keyboard: [], gamepad: 'any', touch: false }).down.attack); // one player: any pad plays
+      pads = []; I.padSeatsCompact();
+      pads = [null, pad(1, [2]), null, pad(3, [0])];
+      const two = read(0).down.attack && !read(0).down.jump && read(1).down.jump;
+      pads = [null, null, null, pad(3, [0])];
+      const kept = read(0).mx === 0 && read(1).down.jump;
+      pads = [null, null, pad(2, [2]), pad(3, [0])];
+      const back = read(0).down.attack && read(1).down.jump;
+      pads = [null, null, null, pad(3, [0])]; I.padSeatsCompact();
+      const compact = read(0).down.jump;
+      const g = pad(0);
+      I.saveBinding(g.id, { attack: [{ b: 2 }], jump: [{ b: 0 }] });
+      const mb = I.menuButtons(g);
+      I.saveBinding(g.id, null);
+      const menu = mb.confirm[0].b === 0 && mb.back[0].b === 1;
+      return { pass: only.every(Boolean) && two && kept && back && compact && menu, info: `slots ${only} two ${two} kept ${kept} back ${back} compact ${compact} menu ${menu}` };
+    } finally { if (real) Object.defineProperty(navigator, 'getGamepads', real); else delete navigator.getGamepads; I.padSeatsCompact(); }
+  });
+
   await check('Rumble: only the human pad involved buzzes (light hit < launch < K.O.), nothing for CPU sides or with Vibration off', async () => {
     const G = T.G;
     const fm = await import('/src/feel.ts');

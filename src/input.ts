@@ -288,7 +288,8 @@ export function bindingFor(gp: Gamepad): PadBinding {
 /** Menu confirm/back for a pad: A/B on Xbox; on GameCube, A (attack) confirms and B (jump) goes back. */
 export function menuButtons(gp: Gamepad): { confirm: PadSrc[]; back: PadSrc[] } {
   const bd = bindingFor(gp);
-  if (padLayout === 'gamecube' || gp.mapping !== 'standard' || getBinding(gp.id)) return { confirm: bd.attack ?? [{ b: 0 }], back: bd.jump ?? [{ b: 1 }] };
+  // Only raw GameCube adapters number A and B differently. A custom setup is for fights: it never moves the menu's A and B.
+  if (gp.mapping !== 'standard' && isGameCubePad(gp)) return { confirm: bd.attack ?? [{ b: 0 }], back: bd.jump ?? [{ b: 1 }] };
   return { confirm: [{ b: 0 }], back: [{ b: 1 }] };
 }
 export function padSrcDown(gp: Gamepad, srcs: PadSrc[] | undefined) { return !!srcs && srcs.some((s) => srcDown(gp, s)); }
@@ -481,14 +482,16 @@ export function installTouch(root: HTMLElement) {
 // ---------------------------------------------------------------- player binding
 export interface DeviceBinding {
   keyboard: number[]; // layout indices
-  gamepad: number | null;
+  /** Player seat whose pad plays, 'any' = every connected pad (one person on this machine), null = none. */
+  gamepad: number | 'any' | null;
   touch: boolean;
 }
 
 export function readDevices(bind: DeviceBinding): RawState {
   const out = emptyRaw();
   for (const k of bind.keyboard) readKeyboard(k, out);
-  if (bind.gamepad !== null) readGamepad(bind.gamepad, out);
+  if (bind.gamepad === 'any') for (const s of connectedPads()) readGamepad(s, out);
+  else if (bind.gamepad !== null) { const slot = padSlot(bind.gamepad); if (slot >= 0) readGamepad(slot, out); }
   if (bind.touch) {
     out.mx += touchState.mx;
     out.my += touchState.my;
@@ -499,6 +502,19 @@ export function readDevices(bind: DeviceBinding): RawState {
   if (l > 1) { out.mx /= l; out.my /= l; }
   return out;
 }
+
+// The browser's slot number is not the player number: Chrome can put the only pad in slot 2 or 5 (Bluetooth, reconnects).
+// Each connected pad takes a seat (0 = player 1). A pad that drops out leaves its seat open for the next one to connect,
+// so player 2's pad never turns into player 1's during a fight; menus close the gaps (padSeatsCompact).
+let seats: number[] = []; // slot per seat, -1 = open
+function syncSeats() {
+  const on = connectedPads();
+  seats = seats.map((s) => (on.includes(s) ? s : -1));
+  for (const s of on) if (!seats.includes(s)) { const i = seats.indexOf(-1); if (i >= 0) seats[i] = s; else seats.push(s); }
+}
+export function padSeatsCompact() { syncSeats(); seats = seats.filter((s) => s >= 0); }
+/** The browser slot of player `seat`'s pad, -1 when it has none. */
+export function padSlot(seat: number): number { syncSeats(); return seats[seat] ?? -1; }
 
 export function connectedPads(): number[] {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];

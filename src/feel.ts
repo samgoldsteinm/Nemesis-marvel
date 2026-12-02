@@ -1,4 +1,5 @@
 import type { FeelEvent, Match } from './match';
+import { padSlot } from './input';
 import { sfx } from './audio';
 
 // Combat feel that lives outside the simulation: finisher / final K.O. slow-mo, the white flash frame,
@@ -35,11 +36,11 @@ export function setVibration(on: boolean) {
   if (on) rumblePad(0, RUMBLE.light); // a little confirmation buzz on the first pad
 }
 
-/** Low-level: rumble one pad by navigator.getGamepads() index. Returns true if an actuator took it. */
+/** Low-level: rumble player `index`'s pad (its seat, see input.ts padSlot). Returns true if an actuator took it. */
 export function rumblePad(index: number, r: Rumble): boolean {
   if (!vibrationOn) return false;
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  const gp = pads[index] as (Gamepad & { vibrationActuator?: any; hapticActuators?: any[] }) | null;
+  const gp = pads[padSlot(index)] as (Gamepad & { vibrationActuator?: any; hapticActuators?: any[] }) | null;
   if (!gp || !gp.connected) return false;
   try {
     const va = gp.vibrationActuator;

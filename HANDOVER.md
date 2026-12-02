@@ -269,9 +269,12 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 | 12-02 | **Menus and HUD grow on big monitors** (user): `fitView()` sets `--ui` (window size against 1300x740, 1 to 4; always 1 on touch screens) and index.html zooms the menus, popups and fight HUD by it; full-window screens keep their layout. Health bars are 35% of the window wide and thicker on PC. Inside zoomed elements divide vw/vh by `--ui`. |
 | 12-02 | **No © lines and no originality remarks** (user) in the game, pages, exe details or store listing. Third-party licence texts stay. Keep both out of new text. |
 | 12-02 | **/download points at breakline-releases** (the RELEASES_TOKEN upload works since build 10): breakline-game can go private without breaking downloads. The token expires; a failing "Publish to the public releases repo" step means it needs replacing. |
+| 12-02 | **Any controller slot works** (user): pads take player seats (`padSlot`, input.ts) instead of fixed browser slots; alone or online every connected pad plays (`gamepad: 'any'`); up to four pads in free-for-all. A custom setup no longer moves A/B in menus. Toasts say how many controllers are connected, not the slot. New check. |
 
 ## 5. Problems we hit and how they were fixed (don't repeat these)
 - Still intermittent (seen 12-01, passed on rerun, no sim change involved): the Survival check's multi-hit part and the Tag replay's end checksum. Rerun with `ONLY=...` before chasing them.
+- Seen once 12-02 (CPU vs CPU, ember vs tether, 2 lives; passed on 4 reruns): "Results keep every life" failed because a life ended by finisher with 0 hits and 0 damage that round. Possibly a finisher carrying over into the next life; not chased yet.
+- 12-02: the Tag replay end checksum still fails now and then (about 1 in 6, also on the commit before the controller change): a real replay mismatch, not chased yet.
 - Five fighter voices used Piper models trained on non-commercial / research-only recordings (lessac, ryan, hfc_male, hfc_female, and kusal fine-tuned from lessac): fine for a free web game, not for a paid app. Re-recorded with commercial-safe models. Before adding a voice, read its MODEL_CARD **and** the base model it was fine-tuned from; add it to `public/voices/LICENSE.txt` and `src/credits.ts`.
 
 **Rendering / visuals**
@@ -354,6 +357,7 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 
 **Controllers**
 - Browsers report GameCube adapters with non-standard button numbers (mapping ''), so a GameCube R press may never reach "power"; that's why Rage "didn't work". Keep `RAW_GC` + the setup screen; analog triggers may be axes that rest at -1 (deflection measured from rest).
+- A browser's gamepad index is not a player number: Chrome put the only (Bluetooth Xbox) pad in slot 2 and slot 5, and fights read slot 1 only, so menus worked and fights ignored it. Always go through `padSlot(seat)`.
 - Authored text uses Xbox names; `layoutText()` rewrites them for GameCube at render time. Don't run it over keyboard keys (WASD's "A").
 
 **Voices**
