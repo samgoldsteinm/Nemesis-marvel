@@ -3,5 +3,23 @@
   "framework": "vite",
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/pc",
+      "destination": "/pc.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/download",
+      "destination": "https://github.com/samgoldsteinm/nemesis-marvel/releases/download/pc/Breakline-Windows.zip",
+      "permanent": false
+    },
+    {
+      "source": "/download/windows",
+      "destination": "https://github.com/samgoldsteinm/nemesis-marvel/releases/download/pc/Breakline-Windows.zip",
+      "permanent": false
+    }
+  ]
 }

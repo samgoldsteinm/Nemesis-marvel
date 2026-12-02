@@ -25,7 +25,8 @@ npm run pack             # out/Breakline/Breakline.exe and out/Breakline-Windows
 
 `.github/workflows/pc.yml` does the same on a GitHub Windows machine for every push that changes the game, starts the
 .exe once, and replaces `Breakline-Windows.zip` on the `pc` release. The download page is `public/pc.html`
-(https://breakline.live/pc.html).
+(https://breakline.live/pc; the button goes through https://breakline.live/download, a redirect in
+`vercel.json` to the release file, so the link can change without touching the page).
 
 ## Steam later
 
