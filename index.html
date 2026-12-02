@@ -576,9 +576,9 @@
   .zoomctl.compact .zbtn { min-width: 44px; min-height: 44px; font-size: 20px; padding: 0; }
   .zoomctl .zval { font: 700 14px system-ui; min-width: 44px; text-align: right; color: var(--ink); }
   /* online start-up / stall overlay */
-  #netwait { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center; pointer-events: none; }
+  #netwait { position: fixed; inset: 0; z-index: 61; display: none; align-items: center; justify-content: center; pointer-events: none; }
   #netwait.on { display: flex; }
-  #netwait.dim { background: radial-gradient(ellipse at center, rgba(11,7,16,.72), rgba(11,7,16,.94)); }
+  #netwait.dim { background: radial-gradient(ellipse at center, rgba(11,7,16,.2), rgba(11,7,16,.6)); }
   #netwait .nw-box { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: min(92vw, 520px); padding: 14px 20px; border-radius: 14px; background: var(--panel); border: 1px solid var(--edge); box-shadow: 0 10px 40px rgba(0,0,0,.5); pointer-events: auto; }
   #netwait .nw-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   #netwait b { font-family: var(--display); font-weight: 400; font-size: 22px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink); }
@@ -1410,8 +1410,22 @@
   .rw-tab td img { width: 24px; height: 24px; object-fit: cover; } .rw-tab tr.fav td { color: #ffc93a; } .rw-tab em { font-style: normal; font-size: 11px; }
   @media (max-width: 700px) { .rw-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rw-cols { grid-template-columns: 1fr; } }
   @media (orientation: landscape) and (max-height: 560px) { .rw-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } .rw-tile b { font-size: 18px; } .rw-row { padding: 6px 10px; } }
-  .warm-load { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: #05090b; color: #dff6f2; font: 700 22px Rajdhani, sans-serif; letter-spacing: 1px; }
-  .warm-load.on { display: flex; }
+  /* Loading cinematic: three stills of the arena, each a slow camera move, cutting every 0.9 s. */
+  .warm-load { position: fixed; inset: 0; z-index: 60; display: none; overflow: hidden; background: #05090b; color: #fff; }
+  .warm-load.on { display: block; }
+  .warm-load img { position: absolute; left: -4%; top: -4%; width: 108%; height: 108%; object-fit: cover; opacity: 0; filter: brightness(1.5); will-change: transform, opacity; }
+  .warm-load.on img { animation: wl-cut 2.7s linear infinite, wl-pan0 2.7s linear infinite; }
+  .warm-load.on img.s1 { animation: wl-cut 2.7s linear -1.8s infinite, wl-pan1 2.7s linear -1.8s infinite; }
+  .warm-load.on img.s2 { animation: wl-cut 2.7s linear -0.9s infinite, wl-pan2 2.7s linear -0.9s infinite; }
+  @keyframes wl-cut { 0%, 33.4% { opacity: 1; } 33.5%, 100% { opacity: 0; } }
+  @keyframes wl-pan0 { from { transform: scale(1.12) translateX(-2%); } 34%, to { transform: scale(1.02) translateX(1%); } }
+  @keyframes wl-pan1 { from { transform: scale(1.04) translateX(2.4%); } 34%, to { transform: scale(1.06) translateX(-2.4%); } }
+  @keyframes wl-pan2 { from { transform: scale(1) translateY(1%); } 34%, to { transform: scale(1.12) translateY(-1%); } }
+  .warm-load::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#000 0 9%, transparent 9% 45%, rgba(0,0,0,.65) 91%, #000 91%); }
+  .wl-txt { position: absolute; z-index: 1; left: max(5vw, env(safe-area-inset-left)); bottom: 13%; text-shadow: 0 3px 14px #000; }
+  .wl-txt b { display: block; font-family: var(--display); font-weight: 400; font-size: clamp(30px, 6.2vw, 84px); line-height: 1; letter-spacing: .03em; text-transform: uppercase; }
+  .wl-txt small { display: block; margin-top: 8px; font: 600 clamp(13px, 1.5vw, 20px) var(--cond); letter-spacing: .22em; text-transform: uppercase; color: #cfe; animation: wl-blink 1.1s ease-in-out infinite alternate; }
+  @keyframes wl-blink { from { opacity: 1; } to { opacity: .45; } }
   .fps-tag { position: fixed; bottom: 2px; left: 50%; transform: translateX(-50%); z-index: 70; display: none; padding: 1px 8px; background: #000a; color: #9fe; font: 12px monospace; pointer-events: none; }
   .fps-tag.on { display: block; }
 </style>

@@ -634,7 +634,7 @@ export function buildLab(a: Arena) {
   merged(s, red, glow(0xff2a3a), false);
   cover(a, 0, RZ, 3.0, 3.0, WH);
   const core = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 6, 16, 1, true), std({ color: 0x100808, emissive: 0xff3040, emissiveIntensity: 1.1, side: THREE.DoubleSide }));
-  core.position.set(0, 4, RZ + 1.0); s.add(core);
+  core.position.set(0, 4, RZ + 1.15); s.add(core); // standing proud of the column: its front sat exactly on the column's surface and flickered
   lamp(a, 0xff3a4a, 22, 16, [0, 4, RZ + 2.4]);
   lamp(a, 0x3affd8, 18, 20, [0, 3, 2]);
   // Tesla coil (cover; arcs crackle), catwalk gantry overhead (anchors), ceiling spotlights.

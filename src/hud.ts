@@ -128,6 +128,8 @@ export class HUD {
     this.sub = root.querySelector('.hud-sub') as HTMLElement;
   }
 
+  /** The badge on each portrait: P1 / P2, or CPU for a fighter nobody is playing. */
+  setTags(tags: string[]) { this.panels.forEach((p, i) => { (p.querySelector('.por .tag') as HTMLElement).textContent = tags[i] ?? `P${i + 1}`; }); }
   setNames(m: Match, controllers: string[]) {
     // Two panels (a free-for-all uses its own HUD, ffa.ts; 2v2 Tag shows the fighters on the floor).
     this.ctl = controllers;

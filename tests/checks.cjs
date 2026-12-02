@@ -1721,7 +1721,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const pass = eloOk && done && voidOk && seasonOk && lifeOk && lbOk && devOk;
     return { pass, info: `elo ${eloOk} · two reports → done ${done} (forged id refused) · mismatch → void ${voidOk} · seasons/tiers/band ${seasonOk} · lifetime ${lifeOk} · leaderboard ${lbOk} · dev service ${devOk}` };
   });
-  await check('Versus: one menu entry; the CPU by default, Player 2 when a second controller is connected (switches live while picking), the Opponent toggle overrides', async () => {
+  await check('Versus: one menu entry; the CPU by default, Player 2 when a second controller is connected (switches live while picking, Tag too) and stays Player 2 whatever the toggle says', async () => {
     const G = T.G;
     const real = navigator.getGamepads;
     const pad = (i) => ({ index: i, connected: true, id: 'test pad', buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0], mapping: 'standard' });
@@ -1735,10 +1735,12 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       pads = [pad(0), pad(1)]; window.dispatchEvent(new Event('gamepadconnected')); const p2 = G.setup.mode === 'versus';
       pads = [pad(0)]; window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: { index: 1 } })); const back = G.setup.mode === 'cpu';
       pads = [pad(0), pad(1)]; G.act('title'); G.act('vs'); const p2start = G.setup.mode === 'versus';
-      G.act('vsopp', 'cpu'); window.dispatchEvent(new Event('gamepadconnected')); const override = G.setup.mode === 'cpu';
+      G.act('vsopp', 'cpu'); window.dispatchEvent(new Event('gamepadconnected')); const override = G.setup.mode === 'versus';
+      G.act('title'); G.act('tag'); const tag2 = G.setup.tagVs === 'versus';
+      pads = [pad(0)]; window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: { index: 1 } })); const tag1 = G.setup.tagVs === 'cpu';
       G.act('title');
-      const pass = one && cpu && p2 && back && p2start && override;
-      return { pass, info: `one entry ${one} · 1 pad → CPU ${cpu} · pad 2 connects → P2 ${p2} · leaves → CPU ${back} · 2 pads at start → P2 ${p2start} · toggle overrides ${override}` };
+      const pass = one && cpu && p2 && back && p2start && override && tag2 && tag1;
+      return { pass, info: `one entry ${one} · 1 pad → CPU ${cpu} · pad 2 connects → P2 ${p2} · leaves → CPU ${back} · 2 pads at start → P2 ${p2start} · toggle ignored ${override} · tag 2 pads → P2 ${tag2}, 1 pad → CPU ${tag1}` };
     } finally { navigator.getGamepads = real; }
   });
 
