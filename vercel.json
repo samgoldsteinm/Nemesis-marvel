@@ -13,12 +13,12 @@
   "redirects": [
     {
       "source": "/download",
-      "destination": "https://github.com/samgoldsteinm/breakline-game/releases/download/pc/Breakline-Windows.zip",
+      "destination": "https://github.com/samgoldsteinm/breakline-releases/releases/download/pc/Breakline-Windows.zip",
       "permanent": false
     },
     {
       "source": "/download/windows",
-      "destination": "https://github.com/samgoldsteinm/breakline-game/releases/download/pc/Breakline-Windows.zip",
+      "destination": "https://github.com/samgoldsteinm/breakline-releases/releases/download/pc/Breakline-Windows.zip",
       "permanent": false
     }
   ]

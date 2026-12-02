@@ -268,6 +268,7 @@ RT/RB power modifier. Internally the actions are still named attack/jump/grab/gu
 | 12-02 | **Repo renamed** (user): nemesis-marvel is now `samgoldsteinm/breakline-game` (GitHub forwards the old address as long as no new repo takes the old name). vercel.json, package.json and the git remote use the new name; the local folder keeps its old name. |
 | 12-02 | **Menus and HUD grow on big monitors** (user): `fitView()` sets `--ui` (window size against 1300x740, 1 to 4; always 1 on touch screens) and index.html zooms the menus, popups and fight HUD by it; full-window screens keep their layout. Health bars are 35% of the window wide and thicker on PC. Inside zoomed elements divide vw/vh by `--ui`. |
 | 12-02 | **No © lines and no originality remarks** (user) in the game, pages, exe details or store listing. Third-party licence texts stay. Keep both out of new text. |
+| 12-02 | **/download points at breakline-releases** (the RELEASES_TOKEN upload works since build 10): breakline-game can go private without breaking downloads. The token expires; a failing "Publish to the public releases repo" step means it needs replacing. |
 
 ## 5. Problems we hit and how they were fixed (don't repeat these)
 - Still intermittent (seen 12-01, passed on rerun, no sim change involved): the Survival check's multi-hit part and the Tag replay's end checksum. Rerun with `ONLY=...` before chasing them.
