@@ -738,6 +738,13 @@
   @media (max-height: 430px) { #touch .tpad { --tscale: .82; } #touch .tstick { width: 108px; height: 108px; margin: -54px 0 0 -54px; } }
   @media (max-height: 380px) { #touch .tpad { --tscale: .74; } }
   @media (orientation: portrait) { #touch .tpad { --tscale: .8; } #touch .tzone { width: 50%; top: 35%; } }
+  /* Tablets (iPad landscape, 744–1032 px tall): bigger buttons and stick so they're as easy to hit as on a phone. */
+  @media (pointer: coarse) and (min-height: 700px) and (orientation: landscape) {
+    #touch .tpad { --tscale: 1.3; }
+    #touch .tstick { width: 156px; height: 156px; margin: -78px 0 0 -78px; }
+    #touch .tstick.rest { left: calc(max(24px, env(safe-area-inset-left)) + 96px); top: calc(100% - max(24px, env(safe-area-inset-bottom)) - 96px); }
+    #touch .tknob { width: 68px; height: 68px; margin: -34px 0 0 -34px; }
+  }
   /* ---------------- HUD */
   #hud { font-weight: 700; }
   .hud-p { position: absolute; top: max(10px, env(safe-area-inset-top)); display: flex; gap: 6px; align-items: flex-start; width: min(320px, 42vw); }
@@ -1091,6 +1098,8 @@
   .home-opts .pill.focus { color: #ffc93a; border-color: #ffc93a; outline: none !important; }
   .home-copy { font: 500 11px var(--cond); letter-spacing: .2em; color: #4d5a5a; white-space: nowrap; }
   @media (max-width: 1100px) { .home { --gapW: 40%; } .home-opts .pill.static { display: none; } }
+  /* Tablets (iPad): no keyboard hint on a touch screen; a connected controller still shows. */
+  @media (pointer: coarse) { .home-opts .pill.static.kb { display: none; } }
   @media (orientation: landscape) and (max-height: 560px) {
     .home { --gapW: 42%; --bandT: 10%; --bandB: 12%; }
     .home { --slant: 11vh; }

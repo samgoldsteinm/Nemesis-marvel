@@ -1499,7 +1499,7 @@ function renderTitle() {
           <button class="pill" data-nav data-act="settings"><i class="pi">⚙</i> Settings</button>
           ${desktop ? '<button class="pill" data-nav data-act="quit-app"><i class="pi">⏻</i> Quit</button>' : ''}
           ${!NATIVE && !matchMedia('(pointer: coarse)').matches ? '<a class="pill" data-nav href="pc.html" target="_blank" rel="noopener"><i class="pi">🖥</i> Get it for PC</a>' : ''}
-          <span class="pill static">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: ' + ['up', 'left', 'down', 'right'].map((x) => keyName(kbKey(0, x as KbSlot))).join('') + ' + ' + (['attack', 'jump', 'grab', 'guard', 'mobility', 'power'] as const).map((a) => keyName(kbKey(0, a))).join(' ')}</span>
+          <span class="pill static${pads ? '' : ' kb'}">${pads ? pads + ' controller' + (pads > 1 ? 's' : '') + ' connected' : 'Keyboard: ' + ['up', 'left', 'down', 'right'].map((x) => keyName(kbKey(0, x as KbSlot))).join('') + ' + ' + (['attack', 'jump', 'grab', 'guard', 'mobility', 'power'] as const).map((a) => keyName(kbKey(0, a))).join(' ')}</span>
         </div>
         <span class="home-copy">© 2026 BREAKLINE</span>
       </div>

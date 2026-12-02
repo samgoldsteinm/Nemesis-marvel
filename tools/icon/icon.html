@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- The app icon, drawn at full size (1024×1024) so it stays sharp. Rendered to PNG by tools/icon/render.cjs.
+     Same design as public/icons/icon-512.png: chrome italic "B" with a red laser slash on dark teal/red streaks. -->
+<html><head><meta charset="utf-8"><style>
+@font-face { font-family: 'Anton'; src: url('../../public/fonts/anton-latin-400-normal.woff2') format('woff2'); }
+html, body { margin: 0; width: 1024px; height: 1024px; overflow: hidden; background: #071514 }
+.icon { position: relative; width: 1024px; height: 1024px; overflow: hidden;
+  background:
+    radial-gradient(60% 50% at 78% 88%, rgba(190, 40, 60, .55), transparent 70%),
+    radial-gradient(70% 60% at 30% 10%, rgba(40, 120, 110, .35), transparent 70%),
+    linear-gradient(160deg, #0d3330 0%, #0a2220 45%, #1a1416 100%); }
+/* soft vertical streaks, slightly slanted */
+.streaks { position: absolute; inset: -20%; transform: rotate(9deg);
+  background: repeating-linear-gradient(90deg,
+    rgba(255,255,255,0) 0 70px, rgba(255,255,255,.035) 70px 150px, rgba(0,0,0,.12) 150px 200px, rgba(255,255,255,0) 200px 260px); }
+.vignette { position: absolute; inset: 0; background: radial-gradient(85% 85% at 50% 50%, transparent 55%, rgba(0,0,0,.45)); }
+.b { position: absolute; left: 0; right: 0; top: 50%; transform: translate(12px, -50%) skewX(-12deg);
+  text-align: center; font-family: Anton, Impact, sans-serif; font-size: 790px; line-height: 1; }
+.b span { position: relative; display: inline-block }
+/* black outline under the chrome fill */
+.b .edge { position: absolute; inset: 0; color: #050505; -webkit-text-stroke: 34px #050505; }
+.b .fill { position: relative;
+  background: linear-gradient(180deg, #ffffff 0%, #e8ecef 22%, #b9c0c6 46%, #7e868d 50%, #d9dde0 54%, #f4f6f7 78%, #c9ced2 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* the laser */
+.laser { position: absolute; left: 80px; top: 548px; width: 860px; height: 26px; border-radius: 13px;
+  transform: rotate(-13deg); transform-origin: 50% 50%;
+  background: linear-gradient(180deg, #ff6b7a, #fff2f3 45%, #fff 50%, #ff6b7a 60%, #ff2a44);
+  box-shadow: 0 0 18px 6px rgba(255, 40, 70, .85), 0 0 60px 22px rgba(255, 30, 60, .45), 0 0 140px 40px rgba(255, 30, 60, .2); }
+.laser::before, .laser::after { content: ""; position: absolute; top: 0; bottom: 0; width: 120px; }
+.laser::before { left: 0; background: linear-gradient(90deg, #1a0d10, transparent); border-radius: 13px 0 0 13px; opacity: .0 }
+</style></head><body>
+<div class="icon">
+  <div class="streaks"></div>
+  <div class="vignette"></div>
+  <div class="b"><span><span class="edge">B</span><span class="fill">B</span></span></div>
+  <div class="laser"></div>
+</div>
+</body></html>
