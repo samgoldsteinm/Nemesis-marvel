@@ -86,12 +86,38 @@ function buildGraph(c: Ctx): Graph {
   return { out, sfx, music, duck, voice, verb, verbIn, crunch, crunchIn, noise, curve, softCurve };
 }
 
+/** The device refuses sound so far (a browser before the first tap): effects then would all pile up and play at once later. */
+function asleep() { return !!live && ctx === live && live.state !== 'running' && !(navigator as any).userActivation?.isActive; }
+/** Set once sound has played: from then on any stop that isn't ours (a call, Siri, an app switch) is undone. */
+let ranOnce = false, lastClock = -1, resting = false;
+function wake() {
+  if (live && live.state !== 'running' && live.state !== 'closed' && document.visibilityState === 'visible') void live.resume().catch(() => {});
+}
+// Out of sight on an iPhone or iPad (where 'playback' would play on behind other apps): rest, and carry on when back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { resting = false; wake(); }
+  else if (live && (navigator as any).audioSession) { resting = true; void live.suspend().catch(() => {}); }
+});
+for (const ev of ['pageshow', 'focus']) window.addEventListener(ev, wake);
+setInterval(() => {
+  if (!live || !ranOnce || resting || document.visibilityState !== 'visible') return;
+  if (live.state !== 'running') wake();
+  // iOS can say "running" with the clock stopped after an interruption: restart it.
+  else if (live.currentTime === lastClock) { const c = live; void c.suspend().then(() => c.resume()).catch(() => {}); }
+  lastClock = live.currentTime;
+}, 1500);
+
 export function initAudio() {
-  if (live) { if (live.state === 'suspended') live.resume(); if (wantMusic && !cur) startMusic(wantMusic.kind, wantMusic.variant); return; }
+  if (live) { wake(); /* not only 'suspended': iOS also has 'interrupted' */ if (wantMusic && !cur) startMusic(wantMusic.kind, wantMusic.variant); return; }
   try {
+    // iOS: play like a game or video does (the ring/silent switch doesn't mute it); sound is off only in Settings.
+    const session = (navigator as any).audioSession;
+    if (session) try { session.type = 'playback'; } catch { /* older iOS */ }
     live = new AudioContext({ latencyHint: 'interactive' });
     ctx = live;
     G = buildGraph(live);
+    live.addEventListener('statechange', () => { if (live!.state === 'running') ranOnce = true; else wake(); });
+    if (live.state === 'running') ranOnce = true; else wake();
     if (wantMusic) startMusic(wantMusic.kind, wantMusic.variant);
   } catch {
     live = null; ctx = null; G = null;
@@ -133,7 +159,7 @@ const free = (n: AudioScheduledSourceNode, ...rest: AudioNode[]) => { n.onended 
 interface ToneOpts { type?: OscillatorType; detune?: number; attack?: number; dest?: AudioNode; send?: number; drive?: number; filter?: [BiquadFilterType, number, number?, number?]; curve?: 'exp' | 'lin' }
 /** An enveloped oscillator gliding f0 -> f1. */
 function tone(t: number, f0: number, f1: number, dur: number, vol: number, o: ToneOpts = {}) {
-  if (!ctx || !G || (!sfxOn && !o.dest)) return;
+  if (!ctx || !G || (!sfxOn && !o.dest) || (!o.dest && asleep())) return;
   if (o.dest && !musicOn && o.send) o = { ...o, send: 0 }; // music's reverb send skips the music bus
   const osc = ctx.createOscillator();
   osc.type = o.type ?? 'sine';
@@ -167,7 +193,7 @@ function tone(t: number, f0: number, f1: number, dur: number, vol: number, o: To
 interface NoiseOpts { dest?: AudioNode; send?: number; drive?: number; f1?: number; attack?: number; rate?: number }
 /** An enveloped, filtered noise burst (filter can sweep freq -> f1). */
 function noise(t: number, dur: number, type: BiquadFilterType, freq: number, q: number, vol: number, o: NoiseOpts = {}) {
-  if (!ctx || !G || (!sfxOn && !o.dest)) return;
+  if (!ctx || !G || (!sfxOn && !o.dest) || (!o.dest && asleep())) return;
   if (o.dest && !musicOn && o.send) o = { ...o, send: 0 }; // music's reverb send skips the music bus
   const src = ctx.createBufferSource();
   src.buffer = G.noise;
@@ -684,9 +710,12 @@ const SONGS: Record<string, Song> = {
 let cur: Track | null = null;
 let timer: number | null = null;
 
+let lookahead = 0.18;
+/** Schedule music further ahead while the page is busy loading, so it plays through without gaps. */
+export function musicAhead(seconds = 0.18) { lookahead = seconds; pump(); }
 function pump() {
   if (!ctx || !cur) return;
-  cur.schedule(ctx.currentTime + 0.18);
+  cur.schedule(ctx.currentTime + lookahead);
 }
 
 /** Fight tempo per arena: the overpass and lab drive harder, the archive and market drag. */

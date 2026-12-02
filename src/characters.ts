@@ -468,7 +468,7 @@ const aerin: CharacterDef = {
     wingShape.lineTo(0.15, -0.35);
     wingShape.lineTo(0, 0);
     const wingGeo = new THREE.ShapeGeometry(wingShape);
-    const wingMat = new THREE.MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const wingMat = new THREE.MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending, depthWrite: false });
     const lw = new THREE.Mesh(wingGeo, wingMat);
     lw.position.set(0.08, 0.05, -0.16);
     lw.rotation.y = -0.5;

@@ -11,12 +11,6 @@ import { VFX } from './vfx';
 import { TRAITS } from './traits';
 import * as THREE from 'three';
 import { Arena, LAYOUTS, LayoutId, layoutOr, BOUNDS, SHAPE } from './arena';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
 import { FX } from './fx';
 import { VersusCamera, CamAnchor } from './camera';
 import { Match } from './match';
@@ -25,7 +19,7 @@ import { Feel, vibrationEnabled, setVibration } from './feel';
 import { CPU, Difficulty } from './ai';
 import { ROSTER, CharacterDef, charById } from './characters';
 import { EdgeTracker, installKeyboard, installTouch, readDevices, readGamepad, emptyRaw, RawState, DeviceBinding, connectedPads, padSeatsCompact, padSlot, isTouchActive, refreshTouchLabels, padLayout, setPadLayout, autoLayoutForPads, layoutText, actionLabel, getBinding, saveBinding, bindingFor, PadBinding, PadSrc, ACTIONS, keyDown, endInputRead, padActivity, noteInput, lastInputKind, setTouchContext, kbKey, keyName, setKbKey, resetKbKeys, kbCustomised, KB_SLOTS, type KbSlot } from './input';
-import { initAudio, sfx, startMusic, stopMusic, setMuted, muted, setIntensity, musicOn, sfxOn, setMusicOn, setSfxOn } from './audio';
+import { initAudio, musicAhead, sfx, startMusic, stopMusic, setMuted, muted, setIntensity, musicOn, sfxOn, setMusicOn, setSfxOn } from './audio';
 import { TUNING } from './fighter';
 import { RIM_COLOR } from './characters';
 import { renderPortraits, portraitOf, comicOf, faceOf, profileOf, bustOf } from './portraits';
@@ -36,6 +30,8 @@ import { Training, renderTrainingMenu } from './training';
 import { Tutorial } from './tutorial';
 import { Trials, renderTrialsScreen } from './trials';
 import { FfaHud, ffaLineup, renderFfaResult } from './ffa';
+import { Post } from './post';
+import { PHONE, LIGHT, eachTexture } from './gpumem';
 import { Recorder, Player, type Replay } from './replay';
 import { simRng } from './rng';
 import { bossDef } from './arcade';
@@ -74,12 +70,21 @@ const CAM_ANCHORS: Record<string, CamAnchor> = {
   foundry: { yaw: 0, pitch: 40, minDist: 7 },
   lab: { yaw: 0, pitch: 40, minDist: 6 },
 };
-/** A phone or tablet (touch + coarse pointer): don't ask for the high-performance GPU mode, and cap the render
- *  resolution a little lower (1.75× instead of 2×): runs cooler, the difference isn't visible on a phone screen. */
-const phoneGpu = (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
-const renderer = new THREE.WebGLRenderer({ antialias: window.devicePixelRatio < 2, powerPreference: phoneGpu ? 'default' : 'high-performance' });
+/** Phones: a 4-tap bilinear shadow filter instead of three's 25 samples per lit pixel (before any shader is built). */
+if (PHONE) {
+  const src = THREE.ShaderChunk.shadowmap_pars_fragment, a = src.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )'), b = src.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )');
+  if (a > 0 && b > a) THREE.ShaderChunk.shadowmap_pars_fragment = src.slice(0, a) + `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+    vec2 texel = vec2( 1.0 ) / shadowMapSize;
+    vec2 uv = shadowCoord.xy, f = fract( uv * shadowMapSize + 0.5 );
+    uv -= f * texel;
+    shadow = mix(
+      mix( texture2DCompare( shadowMap, uv, shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( texel.x, 0.0 ), shadowCoord.z ), f.x ),
+      mix( texture2DCompare( shadowMap, uv + vec2( 0.0, texel.y ), shadowCoord.z ), texture2DCompare( shadowMap, uv + texel, shadowCoord.z ), f.x ), f.y );
+    ` + src.slice(b);
+}
+const renderer = new THREE.WebGLRenderer({ antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
 renderer.localClippingEnabled = true; // wall cut-away for the anchored camera (Arena.setCutaway)
-let pixelRatio = Math.min(window.devicePixelRatio, phoneGpu ? 1.75 : 2);
+let pixelRatio = Math.min(window.devicePixelRatio, LIGHT ? 1.1 : PHONE ? 1.5 : 2);
 const minPixelRatio = Math.min(window.devicePixelRatio, 1);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -326,12 +331,12 @@ function shootArenaPreview() {
   previewCam.position.set(...sh.pos);
   previewCam.lookAt(...sh.look);
   previewCam.updateProjectionMatrix();
-  const blurOn = blurPass.enabled, flash = grade.uniforms.flash.value;
-  blurPass.enabled = false; grade.uniforms.flash.value = 0;
-  renderPass.camera = previewCam;
-  if (postOn) composer.render(); else renderer.render(scene, previewCam);
-  renderPass.camera = vcam.cam;
-  blurPass.enabled = blurOn; grade.uniforms.flash.value = flash;
+  const blurWas = post.blur, flash = grade.uniforms.flash.value;
+  post.blur = 0; grade.uniforms.flash.value = 0;
+  post.camera = previewCam;
+  if (postOn) post.render(); else renderer.render(scene, previewCam);
+  post.camera = vcam.cam;
+  post.blur = blurWas; grade.uniforms.flash.value = flash;
   const c = document.createElement('canvas');
   c.width = 640; c.height = 360;
   c.getContext('2d')!.drawImage(renderer.domElement, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, 640, 360);
@@ -342,6 +347,7 @@ function shootArenaPreview() {
     applyPalette(previewRestore);
     previewRestore = null;
   }
+  if (PHONE) arena.trim();
   menu.querySelectorAll<HTMLImageElement>(`img[data-prev="${id}"]`).forEach((img) => { img.src = url; img.classList.remove('wait'); });
 }
 
@@ -350,61 +356,11 @@ fx.vfx = new VFX(scene, '');
 const arena = new Arena(scene, fx);
 const vcam = new VersusCamera(window.innerWidth / window.innerHeight);
 // Bloom: hazy highlights on lamps, sparks, explosions and power effects. First thing dropped when slow.
-// Multisampled target so the post stack keeps antialiased edges (the canvas's own MSAA doesn't apply to it).
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(window.innerWidth * pixelRatio, window.innerHeight * pixelRatio, { type: THREE.HalfFloatType, samples: 4 }));
-const renderPass = new RenderPass(scene, vcam.cam);
-composer.addPass(renderPass);
-// Contact shadows (ambient occlusion): grounds props, fighters and buildings. Desktop by default;
-// the adaptive quality step turns it off first when frames run long.
+// Multisampled scene target, one final pass (post.ts). Motion blur only switches on for fast moves and big impacts.
 const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-if (isTouch) sun.shadow.mapSize.set(1536, 1536);
-// Motion blur (afterimage) only switches on for fast moves and big impacts.
-const blurPass = new AfterimagePass(0);
-blurPass.enabled = false;
-composer.addPass(blurPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.75, 0.5, 0.62);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
-// Colour grade in display space: desaturate, split-tone, lift blacks, vignette, grain.
-const grade = new ShaderPass({
-  uniforms: {
-    tDiffuse: { value: null }, time: { value: 0 }, sat: { value: 0.7 }, gamma: { value: 0.9 },
-    lift: { value: new THREE.Vector3(0.06, 0.08, 0.09) }, shadowTint: { value: new THREE.Vector3(0.85, 1, 1.1) }, highTint: { value: new THREE.Vector3(1, 1, 1) },
-    flash: { value: 0 }, rage: { value: 0 }, sharpen: { value: 0.55 }, vig: { value: 0.6 }, contrast: { value: 0 }, texel: { value: new THREE.Vector2(1 / (window.innerWidth * pixelRatio), 1 / (window.innerHeight * pixelRatio)) },
-  },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time, sat, gamma, flash, sharpen, rage, vig, contrast; uniform vec2 texel; uniform vec3 lift, shadowTint, highTint; varying vec2 vUv;
-    void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
-      // Light contrast-adaptive sharpen: counters the softness of bloom/AA without halos on strong edges.
-      vec3 nb = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb
-              + texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
-      vec3 detail = c - nb * 0.25;
-      float edge = clamp(1.0 - length(detail) * 3.0, 0.0, 1.0);
-      c = max(c + detail * sharpen * edge, 0.0);
-      float l = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(vec3(l), c, sat);
-      c *= mix(shadowTint, vec3(1.0), smoothstep(0.0, 0.55, l));
-      c = mix(c, c * highTint, smoothstep(0.55, 1.0, l));
-      c = lift + c * (1.0 - lift);
-      c = pow(max(c, 0.0), vec3(gamma));
-      // S-curve contrast around mid-grey (deep blacks, punchy pools), then a vignette.
-      c = mix(c, c * c * (3.0 - 2.0 * c), contrast);
-      vec2 d = vUv - 0.5;
-      c *= clamp(1.0 - dot(d, d) * vig, 0.0, 1.0);
-      float n = fract(sin(dot(vUv * vec2(1731.0, 977.0) + time * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
-      c += (n - 0.5) * 0.012;
-      // Rage grade: the whole picture goes blood-red and darker at the edges (eases in/out via the uniform).
-      float rl = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(c, vec3(rl * 1.35 + 0.03, rl * 0.32, rl * 0.26), rage * 0.6);
-      c *= 1.0 - dot(d, d) * 1.6 * rage;
-      c = mix(c, vec3(1.0), flash);
-      gl_FragColor = vec4(c, 1.0);
-    }`,
-});
-composer.addPass(grade);
-function updateTexel() { grade.uniforms.texel.value.set(1 / (window.innerWidth * pixelRatio), 1 / (window.innerHeight * pixelRatio)); }
+if (isTouch) sun.shadow.mapSize.set(LIGHT ? 1024 : 1536, LIGHT ? 1024 : 1536);
+const post = new Post(renderer, scene, vcam.cam, LIGHT ? 2 : 4, PHONE ? 0.5 : 1);
+const bloom = post.bloom, grade = { uniforms: post.uniforms };
 let bloomOn = !new URLSearchParams(location.search).has('nobloom');
 let postOn = !new URLSearchParams(location.search).has('nopost');
 const hud = new HUD(document.getElementById('hud')!);
@@ -423,6 +379,13 @@ const perfEl = document.createElement('div');
 perfEl.id = 'perf';
 perfEl.style.display = new URLSearchParams(location.search).has('perf') ? '' : 'none';
 document.getElementById('hud')!.appendChild(perfEl);
+/** Settings → Show FPS: frames per second and the current graphics level. */
+const fpsEl = document.createElement('div');
+fpsEl.className = 'fps-tag';
+document.body.appendChild(fpsEl);
+let showFps = false, fpsAt = 0, fpsN = 0;
+function setShowFps(on: boolean) { showFps = on; fpsEl.classList.toggle('on', on); try { localStorage.setItem('bl.fps', on ? '1' : '0'); } catch { /* */ } }
+try { if (localStorage.getItem('bl.fps') === '1') setShowFps(true); } catch { /* */ }
 
 installKeyboard();
 const touchRoot = document.getElementById('touch')!;
@@ -430,7 +393,7 @@ installTouch(touchRoot);
 
 // Grab-target markers: show what X will pick up or grapple right now.
 const markers = [a11y.playerColor(0), a11y.playerColor(1)].map((c) => {
-  const m = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 4), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 4), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
   m.rotation.x = -Math.PI / 2;
   m.visible = false;
   scene.add(m);
@@ -440,8 +403,7 @@ const markers = [a11y.playerColor(0), a11y.playerColor(1)].map((c) => {
 function fitView() {
   const w = window.innerWidth, h = window.innerHeight, aspect = w / h;
   renderer.setSize(w, h);
-  composer.setSize(w, h);
-  updateTexel();
+  post.resize();
   vcam.cam.aspect = aspect;
   // Wide landscape: the horizontal view is wider, so frame closer (fighters read bigger on phones).
   // Small screens get a little extra zoom; portrait pulls back so both fighters fit.
@@ -601,7 +563,7 @@ function compileScene(async = false): Promise<unknown> {
   // three's compile() keys every material with whatever clipping state the last draw left (it doesn't work it out per
   // material as a real draw does). The arena's static materials carry the cut-away planes, everything else none, so
   // compile in two passes with the state primed by a 1-pixel draw of a material of each kind.
-  const prev = renderer.getRenderTarget(), target = postOn ? composer.renderTarget1 : null;
+  const prev = renderer.getRenderTarget(), target = postOn ? post.target : null;
   const prime = (mat: THREE.Material) => { primeMesh.material = mat; renderer.setRenderTarget(primeRT); renderer.render(primeScene, vcam.cam); renderer.setRenderTarget(target); };
   // Each pass compiles some of the scene's children, lifted out of it for the call (three gathers lights from both
   // the compiled root and the scene: lifted out, every light counts once, as in a real draw).
@@ -639,6 +601,63 @@ function prewarmZone() {
   arena.prewarm(to, () => { applyPalette(to); try { compileScene(); } catch { /* best effort */ } });
   applyPalette(cur);
 }
+const soon = (p: Promise<unknown>, ms = 8000) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+const warmRT = new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType });
+/**
+ * Draw the whole scene once into a tiny target: everything in it uploads its buffers and textures now, solid and faded,
+ * instead of on the first frame that shows it (that was most of the breakthrough freeze).
+ */
+function warmDraw() {
+  const prev = renderer.getRenderTarget(), culled: THREE.Object3D[] = [];
+  scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+  try {
+    renderer.setRenderTarget(postOn ? warmRT : null);
+    arena.forceFade(true); renderer.render(scene, vcam.cam);
+    arena.forceFade(false); renderer.render(scene, vcam.cam);
+    eachTexture(scene, (t) => { if (t.image) renderer.initTexture(t); });
+  } catch (e) { console.warn('warm draw failed', e); }
+  finally { for (const o of culled) o.frustumCulled = true; renderer.setRenderTarget(prev); }
+}
+/** The breakthrough zone's shaders (in the background), then its buffers and textures. */
+async function warmZone(live: () => boolean) {
+  const m = match!, cur = arena.layout, to = m.breakthroughs ? BREAKTHROUGH[cur]?.to : undefined;
+  const key = `${m.fighters.map((f) => f.def.id).join()}>${to}`;
+  if (to && prewarmed !== key) {
+    prewarmed = key;
+    let job: Promise<unknown> = Promise.resolve();
+    arena.prewarm(to, () => { applyPalette(to); job = compileScene(true); });
+    applyPalette(cur);
+    await soon(job);
+    if (!live() || arena.layout !== cur) return;
+    arena.prewarm(to, () => { applyPalette(to); warmDraw(); });
+    applyPalette(cur);
+  }
+}
+/** Everything the match will show, the breakthrough zone included, made ready on the GPU without blocking the page. */
+async function warmMatch(live: () => boolean) {
+  await nextFrame(); await nextFrame(); // let the overlay paint first
+  if (!live()) return;
+  await soon(compileScene(true));
+  if (!live()) return;
+  warmDraw();
+  await warmZone(live);
+  if (!live()) return;
+  if (postOn) { const b = post.blur; post.blur = 0.5; post.render(); post.blur = b; post.render(); } // the blur shader and its buffers
+}
+/** Offline matches load behind this overlay; the fight (and its intro) starts when everything is ready. */
+const warmEl = document.createElement('div');
+warmEl.className = 'warm-load';
+warmEl.innerHTML = '<b>Loading arena…</b>';
+document.body.appendChild(warmEl);
+let warming = false, warmToken = 0, warmMatches = true;
+function endWarm() { warmToken++; if (!warming) return; warming = false; sceneWarm = true; musicAhead(); warmEl.classList.remove('on'); }
+function startWarm(then: () => void) {
+  const tok = ++warmToken, live = () => tok === warmToken && !!match;
+  musicAhead(4);
+  warming = true; sceneWarm = false; warmEl.classList.add('on');
+  warmMatch(live).catch((e) => console.warn('warm-up failed', e)).then(() => { if (!live()) return; endWarm(); acc = 0; then(); });
+}
 /**
  * Finishers play at FINISHER_PACE of normal speed (fewer sim ticks per second, the same ticks: presentation only) so
  * every move of a fighter's best sequence reads. Online play keeps real time (both sides tick in lockstep).
@@ -663,7 +682,7 @@ function showModTag() {
   modTag.textContent = on.join(' · ');
   modTag.style.display = on.length ? '' : 'none';
 }
-function endIntro() { if (intro) { intro.finish(); intro = null; } if (victory) { victory.finish(); victory = null; } victoryDone = false; }
+function endIntro() { endWarm(); if (intro) { intro.finish(); intro = null; } if (victory) { victory.finish(); victory = null; } victoryDone = false; }
 /** Victory cinematic after the final K.O. (presentational only; skipped when intros are off or for test matches). */
 let victory: VictoryCine | null = null, victoryDone = false, matchCine = false;
 let breakCine: BreakCine | null = null;
@@ -699,7 +718,9 @@ function startMatch(withIntro = true, seed?: number) {
   if (setup.mode === 'tag') match.setTag(true);
   match.breakthroughs = !practice && !survival.run;
   match.onArenaChange = (id) => { const t0 = performance.now(); arenaView(id); vcam.collider = null; startMusic('fight', id); if (online.active || party.active) netlog(`arena → ${id} (view ${Math.round(performance.now() - t0)} ms, built: ${arena.isBuilt(id)})`); };
-  prewarmZone();
+  const netMatch = setup.mode === 'online' || !!partyCfg, warm = warmMatches && !netMatch && !replayRep && !manualStep && !noRender;
+  if (!warm && !netMatch) prewarmZone();
+  arena.trim(match.breakthroughs ? BREAKTHROUGH[arena.layout]?.to : undefined);
   feel.clear(); feel.attach(match);
   if (seed !== undefined) match.restart(seed);
   match.setLives(arcade.run ? ARCADE_LIVES : survival.run || match.tag ? 1 : setup.lives);
@@ -721,7 +742,8 @@ function startMatch(withIntro = true, seed?: number) {
   startMusic('fight', setup.arena);
   setIntensity(0);
   matchCine = introsOn && withIntro;
-  if (introsOn && withIntro) intro = new FightIntro(match, vcam, introEl, voicesOn);
+  const m = match, begin = () => { if (introsOn && withIntro && match === m) intro = new FightIntro(m, vcam, introEl, voicesOn); };
+  if (warm) startWarm(begin); else begin();
 }
 
 // ------------------------------------------------------------ online play (see online.ts / netplay.ts / net.ts)
@@ -742,8 +764,8 @@ const online = new Online({
     // the intro clock ran on one side while the other was still frozen. Compile them off the critical path now,
     // behind the "Loading arena…" overlay, then draw one frame (shadow/post variants) before saying we're loaded.
     const t = performance.now();
-    await new Promise((r) => requestAnimationFrame(() => r(null))); // let the overlay paint first
-    try { await compileScene(true); } catch (e) { console.warn('compileAsync failed', e); }
+    const wm = match;
+    try { await warmMatch(() => !!match && match === wm); } catch (e) { console.warn('warm-up failed', e); }
     netlog(`shaders compiled in ${Math.round(performance.now() - t)} ms (${renderer.info.programs?.length ?? '?'} programs)`);
     sceneWarm = true;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
@@ -811,8 +833,8 @@ const party = new Party({
     showScreen('none');
   },
   warmup: async () => {
-    await new Promise((r) => requestAnimationFrame(() => r(null)));
-    try { await compileScene(true); } catch (e) { console.warn('compileAsync failed', e); }
+    const wm = match;
+    try { await warmMatch(() => !!match && match === wm); } catch (e) { console.warn('warm-up failed', e); }
     sceneWarm = true;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
     while (!vcam.collider) await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -2095,6 +2117,7 @@ function act(a: string, arg?: string) {
     case 'gfxcycle': setGfxMode(gfxMode === 'auto' ? 'quality' : gfxMode === 'quality' ? 'perf' : 'auto'); toast(`Graphics: ${gfxLabel()}`); rerender(); break;
     case 'zoomcycle': setZoom(camZoom >= ZOOM_MAX - 0.01 ? ZOOM_MIN : camZoom + 0.1); rerender(); break;
     case 'intros': introsOn = !introsOn; try { localStorage.setItem('bl.intros', introsOn ? '1' : '0'); } catch { /* */ } rerender(); break;
+    case 'showfps': setShowFps(!showFps); rerender(); break;
     case 'vibe': setVibration(!vibrationEnabled()); rerender(); break;
     case 'voices': voicesOn = !voicesOn; try { localStorage.setItem('bl.voices', voicesOn ? '1' : '0'); } catch { /* */ } rerender(); break;
   }
@@ -2263,7 +2286,15 @@ function toast(msg: string) {
   toastT = window.setTimeout(() => (t.style.opacity = '0'), 2200);
 }
 
-document.addEventListener('pointerdown', () => initAudio(), { once: false });
+// iOS only lets a finished touch (touchend / click) start sound, and stops it on calls, Siri and app switches.
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click']) document.addEventListener(ev, () => initAudio(), { capture: true, passive: true });
+// The system took the graphics context away (memory, long time in the background): three.js rebuilds it when it comes
+// back; if it doesn't, start over rather than leave a black screen.
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  try { if (PHONE) localStorage.setItem('bl.light', String(Date.now())); } catch { /* */ }
+  const t = setTimeout(() => location.reload(), 5000);
+  renderer.domElement.addEventListener('webglcontextrestored', () => clearTimeout(t), { once: true });
+});
 document.addEventListener('keydown', (e) => {
   initAudio();
   if (e.code === 'F3') { perfEl.style.display = perfEl.style.display === 'none' ? '' : 'none'; e.preventDefault(); }
@@ -2408,6 +2439,7 @@ function renderSettings() {
         <section class="set-sec"><h3>Display</h3>
           ${row('Camera distance', stepper('zoom', `${Math.round(camZoom * 100)}%`, camZoom, ZOOM_MIN, ZOOM_MAX, 'Closer', 'Wider'), 'Closer makes fighters bigger')}
           ${row('Graphics', seg('gfx', gfxMode, [['auto', 'Auto'], ['quality', 'Quality'], ['perf', 'Performance']]), gfxMode === 'auto' ? `Adjusts itself during fights${gfxLevel ? ' · now ' + (gfxLevel >= 4 ? 'light' : 'medium') : ''}` : gfxMode === 'perf' ? 'Lighter effects, no shadows: smoother on older phones' : 'Full effects at all times')}
+          ${row('Show FPS', onOff('showfps', showFps))}
         </section>
         <section class="set-sec"><h3>Controller</h3>
           ${row('Button layout', seg('layout', padLayout, [['xbox', 'Xbox'], ['gamecube', 'GameCube']]))}
@@ -2446,35 +2478,37 @@ function perfStats() {
 }
 // Graphics quality levels (one knob, both directions): 0 full · 1 no bloom · 2 no motion blur · 3 half particles ·
 // 4 no shadows · 5+ render scale −0.25 per step down to native CSS pixels. 'auto' adapts during fights and remembers
-// the level per device (bl.gfxLevel); 'quality' pins 0, 'perf' pins 4. Simulation and collision are never touched.
+// the level per device (bl.gfxLevel); 'quality' pins 0, 'perf' pins 4. Phones (pixels cost most there) go: 1 render
+// scale −0.25 · 2 no motion blur · 3 half particles, scale −0.5 · 4 no bloom · 5 no shadows. Simulation and collision are never touched.
 type GfxMode = 'auto' | 'quality' | 'perf';
 let gfxMode: GfxMode = 'auto';
 let gfxLevel = 0;
 const noBloomParam = new URLSearchParams(location.search).has('nobloom');
 const baseRatio = pixelRatio;
-const GFX_MAX = 4 + Math.max(0, Math.round((baseRatio - minPixelRatio) / 0.25));
-const SHADOW_LEVEL = 4;
+const GFX_MAX = PHONE ? 5 : 4 + Math.max(0, Math.round((baseRatio - minPixelRatio) / 0.25));
+const SHADOW_LEVEL = PHONE ? 5 : 4;
+const LEVEL_KEY = PHONE ? 'bl.gfxPhone' : 'bl.gfxLevel';
 /** Live fight frames only, cleared on every level change: interval between frames (ms) and the frame's own work (ms). */
 const fightFrames: number[] = [], fightWork: number[] = [];
 let gfxChangedAt = 0;
 try { const m = localStorage.getItem('bl.gfx'); if (m === 'quality' || m === 'perf') gfxMode = m; } catch { /* storage optional */ }
-function savedAutoLevel() { try { const n = Number(localStorage.getItem('bl.gfxLevel')); return Number.isFinite(n) ? Math.max(0, Math.min(GFX_MAX, Math.round(n))) : 0; } catch { return 0; } }
+function savedAutoLevel() { try { const n = Number(localStorage.getItem(LEVEL_KEY)); return Number.isFinite(n) ? Math.max(0, Math.min(GFX_MAX, Math.round(n))) : 0; } catch { return 0; } }
 /** `keepShadowsOff`: stepping up mid-fight restores everything else now; shadows wait for the next match start. */
 function applyGfx(n: number, keepShadowsOff = false) {
   const lv = Math.max(0, Math.min(GFX_MAX, Math.round(n)));
   const shadowsWere = renderer.shadowMap.enabled;
   gfxLevel = lv;
-  bloomOn = lv < 1 && !noBloomParam;
+  bloomOn = lv < (PHONE ? 4 : 1) && !noBloomParam;
   fx.blurAllowed = lv < 2;
   fx.quality = lv < 3 ? 1 : 0.5;
   renderer.shadowMap.enabled = lv < SHADOW_LEVEL && !(keepShadowsOff && !shadowsWere);
   // Shadows back on: every lit material needs its shader rebuilt (only done between fights, see adaptQuality).
   if (!shadowsWere && renderer.shadowMap.enabled) scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true; });
-  const r = Math.max(minPixelRatio, baseRatio - 0.25 * Math.max(0, lv - SHADOW_LEVEL));
-  if (Math.abs(r - pixelRatio) > 1e-3) { pixelRatio = r; renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); updateTexel(); }
+  const r = Math.max(minPixelRatio, baseRatio - 0.25 * (PHONE ? (lv >= 3 ? 2 : lv >= 1 ? 1 : 0) : Math.max(0, lv - SHADOW_LEVEL)));
+  if (Math.abs(r - pixelRatio) > 1e-3) { pixelRatio = r; renderer.setPixelRatio(pixelRatio); post.resize(); }
   fightFrames.length = 0; fightWork.length = 0;
   gfxChangedAt = performance.now();
-  if (gfxMode === 'auto') try { localStorage.setItem('bl.gfxLevel', String(lv)); } catch { /* */ }
+  if (gfxMode === 'auto') try { localStorage.setItem(LEVEL_KEY, String(lv)); } catch { /* */ }
 }
 function setGfxMode(m: GfxMode) {
   gfxMode = m;
@@ -2576,7 +2610,7 @@ function frame(now: number) {
     // Party room: the group lockstep runs the match; menus (pause included) never stop it.
     if (fx.hitstop > 0) fx.hitstop = Math.max(0, fx.hitstop - rawDt);
     party.pump(rawDt * 1000);
-  } else if (match && !paused && screen === 'none' && !manualStep && resumeCd <= 0) {
+  } else if (match && !paused && screen === 'none' && !manualStep && !warming && resumeCd <= 0) {
     if (fx.hitstop > 0) fx.hitstop -= rawDt; // brief impact emphasis: sim holds, rendering continues
     else {
       acc += replay?.paused ? 0 : rawDt * simSpeed * (replay ? replay.speed : 1) * (match.mods.fast ? 1.25 : 1) * feel.timeScale * finisherPace(); // finisher/K.O. slow-mo: fewer ticks per second, same ticks
@@ -2616,7 +2650,7 @@ function frame(now: number) {
     }
     if (match.breakthrough && !breakCine) breakCine = new BreakCine(match, vcam, introEl, voicesOn, match.breakthrough.by, LAYOUTS.find((l) => l.id === match!.breakthrough!.to)?.name ?? '');
     if (breakCine && !breakCine.update(rawDt)) breakCine = null;
-    if (match.introT > 0) prewarmZone();
+    if (match.introT > 0 && sceneWarm) { const m = match; void warmZone(() => match === m); } // a later round, in the zone the last one broke into
     vcam.update(match.fighters, rawDt, a11y.shake ? fx.shake : 0); // Screen shake setting (accessibility)
     arena.setCutaway(vcam.cut);
     hud.update(match, time);
@@ -2660,10 +2694,8 @@ function frame(now: number) {
   const rTarget = raging ? 0.9 + Math.sin(time * 9) * 0.1 : 0;
   grade.uniforms.rage.value += (rTarget - grade.uniforms.rage.value) * Math.min(1, rawDt * 6);
   // Post stack: grade always (cheap); bloom and motion blur only when affordable.
-  bloom.enabled = bloomOn;
-  const blurAmt = fx.blurAllowed ? Math.min(0.82, fx.blur) : 0;
-  blurPass.enabled = blurAmt > 0.05;
-  blurPass.uniforms['damp'].value = blurAmt;
+  post.bloomOn = bloomOn;
+  post.blur = fx.blurAllowed ? Math.min(0.82, fx.blur) : 0;
   grade.uniforms.time.value = time;
   grade.uniforms.flash.value = Math.max(Math.min(0.85, fx.screenFlash), feel.flash);
   // A new zone (breakthrough): compile whatever it still needs in the background and hold the last drawn frame
@@ -2678,11 +2710,12 @@ function frame(now: number) {
       setTimeout(() => { if (zoneHold) done(); }, 2500); // never hold the picture for long
     }
   }
-  if (sceneWarm && !previewBusy && !noRender && !zoneHold) { if (postOn) composer.render(); else renderer.render(scene, vcam.cam); }
+  if (sceneWarm && (assetsReady || !PHONE) && !previewBusy && !noRender && !zoneHold) { if (postOn) post.render(); else renderer.render(scene, vcam.cam); }
   adaptQuality(now, PHONE_FPS_CAP ? callbackMs : rawMs, performance.now() - now);
+  if (showFps) { fpsN++; if (now - fpsAt > 500) { fpsEl.textContent = `${Math.round((fpsN * 1000) / (now - fpsAt))} FPS · level ${gfxLevel}`; fpsAt = now; fpsN = 0; } }
   if (perfEl.style.display !== 'none') {
     const s = perfStats();
-    perfEl.textContent = `frame ms p50 ${s.p50.toFixed(1)} p95 ${s.p95.toFixed(1)} p99 ${s.p99.toFixed(1)} worst ${s.worst.toFixed(1)}\nbloom ${bloomOn} post ${postOn} blur ${blurPass.enabled} fx ${fx.quality} dpr ${pixelRatio.toFixed(2)} shadows ${renderer.shadowMap.enabled} calls ${renderer.info.render.calls}`;
+    perfEl.textContent = `frame ms p50 ${s.p50.toFixed(1)} p95 ${s.p95.toFixed(1)} p99 ${s.p99.toFixed(1)} worst ${s.worst.toFixed(1)}\nbloom ${bloomOn} post ${postOn} blur ${post.blur > 0.05} fx ${fx.quality} dpr ${pixelRatio.toFixed(2)} shadows ${renderer.shadowMap.enabled} calls ${renderer.info.render.calls}`;
   }
 }
 applyPalette('rooftop');
@@ -2715,12 +2748,13 @@ const hooks = {
   get progress() { return progress; },
   resetProgress,
   ladderFor,
-  start(p1: string, p2: string, mode: Mode = 'cpu', diff: Difficulty = 'normal', arenaId: LayoutId = 'rooftop') { arcadeEnd(); setup.p1 = p1; setup.p2 = p2; setup.mode = mode; setup.diff = diff; setup.arena = layoutOr(arenaId); startMatch(false); vcam.collider = arena.camCollider(); }, // tests: camera collision complete from the first tick (the game builds it over frames)
+  start(p1: string, p2: string, mode: Mode = 'cpu', diff: Difficulty = 'normal', arenaId: LayoutId = 'rooftop') { arcadeEnd(); setup.p1 = p1; setup.p2 = p2; setup.mode = mode; setup.diff = diff; setup.arena = layoutOr(arenaId); warmMatches = !!(window as any).__warm; startMatch(false); warmMatches = true; vcam.collider = arena.camCollider(); }, // tests: camera collision complete from the first tick (the game builds it over frames)
   setLives(n: number) { setup.lives = n; },
-  startWithIntro(p1: string, p2: string) { arcadeEnd(); setup.p1 = p1; setup.p2 = p2; setup.mode = 'cpu'; startMatch(true); },
+  startWithIntro(p1: string, p2: string) { arcadeEnd(); setup.p1 = p1; setup.p2 = p2; setup.mode = 'cpu'; warmMatches = false; startMatch(true); warmMatches = true; },
   rematch,
   act,
   get screen() { return screen; },
+  get warming() { return warming; },
   setManual(on: boolean) { manualStep = on; },
   /** Frames actually drawn and the active fps caps (power saving). */
   pacing: () => ({ drawn: drawnFrames, phoneCap: PHONE_FPS_CAP, menuCap: MENU_FPS_CAP }),
@@ -2749,15 +2783,17 @@ const hooks = {
   circle: () => SHAPE.circle,
 };
 
+// Music from the first moment (the iPhone and Windows apps allow it; a browser only from the first tap or key).
+musicAhead(15); startMusic('menu'); initAudio();
 showScreen('start'); // the loading state right away (no blank page, no title menu without pictures)
 // Load the rigged body model, then open the menu. Falls back to procedural bodies if it fails.
 Promise.all([loadBodyModels('./models', ROSTER.map((c) => c.look)), loadPropModels('./models/props', PROP_MODELS), loadCityKit('./models/city/megakit.glb').then(() => { if (hasCityKit()) arena.setLayout(arena.layout); })])
   .catch((e) => console.warn('Rigged body model unavailable, using procedural bodies:', e))
-  .finally(() => {
-    try { renderPortraits(renderer); } catch (e) { console.warn('portraits failed', e); }
+  .finally(async () => {
+    try { await renderPortraits(renderer); } catch (e) { console.warn('portraits failed', e); }
     hud.portraits = (id: string) => portraitOf(charById(id));
     (window as any).__game = hooks;
-    startMusic('menu'); // begins as soon as audio is unlocked by the first tap/key
+    musicAhead();
     assetsReady = true;
     showScreen('start');
   });

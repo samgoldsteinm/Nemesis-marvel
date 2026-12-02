@@ -1,5 +1,6 @@
 import { VFX } from './vfx';
 import * as THREE from 'three';
+import { PHONE } from './gpumem';
 import { BOUNDS } from './arena';
 
 // Pooled visual effects. Debris and sparks are single InstancedMeshes so heavy fights stay cheap.
@@ -36,7 +37,7 @@ export class Ribbon {
     const idx: number[] = [];
     for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
   }
@@ -84,7 +85,7 @@ export class GlowMaterial extends THREE.ShaderMaterial {
             : 'float a = pow(d, 2.0) * 1.4;'}
           gl_FragColor = vec4(gColor * a * gOpacity, 1.0);
         }`,
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: mode === 'shell' ? THREE.DoubleSide : THREE.FrontSide,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: mode === 'shell' ? THREE.DoubleSide : THREE.FrontSide, forceSinglePass: true,
     });
   }
   get color() { return this.uniforms?.gColor.value as THREE.Color; }
@@ -186,7 +187,7 @@ export class FX {
       const sm = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false }));
       sm.visible = false; scene.add(sm); this.smokePool.push(sm);
     }
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < (PHONE ? 1 : 3); i++) {
       const l = new THREE.PointLight(0xffffff, 0, 9, 2);
       scene.add(l);
       this.lights.push({ l, life: 0, max: 1, peak: 0 });
@@ -194,7 +195,7 @@ export class FX {
     const ringGeo = new THREE.RingGeometry(0.85, 1, 40);
     ringGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 8; i++) {
-      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
+      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }));
       m.visible = false;
       scene.add(m);
       this.rings.push({ m, life: 0, max: 1, r0: 0, r1: 1 });

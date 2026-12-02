@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freeGpu } from './gpumem';
 import { CamCollider } from './camcollide';
 import { srand } from './rng';
 import type { LiftClass } from './characters';
@@ -202,6 +203,19 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
 
 const LETTERS = 'CLARION';
 
+function fadeObject(obj: THREE.Object3D, hide: boolean) {
+  obj.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!m || o.userData.outline) { if (o.userData.outline) o.visible = !hide; return; }
+    if (!o.userData.fadeMat) { o.userData.fadeMat = m.clone(); o.userData.baseMat = m; o.userData.fadeMat.transparent = true; o.userData.fadeMat.opacity = 0.28; o.userData.fadeMat.depthWrite = false; }
+    (o as THREE.Mesh).material = hide ? o.userData.fadeMat : o.userData.baseMat;
+  });
+}
+function geometries(root: THREE.Object3D) {
+  const out = new Set<THREE.BufferGeometry>();
+  root.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) out.add(g); });
+  return out;
+}
 /** Everything a built layout keeps (see Arena.setLayout / prewarm). */
 interface ArenaStash {
   layout: LayoutId; name: string; enclosed: boolean; ambient: ((dt: number) => void) | null; ceiling: number;
@@ -319,6 +333,10 @@ export class Arena {
     for (const ch of [...this.static.children]) this.static.remove(ch);
     for (const ch of c.children) this.static.add(ch);
   }
+  /** Free the GPU copies of every built layout not listed (they upload again if they are used). */
+  trim(...keep: (LayoutId | undefined)[]) {
+    for (const [id, c] of this.cache) if (id !== this.layout && !keep.includes(id)) for (const ch of c.children) freeGpu(ch);
+  }
   /** Whether a layout is built and ready to switch to instantly. */
   isBuilt(id: LayoutId) { return this.cache.has(id) || this.layout === id; }
   /**
@@ -351,11 +369,16 @@ export class Arena {
    */
   private withDynamic(fn: () => void) {
     const kids = [...this.dyn.children], walls = this.walls, props = this.props, letters = this.letters;
+    for (const c of kids) this.dyn.remove(c);
+    let temp = new Set<THREE.BufferGeometry>();
     try { this.reset(); fn(); }
     finally {
+      temp = geometries(this.dyn);
       for (const c of [...this.dyn.children]) this.dyn.remove(c);
       for (const c of kids) this.dyn.add(c);
       this.walls = walls; this.props = props; this.letters = letters;
+      const live = geometries(this.dyn);
+      for (const g of temp) if (!live.has(g)) g.dispose();
     }
   }
   setLayout(id: LayoutId) {
@@ -1012,6 +1035,12 @@ export class Arena {
 
   // ------------------------------------------------------------------ dynamic (reset on rematch)
   reset() {
+    const old = geometries(this.dyn);
+    this.resetPieces();
+    const now = geometries(this.dyn);
+    for (const g of old) if (!now.has(g)) g.dispose(); // the last round's pieces
+  }
+  private resetPieces() {
     for (const c of [...this.dyn.children]) this.dyn.remove(c);
     this.walls = [];
     this.props = [];
@@ -1361,6 +1390,10 @@ export class Arena {
     if (p.holder) p.holder = null;
   }
 
+  /** Draw every fadeable piece translucent (warming up those shaders at load) or solid again. */
+  forceFade(on: boolean) {
+    for (const r of [...this.fadeables, ...this.props.filter((p) => p.cls >= 1).map((p) => p.mesh)]) fadeObject(r, on);
+  }
   setFade(camPos: THREE.Vector3, targets: THREE.Vector3[]) {
     // Foreground fading: any blocking prop or the hut between the camera and a fighter goes translucent.
     const ray = new THREE.Ray();
@@ -1376,12 +1409,7 @@ export class Arena {
         const hit = ray.intersectBox(box, new THREE.Vector3());
         if (hit && hit.distanceTo(camPos) < len - 1) hide = true;
       }
-      obj.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (!m || o.userData.outline) { if (o.userData.outline) o.visible = !hide; return; }
-        if (!o.userData.fadeMat) { o.userData.fadeMat = m.clone(); o.userData.baseMat = m; o.userData.fadeMat.transparent = true; o.userData.fadeMat.opacity = 0.28; o.userData.fadeMat.depthWrite = false; }
-        (o as THREE.Mesh).material = hide ? o.userData.fadeMat : o.userData.baseMat;
-      });
+      fadeObject(obj, hide);
     };
     // Fadeable scenery (hut, Lab tesla coil, Market bus shelter): each carries the box it occupies.
     for (const f of this.fadeables) { const fb = f.userData.fadeBox as THREE.Box3 | undefined; if (fb) check(f, fb.min, fb.max); }

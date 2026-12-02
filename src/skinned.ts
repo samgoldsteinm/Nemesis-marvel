@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shrinkTextures, loadEach } from './gpumem';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -38,15 +39,16 @@ export async function loadBodyModels(dir: string, kitLooks: (BodyLook | undefine
   ]);
   maleBase = male.scene;
   femaleBase = female.scene;
+  shrinkTextures(maleBase); shrinkTextures(femaleBase);
   modelDir = dir;
   // Character bodies are optional: a fighter falls back to the painted mannequin if one fails to load.
   // Head parts (faces, eyes, hair, horns) borrowed from character kits; optional per fighter.
-  await Promise.all((['elf_f', 'elf_m', 'orc_f', 'imp'] as BodyModel[]).map(async (id) => {
-    try { charBases.set(id, (await loader.loadAsync(`${dir}/chars/${id}_head.glb`)).scene); } catch (e) { console.warn('head parts failed', id, e); }
-  }));
+  await loadEach(['elf_f', 'elf_m', 'orc_f', 'imp'] as BodyModel[], async (id) => {
+    try { const g = (await loader.loadAsync(`${dir}/chars/${id}_head.glb`)).scene; shrinkTextures(g); charBases.set(id, g); } catch (e) { console.warn('head parts failed', id, e); }
+  });
   await loadKit(kitLooks, dir);
   // Basalt's rock golem body (optional; falls back to the painted mannequin).
-  try { golemBase = (await loader.loadAsync(`${dir}/golem.glb`)).scene; } catch (e) { console.warn('golem body failed', e); }
+  try { golemBase = (await loader.loadAsync(`${dir}/golem.glb`)).scene; shrinkTextures(golemBase); } catch (e) { console.warn('golem body failed', e); }
   for (const c of [...male.animations, ...extra.animations, ...(motifect?.animations ?? []), ...(paired?.animations ?? [])]) {
     // Drop root translation so clips play in place; the game moves the fighter.
     c.tracks = c.tracks.filter((t) => !/^root\.position$/.test(t.name));
@@ -69,21 +71,22 @@ function kitFiles(look: BodyLook): string[] {
 export async function loadKit(looks: (BodyLook | undefined)[], dir = modelDir) {
   const need = new Set<string>();
   for (const l of looks) if (l) for (const f of kitFiles(l)) if (!kitModels.has(f)) need.add(f);
-  await Promise.all([...need].map(async (f) => {
-    try { kitModels.set(f, (await loader.loadAsync(`${dir}/kit/${f}.glb`)).scene); } catch (e) { console.warn('kit model failed', f, e); }
-  }));
+  await loadEach([...need], async (f) => {
+    try { const g = (await loader.loadAsync(`${dir}/kit/${f}.glb`)).scene; shrinkTextures(g); kitModels.set(f, g); } catch (e) { console.warn('kit model failed', f, e); }
+  });
 }
 function kitReady(look: BodyLook) { return !!look.kit && kitFiles(look).every((f) => kitModels.has(f)); }
 
 export async function loadPropModels(dir: string, names: string[]) {
-  await Promise.all(names.map(async (n) => {
+  await loadEach(names, async (n) => {
     try {
       const g = await loader.loadAsync(`${dir}/${n}.glb`);
+      shrinkTextures(g.scene);
       propModels.set(n, g.scene);
     } catch (e) {
       console.warn('prop model failed', n, e);
     }
-  }));
+  });
 }
 
 export function propModel(name: string) {

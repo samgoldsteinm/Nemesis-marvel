@@ -481,7 +481,7 @@ const aerinAdorn: Adorn = (b, rig) => {
   wingShape.moveTo(0, 0); wingShape.lineTo(1.15, 0.55); wingShape.lineTo(0.95, -0.15); wingShape.lineTo(1.25, -0.65); wingShape.lineTo(0.15, -0.35); wingShape.lineTo(0, 0);
   const wingGeo = new THREE.ShapeGeometry(wingShape);
   wingGeo.rotateY(1.4); // swept back once the fighter angles them
-  const wingMat = new THREE.MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+  const wingMat = new THREE.MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending, depthWrite: false });
   const lw = new THREE.Mesh(wingGeo, wingMat);
   lw.position.set(0.08, 0.1, -0.16); lw.scale.setScalar(0.72);
   const rw = new THREE.Mesh(wingGeo, wingMat);

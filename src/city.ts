@@ -375,7 +375,7 @@ export function lightShafts(parent: THREE.Object3D, spots: [number, number, numb
         float along = smoothstep(0.0, 0.35, vY) * smoothstep(1.0, 0.6, vY); // fade both ends
         gl_FragColor = vec4(color * opacity * edge * along, 1.0);
       }`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
   });
   const dir = sunDir.clone().normalize();
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);

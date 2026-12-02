@@ -315,7 +315,7 @@ class Layer {
       transparent: true,
       depthWrite: false,
       blending: smoke ? THREE.NormalBlending : THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
+      side: THREE.DoubleSide, forceSinglePass: true,
     });
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;

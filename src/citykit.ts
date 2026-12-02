@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shrinkTextures } from './gpumem';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -31,6 +32,7 @@ export async function loadCityKit(url: string) {
     loader.setMeshoptDecoder(MeshoptDecoder);
     const g = await loader.loadAsync(url);
     g.scene.updateMatrixWorld(true);
+    shrinkTextures(g.scene);
     const tuned = new Set<THREE.Material>();
     for (const top of g.scene.children) {
       const list: Part[] = [];

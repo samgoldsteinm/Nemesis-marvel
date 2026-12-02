@@ -47,7 +47,7 @@ export class HandShields {
   private sparkVel: Float32Array;
   private k = 0;
   constructor(scene: THREE.Scene) {
-    const mat = new THREE.MeshBasicMaterial({ map: shieldTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, color: 0xffa040 });
+    const mat = new THREE.MeshBasicMaterial({ map: shieldTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, color: 0xffa040 });
     for (let i = 0; i < 2; i++) {
       const d = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
       this.discs.push(d); this.group.add(d);

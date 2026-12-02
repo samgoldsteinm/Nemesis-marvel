@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PHONE, freeGpu } from './gpumem';
 import { HandShields } from './wrenfx';
 import { srand } from './rng';
 import type { StatusHandle, StatusKind } from './vfx';
@@ -196,7 +197,7 @@ export class Fighter {
       this.mats.push(m);
     });
     this.glow = new THREE.PointLight(def.color, 0, 5.5, 2);
-    match.scene.add(this.glow);
+    if (!PHONE) match.scene.add(this.glow); // every point light costs every lit pixel: phones go without
     this.contact = new THREE.Mesh(new THREE.CircleGeometry(def.radius * 1.9, 24), contactMat());
     this.contact.rotation.x = -Math.PI / 2;
     this.contact.renderOrder = 1;
@@ -227,6 +228,7 @@ export class Fighter {
     if (this.shields) { this.shields.dispose(this.match.scene); this.shields = null; }
     this.clearStatusFx();
     this.match.scene.remove(this.rig.root, this.shadowBlob, this.line, this.glow, this.contact);
+    for (const o of [this.rig.root, this.shadowBlob, this.line, this.contact]) freeGpu(o);
     this.ribbon.dispose(this.match.scene);
   }
 

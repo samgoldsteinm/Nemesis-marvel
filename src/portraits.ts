@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freeGpu } from './gpumem';
 import { Rig } from './rig';
 import { SkinnedBody, hasBodyModel, hasClip } from './skinned';
 import { ROSTER, CharacterDef, finishMaterial, RIM_COLOR } from './characters';
@@ -86,10 +87,13 @@ export const profiles = new Map<string, string>();
 type Shot = { w: number; h: number; rotY: number; cam: (sk: SkinnedBody, def: CharacterDef, cam: THREE.PerspectiveCamera) => void; fov?: number };
 
 /** Reads the render target into a canvas (flipped upright). */
+/** Canvases made for the current fighter's pictures, emptied once they are encoded (iOS frees canvas memory late). */
+const made: HTMLCanvasElement[] = [];
+function canvas() { const c = document.createElement('canvas'); made.push(c); return c; }
 function readCanvas(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget, W: number, H: number) {
   const px = new Uint8Array(W * H * 4);
   renderer.readRenderTargetPixels(rt, 0, 0, W, H, px);
-  const c = document.createElement('canvas');
+  const c = canvas();
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
   const img = g.createImageData(W, H);
@@ -100,7 +104,7 @@ function readCanvas(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget, 
 
 /** Flat comic tone: luminance quantised into a few bands (hue kept), with a touch more contrast. */
 function posterize(src: HTMLCanvasElement, bands = 4) {
-  const c = document.createElement('canvas');
+  const c = canvas();
   c.width = src.width; c.height = src.height;
   const g = c.getContext('2d')!;
   g.drawImage(src, 0, 0);
@@ -123,7 +127,7 @@ function posterize(src: HTMLCanvasElement, bands = 4) {
  * with saturated warm pixels (the lava cracks) kept bright and glowing.
  */
 function posterizeStone(src: HTMLCanvasElement) {
-  const c = document.createElement('canvas');
+  const c = canvas();
   c.width = src.width; c.height = src.height;
   const g = c.getContext('2d')!;
   g.drawImage(src, 0, 0);
@@ -160,7 +164,7 @@ function autocrop(src: HTMLCanvasElement, pad = 0.03) {
   if (x1 < 0) return src;
   const p = Math.round(Math.max(x1 - x0, y1 - y0) * pad);
   x0 = Math.max(0, x0 - p); y0 = Math.max(0, y0 - p); x1 = Math.min(W - 1, x1 + p); y1 = H - 1; // keep the feet line
-  const c = document.createElement('canvas');
+  const c = canvas();
   c.width = x1 - x0 + 1; c.height = y1 - y0 + 1;
   c.getContext('2d')!.drawImage(src, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
   return c;
@@ -168,7 +172,7 @@ function autocrop(src: HTMLCanvasElement, pad = 0.03) {
 
 /** Duotone: luminance mapped from a dark ink to a light tint (alpha kept). */
 export function duotone(src: HTMLCanvasElement, dark: number, light: number, gamma = 0.85) {
-  const c = document.createElement('canvas');
+  const c = canvas();
   c.width = src.width; c.height = src.height;
   const g = c.getContext('2d')!;
   g.drawImage(src, 0, 0);
@@ -205,7 +209,8 @@ function touchesEdge(c: HTMLCanvasElement) {
   return false;
 }
 
-export function renderPortraits(renderer: THREE.WebGLRenderer) {
+/** One fighter per frame: all at once held every fighter's models and canvases in memory together. */
+export async function renderPortraits(renderer: THREE.WebGLRenderer) {
   if (!hasBodyModel()) return;
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x30283a, 1.6));
@@ -216,14 +221,11 @@ export function renderPortraits(renderer: THREE.WebGLRenderer) {
   const rim = new THREE.DirectionalLight(0xd8e0ea, 1.6);
   rim.position.set(-3, 3, -4);
   scene.add(rim);
-  const prevTarget = renderer.getRenderTarget();
   const prevClear = renderer.getClearColor(new THREE.Color());
   const prevAlpha = renderer.getClearAlpha();
   const prevTM = renderer.toneMapping;
-  renderer.setClearColor(0x000000, 0);
   // The material rim colour follows the arena palette; keep it neutral and dim for studio portraits.
   const prevRim = RIM_COLOR.value.clone();
-  RIM_COLOR.value.setRGB(0.55, 0.55, 0.58);
   const head = new THREE.Vector3();
 
   const shots: Record<'pose' | 'face' | 'profile' | 'bust', Shot> = {
@@ -281,8 +283,13 @@ export function renderPortraits(renderer: THREE.WebGLRenderer) {
     },
   };
 
+  const studio = () => { renderer.setClearColor(0x000000, 0); renderer.toneMapping = THREE.ACESFilmicToneMapping; RIM_COLOR.value.setRGB(0.55, 0.55, 0.58); };
+  const restore = () => { RIM_COLOR.value.copy(prevRim); renderer.setRenderTarget(null); renderer.setClearColor(prevClear, prevAlpha); renderer.toneMapping = prevTM; };
   for (const def of ROSTER) {
     if (!def.look || !def.adorn) continue;
+    prevRim.copy(RIM_COLOR.value);
+    studio();
+    try {
     const sk = new SkinnedBody(def.look, (m, k) => finishMaterial(m, k, k === 'body' && !!def.look!.flat));
     const rig = new Rig(sk.proportions);
     sk.bind(rig);
@@ -354,11 +361,13 @@ export function renderPortraits(renderer: THREE.WebGLRenderer) {
       }
     }
     scene.remove(rig.root);
+    freeGpu(rig.root); // every fighter's maps and meshes would otherwise stay on the GPU for good
+    } catch (e) { console.warn('portrait failed', def.id, e); }
+    for (const c of made) c.width = c.height = 0;
+    made.length = 0;
+    restore();
+    await new Promise((r) => setTimeout(r, 0));
   }
-  RIM_COLOR.value.copy(prevRim);
-  renderer.setRenderTarget(prevTarget);
-  renderer.setClearColor(prevClear, prevAlpha);
-  renderer.toneMapping = prevTM;
 }
 
 export function portraitOf(def: CharacterDef) {
