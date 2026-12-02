@@ -7,6 +7,11 @@ import * as THREE from 'three';
 /** A phone or tablet (touch + coarse pointer). */
 export const PHONE = (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
 
+/** What the game was doing when the last session was killed ('' if it ended normally). */
+export let CRASHED = '';
+/** Note what is being done, so a killed session can say where it stopped (kept only on this device). */
+export function step(s: string) { if (PHONE) try { localStorage.setItem('bl.step', s); } catch { /* */ } }
+// The keys end in 2: the marks before v135 also counted the fullscreen crash, which had nothing to do with memory.
 /**
  * Light mode: the last session on this phone ended without a goodbye (iOS killed the page for memory), so use the
  * smallest settings for a week. A normal close or app switch hides the page first, which clears the mark.
@@ -14,12 +19,14 @@ export const PHONE = (('ontouchstart' in window) || navigator.maxTouchPoints > 0
 export const LIGHT = (() => {
   if (!PHONE) return false;
   try {
-    if (localStorage.getItem('bl.alive')) localStorage.setItem('bl.light', String(Date.now()));
-    const mark = () => { try { if (document.visibilityState === 'visible') localStorage.setItem('bl.alive', '1'); else localStorage.removeItem('bl.alive'); } catch { /* */ } };
+    if (localStorage.getItem('bl.alive2')) CRASHED = localStorage.getItem('bl.step') || 'starting';
+    localStorage.setItem('bl.step', 'starting');
+    if (localStorage.getItem('bl.alive2')) localStorage.setItem('bl.light2', String(Date.now()));
+    const mark = () => { try { if (document.visibilityState === 'visible') localStorage.setItem('bl.alive2', '1'); else localStorage.removeItem('bl.alive2'); } catch { /* */ } };
     mark();
     document.addEventListener('visibilitychange', mark);
-    window.addEventListener('pagehide', () => { try { localStorage.removeItem('bl.alive'); } catch { /* */ } });
-    return Date.now() - Number(localStorage.getItem('bl.light') || 0) < 7 * 86400e3;
+    window.addEventListener('pagehide', () => { try { localStorage.removeItem('bl.alive2'); } catch { /* */ } });
+    return Date.now() - Number(localStorage.getItem('bl.light2') || 0) < 7 * 86400e3;
   } catch { return false; }
 })();
 

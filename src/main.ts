@@ -31,7 +31,7 @@ import { Tutorial } from './tutorial';
 import { Trials, renderTrialsScreen } from './trials';
 import { FfaHud, ffaLineup, renderFfaResult } from './ffa';
 import { Post } from './post';
-import { PHONE, LIGHT, eachTexture } from './gpumem';
+import { PHONE, LIGHT, CRASHED, step, loadEach, eachTexture } from './gpumem';
 import { Recorder, Player, type Replay } from './replay';
 import { simRng } from './rng';
 import { bossDef } from './arcade';
@@ -425,6 +425,7 @@ fitView();
 
 /** On phones: go fullscreen and lock to landscape when a match starts (needs a user gesture; silently ignored where unsupported). */
 function goLandscape() {
+  if (NATIVE) return; // the apps already fill the screen, and on iOS 26 asking WebKit for fullscreen kills the app
   if (!(('ontouchstart' in window) || navigator.maxTouchPoints > 0)) return;
   const el = document.documentElement as any;
   if (document.fullscreenElement || !el.requestFullscreen) return;
@@ -647,11 +648,18 @@ async function warmZone(live: () => boolean) {
 async function warmMatch(live: () => boolean) {
   await nextFrame(); await nextFrame(); // let the overlay paint first
   if (!live()) return;
+  step('loading: shaders');
   await soon(compileScene(true));
   if (!live()) return;
+  step('loading: models and textures');
   warmDraw();
+  if (LIGHT) return; // the next zone waits until it's broken into: less to hold at once
+  step('loading: next zone');
+  await nextFrame();
+  if (!live()) return;
   await warmZone(live);
   if (!live()) return;
+  step('loading: effects');
   if (postOn) { const b = post.blur; post.blur = 0.5; post.render(); post.blur = b; post.render(); } // the blur shader and its buffers
 }
 /** Offline matches load behind this overlay; the fight (and its intro) starts when everything is ready. */
@@ -661,8 +669,9 @@ warmEl.innerHTML = '<img class="s0" alt=""><img class="s1" alt=""><img class="s2
 /** The loading cinematic's camera shots (stills, tools/arena-shots.cjs): CSS moves them, so they keep moving while the page is busy. */
 function setLoadCine(id: LayoutId) {
   if (warmEl.dataset.id === id) return;
+  warmEl.classList.toggle('lite', LIGHT); // one still, not moving
   warmEl.dataset.id = id;
-  warmEl.querySelectorAll('img').forEach((im, i) => { im.src = `previews/load/${id}-${i}.jpg`; });
+  warmEl.querySelectorAll('img').forEach((im, i) => { if (!LIGHT || i === 0) im.src = `previews/load/${id}-${i}.jpg`; });
   warmEl.querySelector('b')!.textContent = LAYOUTS.find((l) => l.id === id)?.name ?? '';
 }
 document.body.appendChild(warmEl);
@@ -675,7 +684,7 @@ function startWarm(then: () => void) {
   warming = true; sceneWarm = false;
   const again = lastCine === arena.layout; lastCine = arena.layout;
   Promise.all([warmMatch(live), new Promise((r) => setTimeout(r, again ? 900 : 2700))]) // all three shots, one on a rematch
-   .catch((e) => console.warn('warm-up failed', e)).then(() => { if (!live()) return; endWarm(); acc = 0; then(); });
+   .catch((e) => console.warn('warm-up failed', e)).then(() => { if (!live()) return; endWarm(); acc = 0; step('fight'); then(); });
 }
 /**
  * Finishers play at FINISHER_PACE of normal speed (fewer sim ticks per second, the same ticks: presentation only) so
@@ -729,6 +738,7 @@ function startMatch(withIntro = true, seed?: number) {
   else if (setup.mode === 'ffa') { const pads = connectedPads(); padSeatsCompact(); ffaHuman = [0, 1, 2, 3].map((i) => i === 0 || i < pads.length); }
   if (arena.layout !== setup.arena) arena.setLayout(setup.arena);
   arenaView(setup.arena);
+  step('loading: start');
   setLoadCine(arena.layout);
   // Camera collision against this arena's buildings and solids (built once per layout, cached by the arena;
   // time-sliced: finished by the frame loop over the next frames if it isn't cached yet).
@@ -1646,6 +1656,7 @@ function arenaImg(id: LayoutId, cls: string) {
   return `<img class="${cls}${u ? '' : ' wait'}" data-prev="${id}" src="${u || 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}" onerror="__prevMissing(this)" alt="">`;
 }
 function renderMap() {
+  step('choosing an arena');
   setLoadCine(setup.arena); // fetched now, ready when the fight loads
   queueArenaPreviews();
   const net = online.active, host = !net || online.isHost;
@@ -2321,7 +2332,7 @@ for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click']) document.add
 // The system took the graphics context away (memory, long time in the background): three.js rebuilds it when it comes
 // back; if it doesn't, start over rather than leave a black screen.
 renderer.domElement.addEventListener('webglcontextlost', () => {
-  try { if (PHONE) localStorage.setItem('bl.light', String(Date.now())); } catch { /* */ }
+  try { if (PHONE) localStorage.setItem('bl.light2', String(Date.now())); } catch { /* */ }
   const t = setTimeout(() => location.reload(), 5000);
   renderer.domElement.addEventListener('webglcontextrestored', () => clearTimeout(t), { once: true });
 });
@@ -2470,6 +2481,7 @@ function renderSettings() {
           ${row('Camera distance', stepper('zoom', `${Math.round(camZoom * 100)}%`, camZoom, ZOOM_MIN, ZOOM_MAX, 'Closer', 'Wider'), 'Closer makes fighters bigger')}
           ${row('Graphics', seg('gfx', gfxMode, [['auto', 'Auto'], ['quality', 'Quality'], ['perf', 'Performance']]), gfxMode === 'auto' ? `Adjusts itself during fights${gfxLevel ? ' · now ' + (gfxLevel >= 4 ? 'light' : 'medium') : ''}` : gfxMode === 'perf' ? 'Lighter effects, no shadows: smoother on older phones' : 'Full effects at all times')}
           ${row('Show FPS', onOff('showfps', showFps))}
+          ${CRASHED ? row('Last time', `<span class="note">The game closed unexpectedly (${CRASHED})</span>`, 'Light graphics are on for a week') : ''}
         </section>
         <section class="set-sec"><h3>Controller</h3>
           ${row('Button layout', seg('layout', padLayout, [['xbox', 'Xbox'], ['gamecube', 'GameCube']]))}
@@ -2592,7 +2604,11 @@ function frame(now: number) {
   if (frameTimes.length > 600) frameTimes.shift();
   time += rawDt;
 
-  warmEl.classList.toggle('on', !!match && !sceneWarm);
+  const loading = !!match && !sceneWarm;
+  if (loading !== warmEl.classList.contains('on')) {
+    warmEl.classList.toggle('on', loading);
+    if (!loading && PHONE) { warmEl.dataset.id = ''; warmEl.querySelectorAll('img').forEach((im) => im.removeAttribute('src')); } // give the decoded stills back
+  }
   friends.setStatus(match ? 'match' : online.active ? 'room' : 'menu');
   if (previewQueue.length && screen !== 'none' && !match) captureArenaPreview();
   if (match && !vcam.collider) {
@@ -2681,7 +2697,7 @@ function frame(now: number) {
     }
     if (match.breakthrough && !breakCine) breakCine = new BreakCine(match, vcam, introEl, voicesOn, match.breakthrough.by, LAYOUTS.find((l) => l.id === match!.breakthrough!.to)?.name ?? '');
     if (breakCine && !breakCine.update(rawDt)) breakCine = null;
-    if (match.introT > 0 && sceneWarm) { const m = match; void warmZone(() => match === m); } // a later round, in the zone the last one broke into
+    if (match.introT > 0 && sceneWarm && !LIGHT) { const m = match; void warmZone(() => match === m); } // a later round, in the zone the last one broke into
     vcam.update(match.fighters, rawDt, a11y.shake ? fx.shake : 0); // Screen shake setting (accessibility)
     arena.setCutaway(vcam.cut);
     hud.update(match, time);
@@ -2819,13 +2835,19 @@ const hooks = {
 musicAhead(15); startMusic('menu'); initAudio();
 showScreen('start'); // the loading state right away (no blank page, no title menu without pictures)
 // Load the rigged body model, then open the menu. Falls back to procedural bodies if it fails.
-Promise.all([loadBodyModels('./models', ROSTER.map((c) => c.look)), loadPropModels('./models/props', PROP_MODELS), loadCityKit('./models/city/megakit.glb').then(() => { if (hasCityKit()) arena.setLayout(arena.layout); })])
+loadEach<[string, () => Promise<unknown>]>([
+  ['fighters', () => loadBodyModels('./models', ROSTER.map((c) => c.look))],
+  ['props', () => loadPropModels('./models/props', PROP_MODELS)],
+  ['city', () => loadCityKit('./models/city/megakit.glb').then(() => { if (hasCityKit()) arena.setLayout(arena.layout); })],
+], async ([what, load]) => { step(`starting: ${what}`); await load(); })
   .catch((e) => console.warn('Rigged body model unavailable, using procedural bodies:', e))
   .finally(async () => {
+    step('starting: portraits');
     try { await renderPortraits(renderer); } catch (e) { console.warn('portraits failed', e); }
     hud.portraits = (id: string) => portraitOf(charById(id));
     (window as any).__game = hooks;
     musicAhead();
     assetsReady = true;
+    step('menu');
     showScreen('start');
   });

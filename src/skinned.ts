@@ -28,18 +28,19 @@ const clips = new Map<string, THREE.AnimationClip>();
 const propModels = new Map<string, THREE.Object3D>();
 
 export async function loadBodyModels(dir: string, kitLooks: (BodyLook | undefined)[] = []) {
-  const [male, female, extra, motifect, paired] = await Promise.all([
-    loader.loadAsync(`${dir}/ual_male.glb`),
-    loader.loadAsync(`${dir}/ual_female.glb`),
-    loader.loadAsync(`${dir}/ual_anims2.glb`),
+  const got: (Awaited<ReturnType<typeof loader.loadAsync>> | null)[] = [];
+  await loadEach<[number, () => Promise<(typeof got)[number]>]>([
+    [0, () => loader.loadAsync(`${dir}/ual_male.glb`).then((g) => { shrinkTextures(g.scene); return g; })],
+    [1, () => loader.loadAsync(`${dir}/ual_female.glb`).then((g) => { shrinkTextures(g.scene); return g; })],
+    [2, () => loader.loadAsync(`${dir}/ual_anims2.glb`)],
     // Martial-arts / combat clips (Motifect, retargeted onto the UAL skeleton; names prefixed M_). Optional.
-    loader.loadAsync(`${dir}/ual_motifect.glb`).catch((e) => { console.warn('motifect clips failed', e); return null; }),
+    [3, () => loader.loadAsync(`${dir}/ual_motifect.glb`).catch((e) => { console.warn('motifect clips failed', e); return null; })],
     // Paired finisher/counter clips (attacker PA_*, victim PV_*; tools/finisher-anims.cjs). Optional.
-    loader.loadAsync(`${dir}/ual_finishers.glb`).catch((e) => { console.warn('paired clips failed', e); return null; }),
-  ]);
+    [4, () => loader.loadAsync(`${dir}/ual_finishers.glb`).catch((e) => { console.warn('paired clips failed', e); return null; })],
+  ], async ([i, load]) => { got[i] = await load(); });
+  const male = got[0]!, female = got[1]!, extra = got[2]!, motifect = got[3], paired = got[4];
   maleBase = male.scene;
   femaleBase = female.scene;
-  shrinkTextures(maleBase); shrinkTextures(femaleBase);
   modelDir = dir;
   // Character bodies are optional: a fighter falls back to the painted mannequin if one fails to load.
   // Head parts (faces, eyes, hair, horns) borrowed from character kits; optional per fighter.

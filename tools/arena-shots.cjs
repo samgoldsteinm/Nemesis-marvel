@@ -25,7 +25,12 @@ const SHOTS = {
   for (const [id, list] of Object.entries(SHOTS)) for (const [i, sh] of list.entries()) {
     await p.evaluate(([a, c]) => { window.__game.shootArena(a, c, 64, 36); }, [id, sh]); // first draw uploads
     await p.waitForTimeout(400);
-    const u = await p.evaluate(([a, c]) => window.__game.shootArena(a, c, 1280, 720, 0.8), [id, sh]);
+    const u = await p.evaluate(async ([a, c]) => {
+      const im = new Image(); im.src = window.__game.shootArena(a, c, 1280, 720, 0.95); await im.decode();
+      const k = document.createElement('canvas'); k.width = 960; k.height = 540;
+      const g = k.getContext('2d'); g.filter = 'brightness(1.5)'; g.drawImage(im, 0, 0, 960, 540); // baked: a CSS filter costs a phone too much
+      return k.toDataURL('image/jpeg', 0.8);
+    }, [id, sh]);
     fs.writeFileSync(path.join(out, `${id}-${i}.jpg`), Buffer.from(u.split(',')[1], 'base64'));
   }
   console.log('wrote', out);

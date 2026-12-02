@@ -1413,14 +1413,19 @@
   /* Loading cinematic: three stills of the arena, each a slow camera move, cutting every 0.9 s. */
   .warm-load { position: fixed; inset: 0; z-index: 60; display: none; overflow: hidden; background: #05090b; color: #fff; }
   .warm-load.on { display: block; }
-  .warm-load img { position: absolute; left: -4%; top: -4%; width: 108%; height: 108%; object-fit: cover; opacity: 0; filter: brightness(1.5); will-change: transform, opacity; }
+  /* Laid out at a third and scaled up by the animation: on iPhones each moving image is its own layer at 3x the screen's
+     points, and three full-size ones took enough memory to get the game killed. No filters or will-change here. */
+  .warm-load img { position: absolute; left: 32%; top: 32%; width: 36%; height: 36%; object-fit: cover; opacity: 0; }
+  .warm-load.lite img, .warm-load.lite.on img { animation: none; left: 0; top: 0; width: 100%; height: 100%; }
+  .warm-load.lite.on img.s0 { opacity: 1; }
+  .warm-load.lite.on img.s1, .warm-load.lite.on img.s2 { display: none; }
   .warm-load.on img { animation: wl-cut 2.7s linear infinite, wl-pan0 2.7s linear infinite; }
   .warm-load.on img.s1 { animation: wl-cut 2.7s linear -1.8s infinite, wl-pan1 2.7s linear -1.8s infinite; }
   .warm-load.on img.s2 { animation: wl-cut 2.7s linear -0.9s infinite, wl-pan2 2.7s linear -0.9s infinite; }
   @keyframes wl-cut { 0%, 33.4% { opacity: 1; } 33.5%, 100% { opacity: 0; } }
-  @keyframes wl-pan0 { from { transform: scale(1.12) translateX(-2%); } 34%, to { transform: scale(1.02) translateX(1%); } }
-  @keyframes wl-pan1 { from { transform: scale(1.04) translateX(2.4%); } 34%, to { transform: scale(1.06) translateX(-2.4%); } }
-  @keyframes wl-pan2 { from { transform: scale(1) translateY(1%); } 34%, to { transform: scale(1.12) translateY(-1%); } }
+  @keyframes wl-pan0 { from { transform: scale(3.36) translateX(-2%); } 34%, to { transform: scale(3.06) translateX(1%); } }
+  @keyframes wl-pan1 { from { transform: scale(3.12) translateX(2.4%); } 34%, to { transform: scale(3.18) translateX(-2.4%); } }
+  @keyframes wl-pan2 { from { transform: scale(3) translateY(1%); } 34%, to { transform: scale(3.36) translateY(-1%); } }
   .warm-load::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#000 0 9%, transparent 9% 45%, rgba(0,0,0,.65) 91%, #000 91%); }
   .wl-txt { position: absolute; z-index: 1; left: max(5vw, env(safe-area-inset-left)); bottom: 13%; text-shadow: 0 3px 14px #000; }
   .wl-txt b { display: block; font-family: var(--display); font-weight: 400; font-size: clamp(30px, 6.2vw, 84px); line-height: 1; letter-spacing: .03em; text-transform: uppercase; }

@@ -7,3 +7,6 @@ desktop/out
 
 # App Store screenshots: only the JPEGs are kept (tools/appstore-shots.cjs)
 store/screenshots/**/*.png
+
+# Unity port material (tools/unity-export.cjs makes it)
+unity-kit/
