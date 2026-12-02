@@ -6,6 +6,7 @@ import type { Match } from './match';
 import { NetLink, netlog, newRoomCode } from './net';
 import { Lockstep, OnlineSession, MatchCfg } from './netplay';
 import { playerName } from './profile';
+import { shownName } from './names';
 import { shareBase } from './site';
 
 export interface OnlineGame {
@@ -196,7 +197,9 @@ export class Online {
   /** Opponent is through the intro and waiting on us (prompt to skip). */
   get opponentWaiting() { return this.phase === 'intro' && !!this.session?.readyTheirs && !this.session.readyMine; }
   /** Opponent's name ('' until they send one). */
-  get theirName() { return this.session?.them.name || ''; }
+  get theirName() { const t = this.session?.them; return t ? shownName(t.name, t.fid) : ''; }
+  /** Opponent's friend code ('' when unknown): for Hide / Report. */
+  get theirCode() { return this.session?.them.fid || ''; }
   rematch() { this.session?.rematch(); }
   /** Leave online play entirely. */
   close(tell = true) {

@@ -1644,6 +1644,26 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     return { pass, info: `${missing.length} unvoiced ${missing.slice(0, 4).join(' ')} · wrong speaker ${names.join(' ')} · premise ${premise} · card ${card}, lines shown ${first} → tap → ${second}` };
   });
 
+  await check('Player names: rude names are blocked (game and ranks service agree), innocent names pass, hidden players show no name', async () => {
+    const C = await import('/api/_rankcore.js');
+    const N = await import('/src/names.ts');
+    const P = await import('/src/profile.ts');
+    const rude = ['fuck', 'FuUuCk', 'sh1t lord', 'Bad Ass', 'b1tch', 'Boob', 'n4zi', 'The Rapist', 'xX_slut_Xx'];
+    const fine = ['Player', 'Cassie', 'Nazir', 'Bob', 'Peacock', 'Thorny', 'Analog', 'Swank', 'José', 'Fukuda', 'Basalt fan', 'Aaaron'];
+    const wrong = [...rude.filter((n) => !N.isRude(n) || !C.isRude(n)), ...fine.filter((n) => N.isRude(n) || C.isRude(n))];
+    const clean = P.cleanName('sh1t lord') === '' && P.cleanName('Cassie') === 'Cassie';
+    const s = C.memoryStore();
+    const r = await C.report(s, { match: 'NAMES-1', id: 'CCCCCCCC', opp: 'DDDDDDDD', winner: 'CCCCCCCC', sum: '1', token: 'c'.repeat(32), name: 'b1tch' });
+    const stored = await C.lookup(s, 'CCCCCCCC');
+    N.unhideAll();
+    const before = N.shownName('Ana', 'EEEEEEEE');
+    N.hidePlayer('eeeeeeee');
+    const after = N.shownName('Ana', 'EEEEEEEE');
+    N.unhideAll();
+    const pass = !wrong.length && clean && (stored.name ?? '') === '' && before === 'Ana' && after === '' && !r.error;
+    return { pass, info: `misjudged [${wrong.join(', ')}] · cleanName ${clean} · server name "${stored.name}" · hide ${before}→"${after}"` };
+  });
+
   await check('Online ranks: Elo maths, placement, seasons and tiers, a lifetime record that survives seasons; a result counts only when both players report the same winner and final state; ids are bound to their device token; dev service answers', async () => {
     const C = await import('/api/_rankcore.js');
     const s = C.memoryStore();

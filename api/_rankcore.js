@@ -22,7 +22,25 @@ export const TIERS = [['Bronze', 0], ['Silver', 900], ['Gold', 1100], ['Platinum
 export const PENDING_SECS = 900;
 const CODE = /^[A-Z0-9]{8}$/;
 /** Display names: letters, digits, space, _ - . (same rule as the game), 14 characters. */
-const cleanName = (v) => String(v ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 14);
+/** Rude names come out as '' (the board then shows "Player XXXX"). Copy of src/names.ts isRude(): keep the lists in step
+ *  (tests/checks.cjs compares the two). */
+const RUDE_INSIDE = ['fuck', 'fvck', 'shit', 'cunt', 'nigger', 'nigga', 'faggot', 'fagot', 'whore', 'slut', 'bitch',
+  'penis', 'vagina', 'pussy', 'porn', 'hitler', 'retard', 'twat', 'wanker', 'jizz', 'dildo', 'molest',
+  'killyourself', 'blowjob', 'handjob', 'motherf', 'asshole', 'dickhead', 'cocksuck', 'pedophile'];
+const RUDE_WORD = ['ass', 'arse', 'dick', 'cock', 'cum', 'anal', 'sex', 'sexy', 'tit', 'tits', 'boob', 'boobs', 'rape', 'pedo',
+  'spic', 'chink', 'kys', 'fag', 'nig', 'niga', 'coon', 'tranny', 'nude', 'naked', 'hoe', 'thot', 'semen', 'kkk', 'fuk', 'nazi',
+  'kike', 'wank', 'horny', 'rapist'];
+const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '@': 'a', '$': 's', '!': 'i', '|': 'i' };
+const squeeze = (s) => s.replace(/(.)\1{2,}/g, '$1');
+export function isRude(name) {
+  const n = String(name ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[01345789@$!|]/g, (c) => LEET[c] ?? c);
+  const flat = squeeze(n.replace(/[^a-z]/g, ''));
+  if (!flat) return false;
+  if (RUDE_INSIDE.some((w) => flat.includes(w))) return true;
+  const words = n.split(/[^a-z]+/).filter(Boolean).map(squeeze);
+  return RUDE_WORD.some((w) => flat === w || words.includes(w));
+}
+const cleanName = (v) => { const n = String(v ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 14); return isRude(n) ? '' : n; };
 
 export function expected(a, b) { return 1 / (1 + Math.pow(10, (b - a) / 400)); }
 /** New ratings after a game between a and b (aWon: 1 or 0), each with its own K. */
@@ -53,7 +71,7 @@ async function player(store, id, season) {
   const p = (await store.get(`p:${id}`)) ?? freshPlayer(season);
   return rollSeason(p, season);
 }
-export function publicPlayer(id, p) { return { id, name: p.name ?? '', rating: p.rating, games: p.games, wins: p.wins, season: p.season, peak: p.peak, tier: tierOf(p.rating), placement: Math.max(0, PLACEMENT - p.games), last: p.last ?? null, life: lifeOf(p) }; }
+export function publicPlayer(id, p) { return { id, name: cleanName(p.name), rating: p.rating, games: p.games, wins: p.wins, season: p.season, peak: p.peak, tier: tierOf(p.rating), placement: Math.max(0, PLACEMENT - p.games), last: p.last ?? null, life: lifeOf(p) }; }
 
 /**
  * A player's report of a finished online 1v1. Returns { status: 'pending' | 'done' | 'void', me?, them? } or
@@ -108,7 +126,7 @@ export async function top(store, n = 20, now = Date.now()) {
   const season = seasonOf(now);
   const rows = await store.ztop(`lb:${season}`, n);
   const out = [];
-  for (const [id, r] of rows) { const p = await store.get(`p:${id}`); out.push({ id, name: p?.name ?? '', rating: Number(r), tier: tierOf(Number(r)), games: p?.games ?? 0, wins: p?.wins ?? 0 }); }
+  for (const [id, r] of rows) { const p = await store.get(`p:${id}`); out.push({ id, name: cleanName(p?.name), rating: Number(r), tier: tierOf(Number(r)), games: p?.games ?? 0, wins: p?.wins ?? 0 }); }
   return { season, ends: seasonEnds(season), top: out };
 }
 

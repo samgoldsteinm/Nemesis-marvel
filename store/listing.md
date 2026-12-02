@@ -53,7 +53,7 @@ First release.
 - Medical/Treatment info: None
 - Unrestricted web access: No
 - Messaging and chat: No (there is no chat; players only see each other's chosen display names)
-- User-generated content: Yes — display names shown on the leaderboard and to opponents (see note below)
+- User-generated content: Yes: display names shown on the leaderboard and to opponents (filtered; hide and report built in)
 - Advertising: No · In-app purchases: No
 - Apple works out the rating from these; expect around 9+ to 13+.
 
@@ -83,7 +83,7 @@ iPad on: set `TARGETED_DEVICE_FAMILY = "1,2"` in `ios/App/App.xcodeproj/project.
 landscape), test on an iPad through TestFlight, and upload the
 iPad screenshots.
 
-## Note: display names (App Review guideline 1.2)
-Names typed by players are shown to strangers (leaderboard, opponents). Apple asks apps with user-generated content to
-filter offensive content and offer a way to report/hide it. Not done yet: a bad-word filter on names (game + ranks
-service) and a "hide this name" option would cover it.
+## Display names (App Review guideline 1.2: user-generated content)
+Covered: a bad-word filter on names (src/names.ts, same list in api/_rankcore.js), **Hide their name** + **Report**
+after online matches and under ⋯ on the leaderboard, Settings → Hidden players (show again) and Contact (email), and
+the support page explains it. If App Review asks, point them to these. There is no chat.

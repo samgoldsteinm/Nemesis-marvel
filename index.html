@@ -947,10 +947,13 @@
   .rk-badge b { text-transform: uppercase; }
   .rk-line { margin: 4px 0 10px; }
   .lb-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; max-width: 640px; }
-  .lb-list li { display: grid; grid-template-columns: 36px 1fr 90px 60px 60px; align-items: baseline; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,0.05); border-radius: 3px; }
+  .lb-list li { display: grid; grid-template-columns: 36px 1fr 90px 60px 60px 34px; align-items: baseline; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,0.05); border-radius: 3px; }
   .lb-list li.me { background: rgba(255,215,106,0.12); }
   .lb-list .lb-n { font: 700 16px var(--cond); color: #ffd76a; } .lb-list b { font-family: var(--cond); letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lb-list .lb-t { font: 600 12px var(--cond); text-transform: uppercase; } .lb-list .lb-r { font: 700 16px var(--cond); text-align: right; } .lb-list small { color: var(--dim, #999); text-align: right; }
+  .lb-list .lb-more { background: none; border: 0; color: var(--dim, #999); font-size: 18px; line-height: 1; padding: 0 4px; cursor: pointer; }
+  .lb-list .lb-acts { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; padding-top: 4px; }
+  .nm-acts { display: flex; gap: 8px; width: 100%; }
   .lb-me { margin-top: 10px; } .rk-line .up { color: #7fe3a0; } .rk-line .down { color: #ff7a7a; }
   /* Party rooms (party.ts) */
   .party-screen .net-body { gap: 10px; }

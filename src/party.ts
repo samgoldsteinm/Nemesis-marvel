@@ -16,6 +16,7 @@ import type { RawState } from './input';
 import { NetLink, netlog, type NetMsg } from './net';
 import { encodeRaw, decodeRaw, NEUTRAL, TICK_MS, checksum, snapshot, applySnapshot, type Frame, type Snapshot } from './netplay';
 import { cleanName } from './profile';
+import { shownName } from './names';
 import { validAlt } from './alts';
 import { ROSTER } from './characters';
 import type { LayoutId } from './arena';
@@ -351,7 +352,8 @@ export class Party {
       const cur = this.members[s];
       if (!cur) return;
       const pick = ROSTER.some((c) => c.id === m.pick) ? String(m.pick) : cur.pick;
-      this.members[s] = { name: cleanName(m.name), pick, locked: !!m.locked, alt: validAlt(m.alt), fid: String(m.fid ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8), spec: !!m.spec };
+      const fid = String(m.fid ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      this.members[s] = { name: shownName(cleanName(m.name), fid), pick, locked: !!m.locked, alt: validAlt(m.alt), fid, spec: !!m.spec };
       // A spectator arriving mid-match: send them the match, then (once loaded) a snapshot to watch from.
       if (m.spec && this.cfg && (this.phase === 'fight' || this.phase === 'over') && !this.late.has(s)) { this.late.add(s); this.links[s]?.send({ k: 'start', cfg: this.cfg as unknown as Record<string, unknown>, late: true }); }
       this.broadcast(); this.g.rerender();

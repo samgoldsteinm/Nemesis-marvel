@@ -1,6 +1,7 @@
 import { renderCredits } from './credits';
 import { Online } from './online';
 import { playerName, setPlayerName, nameOr, NAME_MAX } from './profile';
+import { shownName, hidePlayer, unhideAll, hiddenCount, reportPlayer } from './names';
 import { Friends, fmtCode, cleanCode } from './friends';
 import { netlog, netDebug, netLogLines, netLogSaved } from './net';
 import { CANON, toCanonical, MatchCfg } from './netplay';
@@ -1680,7 +1681,8 @@ function renderResult() {
         <div class="row-btns">${online.active ? `
           <button class="btn2 primary" data-nav data-act="rematch">${online.session?.rematchMine ? 'Waiting for opponent…' : online.session?.rematchTheirs ? '↻ Rematch (opponent is ready)' : '↻ Rematch'}</button>
           <button class="btn2" data-nav data-act="netlobby">Change fighters</button>
-          <button class="btn2" data-nav data-act="title">Leave</button>` : `
+          <button class="btn2" data-nav data-act="title">Leave</button>
+          ${online.theirCode ? `<span class="nm-acts"><button class="pill" data-nav data-act="nm-hide" data-arg="${online.theirCode}">Hide their name</button><button class="pill" data-nav data-act="nm-report" data-arg="${online.theirCode}">Report</button></span>` : ''}` : `
           <button class="btn2 primary" data-nav data-act="rematch">↻ Rematch</button>
           ${canReplay() ? '<button class="btn2" data-nav data-act="replay">▶ Watch replay</button>' : ''}
           <button class="btn2" data-nav data-act="swap">⇄ Swap sides</button>
@@ -1692,6 +1694,8 @@ function renderResult() {
 }
 
 let boardReturn: Screen = 'online';
+/** Leaderboard row whose Hide / Report buttons are open. */
+let lbOpen = '';
 /** Leaderboard: this season's top 20 by online rank, your own rating underneath. */
 function renderBoard() {
   const me = ranked.me, rows = board.rows ?? [];
@@ -1699,7 +1703,7 @@ function renderBoard() {
   const body = board.state === 'loading' && !board.rows ? '<p class="note">Loading…</p>'
     : board.state === 'off' ? '<p class="note">The rank service cannot be reached right now.</p>'
     : !rows.length ? '<p class="note">No online games yet this season. Play one to be first on the board.</p>'
-    : `<ol class="lb-list">${rows.map((r, i) => { const [tn, , col] = tierOf(r.rating); return `<li class="${r.id === friends.id ? 'me' : ''}"><span class="lb-n">${i + 1}</span><b>${r.name || 'Player ' + r.id.slice(0, 4)}</b><span class="lb-t" style="color:${col}">${tn}</span><span class="lb-r">${r.rating}</span><small>${r.wins}–${r.games - r.wins}</small></li>`; }).join('')}</ol>`;
+    : `<ol class="lb-list">${rows.map((r, i) => { const [tn, , col] = tierOf(r.rating); return `<li class="${r.id === friends.id ? 'me' : ''}"><span class="lb-n">${i + 1}</span><b>${shownName(r.name, r.id) || 'Player ' + r.id.slice(0, 4)}</b><span class="lb-t" style="color:${col}">${tn}</span><span class="lb-r">${r.rating}</span><small>${r.wins}–${r.games - r.wins}</small>${r.id === friends.id ? '<span></span>' : `<button class="lb-more" data-nav data-act="nm-menu" data-arg="${r.id}" aria-label="Hide or report">⋯</button>`}${lbOpen === r.id ? `<span class="lb-acts"><button class="pill" data-nav data-act="nm-hide" data-arg="${r.id}">Hide name</button><button class="pill" data-nav data-act="nm-report" data-arg="${r.id}">Report</button></span>` : ''}</li>`; }).join('')}</ol>`;
   return `
     <div class="screen online-screen board-screen">
       <div class="topbar"><button class="pill" data-nav data-act="rk-board-back">← Back</button><h2>Leaderboard <small>season ${board.season || ranked.me?.season || ''}${days ? ` · ${days} day${days === 1 ? '' : 's'} left` : ''}</small></h2><button class="pill" data-nav data-act="rk-board">↻</button></div>
@@ -1860,6 +1864,11 @@ function act(a: string, arg?: string) {
     case 'qm-start': if (online.active) online.close(); online.error = ''; ranked.result = null; qm.start(ranked.me?.rating ?? 1000); showScreen('online'); break;
     case 'rk-board': if (screen !== 'board') boardReturn = screen; showScreen('board'); void fetchBoard(); break;
     case 'rk-board-back': showScreen(boardReturn); break;
+    case 'nm-hide': if (arg) { hidePlayer(arg); lbOpen = ''; toast('Name hidden. Undo in Settings → Hidden players'); rerender(); } break;
+    case 'nm-report': if (arg) { const row = board.rows?.find((r) => r.id === arg); reportPlayer(arg, row?.name ?? online.session?.them.name ?? '', screen === 'board' ? 'leaderboard' : 'online match'); } break;
+    case 'nm-menu': lbOpen = lbOpen === arg ? '' : arg ?? ''; rerender(); break;
+    case 'nm-unhide': unhideAll(); toast('Hidden names show again'); rerender(); break;
+    case 'nm-mail': window.open('mailto:breaklinedev@gmail.com?subject=Breakline', '_blank'); break;
     case 'qm-cancel': qm.stop(false); online.close(); online.error = ''; showScreen('online'); break;
     case 'online-host': online.host(); break;
     case 'online-join': { const el = document.getElementById('roomCode') as HTMLInputElement | null; const v = (el?.value ?? '').trim().toUpperCase(); if (isPartyCode(v)) { online.close(); party.join(v); } else online.join(v); break; }
@@ -2061,9 +2070,11 @@ function act(a: string, arg?: string) {
     case 'profile-back': showScreen(profileReturn); break;
     case 'name-save': {
       const el = document.getElementById('nameIn') as HTMLInputElement | null;
-      const n = setPlayerName(el?.value ?? '');
+      const typed = (el?.value ?? '').trim();
+      const n = setPlayerName(typed);
+      if (typed && !n) { toast('That name isn’t allowed. Please pick another.'); break; }
       online.session?.setName(n);
-    friends.setName(n);
+      friends.setName(n);
       (document.activeElement as HTMLElement | null)?.blur?.();
       toast(n ? `Name saved: ${n}` : 'Name cleared');
       showScreen(profileReturn);
@@ -2408,6 +2419,8 @@ function renderSettings() {
         <section class="set-sec set-keys"><h3>Keyboard</h3>${keysPanel()}</section>
         <section class="set-sec"><h3>About</h3>
           ${row('Credits', `<button class="pill" data-nav data-act="credits">Credits &amp; licences</button>`, 'Third-party models, fonts, voices and tools used in the game')}
+          ${row('Hidden players', hiddenCount() ? `<button class="pill" data-nav data-act="nm-unhide">Show all again (${hiddenCount()})</button>` : '<span class="note">None</span>', 'Names you hid (from a result screen or the leaderboard) show as "Opponent" or "Player"')}
+          ${row('Contact', `<button class="pill" data-nav data-act="nm-mail">Email the developer</button>`, 'Questions, problems or reports: breaklinedev@gmail.com')}
         </section>
         <p class="set-ver">BREAKLINE · version ${__APP_VERSION__} · build ${__APP_BUILD__}</p>
       </div>

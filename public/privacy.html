@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Breakline — Privacy Policy</title>
+<meta name="description" content="What Breakline stores and sends, in plain words.">
+<meta name="theme-color" content="#0a0608">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="stylesheet" href="legal.css">
+</head>
+<body>
+<header class="bar"><div class="wrap"><a class="brand" href="./">BREAK<span>LINE</span></a><nav><a href="support.html">Support</a><a class="mini" href="./">Play</a></nav></div></header>
+<main class="wrap doc">
+<h1>Privacy Policy</h1>
+<p class="fine">Last updated: 1 December 2026. Applies to the Breakline website (breakline.live), the iPhone app and the Windows game.</p>
+
+<p><b>The short version:</b> Breakline has no accounts, no ads, no analytics and no tracking, and we don't sell or share
+your data with anyone for marketing. Your progress lives on your own device. The only things that leave it are what
+online play needs to work: the name you choose, a random player code, your match results for online ranks, and the
+network address your device uses to connect to the other player.</p>
+
+<h2>Stored on your device only</h2>
+<p>The game keeps these in your browser's or the app's local storage. They are not sent to us:</p>
+<ul>
+  <li>Your progress, unlocks, stats and settings (controls, graphics, sound, accessibility).</li>
+  <li>The display name you pick (default "Player").</li>
+  <li>Your friend code (8 random letters/numbers, also your player code for ranks) and your friends list.</li>
+  <li>A random secret that proves your ranked results come from your device.</li>
+</ul>
+<p>Uninstalling the app, or clearing this site's data in your browser, deletes all of it.</p>
+
+<h2>Sent when you play online</h2>
+<ul>
+  <li><b>Online ranks.</b> After an online 1-vs-1 match, the game sends the match result to our ranks service: your
+    player code, display name, the match and who won, plus a scrambled (hashed) copy of your secret. The service keeps
+    your rating, wins and games for the season. The leaderboard shows display names and ratings to everyone.</li>
+  <li><b>Finding matches, friends and invites.</b> Room codes, "online now" status, invites and your display name and
+    friend code pass through public message relays (the free MQTT services run by EMQX, HiveMQ and the Eclipse
+    Mosquitto project). Anyone who knows your friend code can see when you're online.</li>
+  <li><b>The match itself.</b> Online matches connect your device directly to the other player's, so each side sees the
+    other's IP address, as in most online games. When a direct link isn't possible, the connection goes through a relay
+    server run by Metered (metered.ca), which passes the game data along without storing it.</li>
+</ul>
+<p>Nothing else is sent: no contacts, location, photos, microphone, advertising ID or device details.</p>
+
+<h2>Our hosting</h2>
+<p>The website and the ranks service are hosted by Vercel, and rank data is stored with Upstash (Redis). Like every web
+host they handle IP addresses in order to deliver pages and may keep short-lived technical logs.</p>
+
+<h2>Names, hiding and reporting</h2>
+<p>Display names are filtered for offensive words, in the game and on the leaderboard. You can hide any other player's
+name (after an online match, or with ⋯ on the leaderboard); the list of hidden players stays on your device. <b>Report</b>
+opens an email to us with that player's code and name, so we can remove a name from the leaderboard.</p>
+
+<h2>Children</h2>
+<p>Breakline doesn't ask for personal information. Please don't use a real name or other personal details as your
+display name, since other players can see it.</p>
+
+<h2>Your choices</h2>
+<ul>
+  <li>You can play everything offline (Arcade, Survival, Versus, Training) without sending anything.</li>
+  <li>You can change your display name any time in the game.</li>
+  <li>To have your ranked record deleted, email us your friend code (shown on the Friends screen).</li>
+</ul>
+
+<h2>Changes and contact</h2>
+<p>If this policy changes we'll update this page and its date. Questions or deletion requests:
+<a href="mailto:breaklinedev@gmail.com">breaklinedev@gmail.com</a>.</p>
+</main>
+<footer><div class="wrap">© 2026 Breakline. All rights reserved. · <a href="./">Play</a> · <a href="support.html">Support</a></div></footer>
+</body>
+</html>
