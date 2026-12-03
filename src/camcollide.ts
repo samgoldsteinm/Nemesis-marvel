@@ -37,7 +37,7 @@ export class CamCollider {
   }
 
   /**
-   * Incremental build: a generator that yields every ~2000 triangles, so the work can be spread over frames
+   * Incremental build: a generator that yields often (by work done, big triangles included), so it can be spread over frames
    * (measured 0.4-0.8 s in one go on a desktop core, several seconds on a phone or a busy machine).
    */
   static *job(root: THREE.Object3D, exclude: Set<THREE.Object3D>, region: Region, cell = 1): Generator<void, CamCollider, void> {
@@ -60,7 +60,7 @@ export class CamCollider {
       if (bb.max.x < region.x0 || bb.min.x > region.x1 || bb.max.y < region.y0 || bb.min.y > region.y1 || bb.max.z < region.z0 || bb.min.z > region.z1) return;
       meshes.push(mesh);
     });
-    let busy = 0;
+    const stack: number[][] = [];
     for (const mesh of meshes) {
       const geo = mesh.geometry as THREE.BufferGeometry;
       const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -69,14 +69,34 @@ export class CamCollider {
       const mw = mesh.matrixWorld;
       for (let i = 0; i + 2 < n; i += 3) {
         for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(mw);
-        c.tri(v[0].x, v[0].y, v[0].z, v[1].x, v[1].y, v[1].z, v[2].x, v[2].y, v[2].z, 0);
         c.tris++;
-        if (++busy % 2000 === 0) yield;
+        // Big triangles (floors, far walls) are split here first: one of them could take over 100 ms on a phone.
+        stack.push([v[0].x, v[0].y, v[0].z, v[1].x, v[1].y, v[1].z, v[2].x, v[2].y, v[2].z, 0]);
+        while (stack.length) {
+          const t = stack.pop()!;
+          if (t[9] < 12 && c.big(t)) c.split(t, stack);
+          else c.tri(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9]);
+          if (++c.work > 3000) { c.work = 0; yield; }
+        }
       }
     }
     for (let i = 0; i < c.grid.length; i++) c.solid += c.grid[i];
     c.ms = performance.now() - t0;
     return c;
+  }
+
+  /** Triangle pieces handled since the last yield. */
+  private work = 0;
+  private big(t: number[]) {
+    const x = Math.max(t[0], t[3], t[6]) - Math.min(t[0], t[3], t[6]), y = Math.max(t[1], t[4], t[7]) - Math.min(t[1], t[4], t[7]), z = Math.max(t[2], t[5], t[8]) - Math.min(t[2], t[5], t[8]);
+    return x > 6 || y > 6 || z > 6;
+  }
+  /** The four quarters of a triangle (as `tri` splits them), or none if it lies outside the grid. */
+  private split(t: number[], out: number[][]) {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz, d] = t;
+    if (Math.max(ax, bx, cx) < this.x0 || Math.min(ax, bx, cx) > this.x0 + this.nx * this.cell || Math.max(ay, by, cy) < this.y0 || Math.min(ay, by, cy) > this.y0 + this.ny * this.cell || Math.max(az, bz, cz) < this.z0 || Math.min(az, bz, cz) > this.z0 + this.nz * this.cell) return;
+    const abx = (ax + bx) / 2, aby = (ay + by) / 2, abz = (az + bz) / 2, bcx = (bx + cx) / 2, bcy = (by + cy) / 2, bcz = (bz + cz) / 2, cax = (cx + ax) / 2, cay = (cy + ay) / 2, caz = (cz + az) / 2;
+    out.push([ax, ay, az, abx, aby, abz, cax, cay, caz, d + 1], [abx, aby, abz, bx, by, bz, bcx, bcy, bcz, d + 1], [cax, cay, caz, bcx, bcy, bcz, cx, cy, cz, d + 1], [abx, aby, abz, bcx, bcy, bcz, cax, cay, caz, d + 1]);
   }
 
   private mark(x: number, y: number, z: number) {
@@ -87,6 +107,7 @@ export class CamCollider {
 
   /** Mark every cell a triangle passes through: split until the pieces are smaller than a cell. */
   private tri(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, depth: number) {
+    this.work++;
     const minX = Math.min(ax, bx, cx), maxX = Math.max(ax, bx, cx);
     const minY = Math.min(ay, by, cy), maxY = Math.max(ay, by, cy);
     const minZ = Math.min(az, bz, cz), maxZ = Math.max(az, bz, cz);

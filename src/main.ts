@@ -642,8 +642,16 @@ async function warmZone(live: () => boolean) {
     if (!live() || arena.layout !== cur) return;
     arena.prewarm(to, () => { applyPalette(to); warmDraw(); });
     applyPalette(cur);
+    zoneReady = readyKey(to);
   }
+  // Its camera collision grid too: built during the breakthrough it cost about a second of slow frames on a phone.
+  if (!to || gridBusy) return;
+  gridBusy = true;
+  try { while (live() && arena.layout === cur && !match?.breakthrough && !arena.camColliderAhead(to, warming || !sceneWarm ? 10 : 3)) await nextFrame(); } finally { gridBusy = false; }
 }
+let gridBusy = false, zoneReady = '';
+/** What a zone's prepared shaders depend on: the fighters, the zone, and the settings that change every shader. */
+const readyKey = (id: string) => `${match?.fighters.map((f) => f.def.id).join()}>${id}|${renderer.shadowMap.enabled}|${postOn}`;
 /** Everything the match will show, the breakthrough zone included, made ready on the GPU without blocking the page. */
 async function warmMatch(live: () => boolean) {
   await nextFrame(); await nextFrame(); // let the overlay paint first
@@ -1328,7 +1336,7 @@ function rematch(swap = false) {
 
 /** Show touch buttons only for touch players and key hints only for keyboard players; a gamepad hides both. */
 function updateControlOverlay() {
-  if (padActivity()) noteInput('pad');
+  if (padActivity()) { noteInput('pad'); useMenu(); }
   const inMatch = !!match && screen === 'none';
   touchRoot.classList.toggle('off', !(inMatch && lastInputKind === 'touch'));
   keysHint.style.display = inMatch && lastInputKind === 'keys' ? '' : 'none';
@@ -2583,17 +2591,22 @@ let acc = 0;
 let last = performance.now();
 let time = 0;
 // Power (phones ran hot): phones and tablets draw at most 60 fps (the sim is 60 Hz, so a 90/120 Hz screen only
-// multiplied the GPU work), and menus draw at 30 fps on every device. A skipped display refresh does nothing at all;
+// multiplied the GPU work), and menus are capped too (below). A skipped display refresh does nothing at all;
 // the next drawn frame's dt covers the gap, so game speed is unchanged.
 const PHONE_FPS_CAP = isTouch && matchMedia('(pointer: coarse)').matches ? 60 : 0;
-const MENU_FPS_CAP = 30;
+const MENU_FPS_CAP = 60, MENU_IDLE_CAP = 30, MENU_IDLE_MS = 3000;
+// Menus run at 60 while in use and drop to 30 after a few seconds without input (phones ran hot). Pause stays at 30.
+let menuUsed = 0;
+const useMenu = () => { menuUsed = performance.now(); };
+for (const e of ['pointerdown', 'pointermove', 'touchmove', 'keydown', 'wheel', 'scroll']) window.addEventListener(e, useMenu, { passive: true, capture: true });
+const menuCap = (now: number) => screen === 'pause' || now - menuUsed > MENU_IDLE_MS ? MENU_IDLE_CAP : MENU_FPS_CAP;
 const pacer = new Pacer();
 let lastCallback = performance.now(), callbackMs = 16.7, drawnFrames = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
   // Display pacing for adaptive quality: the gap between refreshes, skipped or not (is the device keeping up?).
   callbackMs = now - lastCallback; lastCallback = now;
-  const cap = screen !== 'none' && !online.active && !manualStep ? Math.min(MENU_FPS_CAP, PHONE_FPS_CAP || MENU_FPS_CAP) : PHONE_FPS_CAP;
+  const cap = screen !== 'none' && !online.active && !manualStep ? menuCap(now) : PHONE_FPS_CAP;
   if (!pacer.shouldDraw(now, cap)) return;
   drawnFrames++;
   const rawMs = now - last;
@@ -2612,7 +2625,7 @@ function frame(now: number) {
   friends.setStatus(match ? 'match' : online.active ? 'room' : 'menu');
   if (previewQueue.length && screen !== 'none' && !match) captureArenaPreview();
   if (match && !vcam.collider) {
-    vcam.collider = arena.camColliderStep(6);
+    vcam.collider = arena.camColliderStep(warming || !sceneWarm ? 10 : 4);
     if (vcam.collider) console.info(`[cam] ${arena.layout} collision grid: ${vcam.collider.tris} tris → ${vcam.collider.solid} solid cells, ${Math.round(vcam.collider.ms)} ms spread over frames`);
   }
   if (screen !== 'none') menuInput(rawDt * 1000);
@@ -2749,7 +2762,7 @@ function frame(now: number) {
   // meanwhile (see zoneHold); the simulation runs on, so an online opponent never waits on our shader compile.
   if (match && arena.layout !== zoneSeen) {
     zoneSeen = arena.layout;
-    if (match.tick > 0 && !zoneHold) {
+    if (match.tick > 0 && !zoneHold && zoneReady !== readyKey(zoneSeen)) { // not prepared while loading
       const t0 = performance.now(), n0 = renderer.info.programs?.length ?? 0;
       zoneHold = true;
       const done = () => { zoneHold = false; const ms = Math.round(performance.now() - t0); if (online.active || party.active) netlog(`zone ${zoneSeen} shaders ready in ${ms} ms (${(renderer.info.programs?.length ?? 0) - n0} new)`); };
@@ -2805,7 +2818,7 @@ const hooks = {
   shootArena,
   setManual(on: boolean) { manualStep = on; },
   /** Frames actually drawn and the active fps caps (power saving). */
-  pacing: () => ({ drawn: drawnFrames, phoneCap: PHONE_FPS_CAP, menuCap: MENU_FPS_CAP }),
+  pacing: () => ({ drawn: drawnFrames, phoneCap: PHONE_FPS_CAP, menuCap: MENU_FPS_CAP, menuNow: menuCap(performance.now()) }),
   step(n = 1) { for (let i = 0; i < n; i++) { simTick(); } if (match) for (const f of match.fighters) f.animate(DT, time); },
   setSpeed(s: number) { simSpeed = s; },
   disableCPU() { cpus = [null, null]; },

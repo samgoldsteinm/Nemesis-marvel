@@ -503,6 +503,16 @@ export class Arena {
     }
   }
 
+  /** Build a pre-built layout's collision grid a slice at a time, ahead of switching to it. True once there's nothing left to do. */
+  camColliderAhead(id: LayoutId, budgetMs: number): boolean {
+    const c = this.cache.get(id);
+    if (id === this.layout || !c || c.camColl) return true;
+    const cur = this.stash();
+    this.unstash(c);
+    try { this.camColliderStep(budgetMs); } finally { c.camColl = this.camColl; c.camJob = this.camJob; this.unstash(cur); }
+    return !!c.camColl;
+  }
+
   private city: CityBuilder | null = null;
   get cityB() {
     if (!this.city) this.city = new CityBuilder(this.mats.concrete, this.mats.steel, new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 }));

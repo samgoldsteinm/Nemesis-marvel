@@ -1359,14 +1359,17 @@ const URL = process.argv[2] || 'http://localhost:5173/';
       info: `chain ${seen.join(',')} peak=${peak} dmg=${dmg.toFixed(1)} hud="${txt}" after=${after} cleared=${gone} fresh=${fresh}` };
   });
 
-  await check('Power: fps cap paces 120/90/60 Hz displays to 60 (and menus to 30) without catching up after stalls; desktop is uncapped', async () => {
+  await check('Power: fps cap paces 120/90/60 Hz displays to 60 (menus 60 in use, 30 idle) without catching up after stalls; desktop is uncapped', async () => {
     const { Pacer } = await import('/src/pacing.ts');
     const run = (hz, cap, ms = 2000) => { const p = new Pacer(); let n = 0; for (let t = 0; t < ms; t += 1000 / hz) if (p.shouldDraw(t + (Math.sin(t) * 0.4), cap)) n++; return Math.round(n / (ms / 1000)); };
     const r = { h120: run(120, 60), h90: run(90, 60), h60: run(60, 60), h144: run(144, 60), menu120: run(120, 30), menu60: run(60, 30), none: run(120, 0) };
     const p = new Pacer(); p.shouldDraw(0, 60); p.shouldDraw(500, 60); // a 0.5 s stall
     let burst = 0; for (let t = 508; t < 560; t += 8.33) if (p.shouldDraw(t, 60)) burst++;
     const g = T.G.pacing();
-    const pass = Math.abs(r.h120 - 60) <= 1 && Math.abs(r.h90 - 60) <= 1 && Math.abs(r.h60 - 60) <= 1 && Math.abs(r.h144 - 60) <= 2 && Math.abs(r.menu120 - 30) <= 1 && Math.abs(r.menu60 - 30) <= 1 && Math.abs(r.none - 120) <= 1 && burst <= 4 && g.phoneCap === 0 && g.menuCap === 30 && g.drawn > 0;
+    T.G.act('title');
+    await new Promise((r) => setTimeout(r, 3300)); const idle = T.G.pacing().menuNow;
+    window.dispatchEvent(new PointerEvent('pointermove')); const used = T.G.pacing().menuNow;
+    const pass = Math.abs(r.h120 - 60) <= 1 && Math.abs(r.h90 - 60) <= 1 && Math.abs(r.h60 - 60) <= 1 && Math.abs(r.h144 - 60) <= 2 && Math.abs(r.menu120 - 30) <= 1 && Math.abs(r.menu60 - 30) <= 1 && Math.abs(r.none - 120) <= 1 && burst <= 4 && g.phoneCap === 0 && g.menuCap === 60 && idle === 30 && used === 60 && g.drawn > 0;
     return { pass, info: `${JSON.stringify(r)} afterStall=${burst}/7 headless=${JSON.stringify(g)}` };
   });
 
