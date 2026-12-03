@@ -10,7 +10,8 @@
 export type NetMsg = Record<string, unknown> & { k: string };
 
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
-const NS = 'breakline/v1/';
+/** Bump the number when a rules change means old and new builds can't fight each other (v2: containment.ts). */
+const NS = 'breakline/v2/';
 /** Metered TURN credentials endpoint (Crust Rush's app; front-end key that only fetches the TURN server list). */
 const TURN_URL = 'https://crustrush.metered.live/api/v1/turn/credentials?apiKey=78d3e88ec5b76283810039412758f32e2c5a';
 const STUN: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];

@@ -12,7 +12,8 @@ import { sfx } from './audio';
 import { Ribbon, GlowMaterial } from './fx';
 import type { Match } from './match';
 import { REELING } from './combo';
-import { ALT_FINISHER, ALT_FINISHER_WINDOW, runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, finPair, finisherImpact, finisherLen, victimClip, stopFinFx, runPair, COUNTERS, COUNTER_CUT, counterBlows, type FinFx, type PairRun } from './finishers';
+import { ALT_FINISHER, ALT_FINISHER_WINDOW, runFinisher, finisherPose, FINISHER_CLIPS, FINISHED_CLIP, finPair, fitPair, finisherImpact, finisherLen, victimClip, stopFinFx, runPair, COUNTERS, COUNTER_CUT, counterBlows, type FinFx, type PairRun } from './finishers';
+import { FIT_TICKS, fitChoreography, keepFinisherInside, keepHeldInside, smooth } from './containment';
 import { a11y } from './a11y';
 
 export type FState =
@@ -126,7 +127,8 @@ export class Fighter {
   shadowBlob: THREE.Mesh;
   line: THREE.Line;
   private lineGeo: THREE.BufferGeometry;
-  finisherData: { start: THREE.Vector3; yaw0: number; alt?: boolean } | null = null;
+  /** `shift`: how far the finisher slides to stay clear of the walls (containment.ts). */
+  finisherData: { start: THREE.Vector3; yaw0: number; alt?: boolean; shift?: THREE.Vector3; fitted?: boolean } | null = null;
   /** Tether's line-pull finisher starts on arrival: the alternative chosen at the press. */
   pendingFinisherAlt = false;
   /** Cosmetic finisher effects (beams); never in snapshots (netplay FIGHTER_SKIP). */
@@ -431,7 +433,7 @@ export class Fighter {
       case 'guard': case 'sblock': this.stGuard(dt); break;
       case 'evade': this.stEvade(dt); break;
       case 'charge': this.stCharge(dt); break;
-      case 'grabbing': this.stGrabbing(dt); break;
+      case 'grabbing': this.stGrabbing(dt); keepHeldInside(this, this.grabbed); break;
       case 'grabbed': case 'finished': case 'countered':
         // Positioned by the holder / counterer. A holder that moved on (a third fighter broke it up, free-for-all)
         // lets go: never stuck held.
@@ -458,7 +460,7 @@ export class Fighter {
       case 'recover': if (this.t > 10) this.setState(this.onGround ? 'ground' : 'air'); break;
       case 'finisher': this.stFinisher(dt); break;
       case 'powerCharge': this.stPowerCharge(dt); break;
-      case 'pgrapple': this.stPGrapple(dt); break;
+      case 'pgrapple': this.stPGrapple(dt); keepHeldInside(this, this.grabbed); break;
       case 'ko': this.stKO(dt); break;
       case 'out': break;
       case 'victory': case 'idleLock': this.friction(dt, 20); break;
@@ -2670,7 +2672,8 @@ export class Fighter {
     att.move = null; att.vel.set(0, 0, 0); this.vel.set(0, 0, 0);
     if (att.grabbed) att.releaseGrabbed();
     this.yaw = Math.atan2(att.pos.x - this.pos.x, att.pos.z - this.pos.z);
-    const run = { pair, start: this.pos.clone(), yaw0: this.yaw, off, end };
+    const run = { pair, start: this.pos.clone(), yaw0: this.yaw, off, end, shift: new THREE.Vector3() };
+    run.shift = fitPair(this, att, run, off, end);
     this.counterRun = { ...run, with: att };
     att.counterRun = { ...run, with: this };
     this.setState('counter');
@@ -2729,7 +2732,11 @@ export class Fighter {
     // D-pad down in the first moments switches to the second finisher (it restarts from its first tick).
     if (!this.finisherData.alt && this.t <= ALT_FINISHER_WINDOW && this.input.b.alt.pressed && ALT_FINISHER[this.def.id]) {
       stopFinFx(this);
-      this.finisherData.alt = true;
+      const d = this.finisherData;
+      d.alt = true;
+      if (d.shift) d.start.addScaledVector(d.shift, smooth(this.t / FIT_TICKS));
+      d.shift = new THREE.Vector3();
+      d.fitted = false;
       this.t = 1;
       this.say('2ND FINISHER');
     }
@@ -2740,7 +2747,14 @@ export class Fighter {
     const front = (d: number, h: number) => s.clone().addScaledVector(fwd, d).add(new THREE.Vector3(0, h, 0));
     const id = this.def.id;
     // Each fighter's own sequence (finishers.ts): deterministic positions, cosmetic effects.
+    const d = this.finisherData;
+    if (!d.fitted) {
+      d.fitted = true;
+      const pair = finPair(this);
+      d.shift = pair ? fitPair(this, o, { pair, start: d.start, yaw0: d.yaw0, off: 0 }, 0, finisherLen(this)) : fitChoreography(this, o);
+    }
     runFinisher(this, o, t);
+    keepFinisherInside(this, o, t);
     void fx; void front;
     o.vel.set(0, 0, 0);
     // Presentation beat (slow-mo, flash, rumble) on each finisher's big impact frame.

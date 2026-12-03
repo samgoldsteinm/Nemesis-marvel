@@ -1,6 +1,6 @@
 // Friends list + presence, on the same free relay as online play (public MQTT brokers; ?net=local = tab bus).
 //
-// * Every device has a permanent friend code (8 letters/digits, `bl.fid`); its topic is `breakline/v1/p/<CODE>`.
+// * Every device has a permanent friend code (8 letters/digits, `bl.fid`); its topic is `breakline/v2/p/<CODE>`.
 // * Friends are stored on this device (`bl.friends`: code + last known name). Adding someone sends them an
 //   "added you" note so they can add you back with one tap.
 // * Presence: while the game is open we publish {n, s} (name, status: menu | room | match) on our own topic every

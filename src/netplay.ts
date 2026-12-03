@@ -36,7 +36,7 @@ export const NEUTRAL: Frame = [0, 0, 0];
 export function encodeRaw(r: RawState): Frame {
   let bits = 0;
   ACTIONS.forEach((a, i) => { if (r.down[a]) bits |= 1 << i; });
-  const q = (v: number) => Math.max(-100, Math.min(100, Math.round(v * 100)));
+  const q = (v: number) => Math.max(-100, Math.min(100, Math.round(v * 100))) + 0; // + 0: never -0, which the other side would get as 0
   return [q(r.mx), q(r.my), bits];
 }
 export function decodeRaw(f: Frame): RawState {

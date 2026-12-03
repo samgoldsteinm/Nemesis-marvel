@@ -10,6 +10,7 @@
 //  * Each fighter also gets per-phase poses / animation clips and a camera shot list; `FinisherCine` (presentation
 //    only) plays the shots with letterbox bars and a title card.
 import * as THREE from 'three';
+import { FIT_TICKS, fitInside, smooth, type Circle } from './containment';
 import type { Fighter } from './fighter';
 import type { BeamHandle } from './vfx';
 import { P, type Pose } from './rig';
@@ -67,7 +68,6 @@ export function finisherImpact(a: Fighter) { return a.finisherData?.alt && ALT_F
 /** Sim ticks a finisher lasts; the K.O. lands on the last one. */
 export function finisherLen(a: Fighter) { const p = finPair(a); return p ? Math.round(PAIRS[p].len * 60) - 4 : 105; }
 
-const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 /** Linear sample of a 30 fps table (`stride` numbers per frame) at sim tick `t`. */
 function sample(arr: number[], stride: number, t: number, k = 0) {
   const n = arr.length / stride, f = Math.min(n - 1, Math.max(0, (t / 60) * PAIR_FPS));
@@ -81,8 +81,10 @@ function sample(arr: number[], stride: number, t: number, k = 0) {
  */
 /** Which pair runs, from where: start point and facing of the attacker, and the pair tick it starts on (counters skip
  *  the recorded wind-up: the real attack is already in flight). */
-export interface PairRun { pair: string; start: THREE.Vector3; yaw0: number; off: number }
-const finRun = (a: Fighter): PairRun => ({ pair: finPair(a)!, start: a.finisherData!.start, yaw0: a.finisherData!.yaw0, off: 0 });
+export interface PairRun { pair: string; start: THREE.Vector3; yaw0: number; off: number; /** Slides by this much to stay clear of the walls (containment.ts). */ shift?: THREE.Vector3 }
+const finRun = (a: Fighter): PairRun => ({ pair: finPair(a)!, start: a.finisherData!.start, yaw0: a.finisherData!.yaw0, off: 0, shift: a.finisherData!.shift });
+/** How far a run has slid at pair tick `t`. */
+const slid = (run: PairRun, t: number) => (run.shift ? run.shift.clone().multiplyScalar(smooth((t - run.off) / FIT_TICKS)) : V(0, 0, 0));
 function pairFrame(a: Fighter, o: Fighter, t: number, run: PairRun = finRun(a)) {
   const P = PAIRS[run.pair], d = run;
   const hA = a.def.height, hV = o.def.height;
@@ -97,8 +99,19 @@ function pairFrame(a: Fighter, o: Fighter, t: number, run: PairRun = finRun(a)) 
   return { P, hA, hv, up, W, d, room };
 }
 /** Where a recorded contact lands in the world. */
-const hitAt = (a: Fighter, o: Fighter, h: PairHit, run?: PairRun) => { const f = pairFrame(a, o, h[0], run); return f.W(h[1] * f.hv, h[2] * f.hv + f.up, h[3] * f.hv); };
+const hitAt = (a: Fighter, o: Fighter, h: PairHit, run?: PairRun) => { const f = pairFrame(a, o, h[0], run); return f.W(h[1] * f.hv, h[2] * f.hv + f.up, h[3] * f.hv).add(slid(f.d, h[0])); };
 const turnTo = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
+
+/** Where a pair must slide to so that none of it (pair ticks `from` to `to`) is in a wall. */
+export function fitPair(a: Fighter, o: Fighter, run: PairRun, from: number, to: number) {
+  const path: Circle[] = [];
+  for (let t = from; t <= to; t += 2) {
+    const { P, hA, hv, up, W, room } = pairFrame(a, o, t, run);
+    path.push({ p: W(sample(P.atk, 2, t, 0) * hA, 0, sample(P.atk, 2, t, 1) * hA), r: a.def.radius + 0.1 });
+    path.push({ p: W(sample(P.vic, 2, t, 0) * hv, up, sample(P.vic, 2, t, 1) * hv + room), r: o.def.radius + 0.35 }); // it lies down along the way
+  }
+  return fitInside(a.match.arena, path);
+}
 
 /**
  * Deterministic placement of both fighters for a paired sequence at pair tick `t`, plus the contact effects every pair
@@ -107,8 +120,11 @@ const turnTo = (from: number, to: number, k: number) => from + Math.atan2(Math.s
 export function runPair(a: Fighter, o: Fighter, t: number, run: PairRun = finRun(a), onBlow?: (h: PairHit) => void, color = 0xfff0d0) {
   const { P, hA, hv, up, W, d, room } = pairFrame(a, o, t, run);
   a.pos.copy(W(sample(P.atk, 2, t, 0) * hA, 0, sample(P.atk, 2, t, 1) * hA));
+  const slide = run.shift && run.shift.lengthSq() > 0 ? slid(run, t) : null;
+  if (slide) a.pos.add(slide);
   a.yaw = d.yaw0;
   const target = W(sample(P.vic, 2, t, 0) * hv, up, sample(P.vic, 2, t, 1) * hv + room);
+  if (slide) target.add(slide);
   // Ease the victim onto its mark over the first few ticks (it starts wherever it stood).
   const k = t - run.off;
   if (k < 12) { o.pos.lerp(target, 0.2 + k * 0.066); o.yaw = turnTo(o.yaw, d.yaw0 + Math.PI, 0.35); }
@@ -162,7 +178,13 @@ const beam = (f: Fighter, from: THREE.Vector3, to: THREE.Vector3, color: number,
  */
 export function runFinisher(a: Fighter, o: Fighter, t: number) {
   const d = a.finisherData!;
-  const s = d.start;
+  let s = d.start;
+  if (!finPair(a) && d.shift && d.shift.lengthSq() > 0) {
+    // Slides to where the whole of it is clear of the walls.
+    const was = smooth((t - 1) / FIT_TICKS), now = smooth(t / FIT_TICKS);
+    s = d.start.clone().addScaledVector(d.shift, now);
+    a.pos.addScaledVector(d.shift, now - was);
+  }
   const fwd = V(Math.sin(d.yaw0), 0, Math.cos(d.yaw0));
   const side = V(fwd.z, 0, -fwd.x);
   const F = (dist: number, h: number, lat = 0) => s.clone().addScaledVector(fwd, dist).addScaledVector(side, lat).add(V(0, h, 0));
@@ -789,7 +811,7 @@ export class FinisherCine {
     const s = shots[i];
     const o = f.opp;
     const fwd = V(Math.sin(d.yaw0), 0, Math.cos(d.yaw0));
-    const focus = s.focus === 'att' ? () => f.center : s.focus === 'vic' ? () => o.center : s.focus === 'mid' ? () => f.center.lerp(o.center, 0.5) : (() => { const p = d.start.clone().addScaledVector(fwd, s.pt![0]).add(V(0, s.pt![1], 0)); return () => p; })();
+    const focus = s.focus === 'att' ? () => f.center : s.focus === 'vic' ? () => o.center : s.focus === 'mid' ? () => f.center.lerp(o.center, 0.5) : (() => { const p = d.start.clone().add(d.shift ?? V(0, 0, 0)).addScaledVector(fwd, s.pt![0]).add(V(0, s.pt![1], 0)); return () => p; })();
     const c = cam.cinematic as { focus: () => THREE.Vector3; yaw: number; dist: number; h: number; t: number; orbit?: number; fov?: number; snap?: boolean } | null;
     if (!c) return;
     if (i !== this.shot) { this.shot = i; c.t = 0; c.snap = true; }

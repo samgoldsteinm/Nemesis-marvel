@@ -21,6 +21,7 @@ import { applyLook } from './arenalook';
 import { buildConstruction, resetExtra } from './arenas2';
 import { buildMarket, buildArchive, buildFoundry, buildLab, resetEnclosed } from './arenas3';
 import { sfx } from './audio';
+import { addMissing } from './containment';
 
 // The Clarion Building rooftop: an enclosed roof that becomes a ring-out arena as its fence breaks.
 
@@ -429,6 +430,7 @@ export class Arena {
       BOUNDS.hw = 15; BOUNDS.hd = 11;
       buildLab(this);
     }
+    addMissing(this);
     applyLook(this);
     this.padLamps();
     this.armCut();
