@@ -23,14 +23,6 @@ export function defaultPartner(pick: string, taken: string[], seed = 0): string 
   }
   return ids.find((id) => id !== pick) ?? pick;
 }
-/** The next roster fighter after `cur` that isn't `not` (the partner picker's ▸ button). */
-export function nextPartner(cur: string, not: string): string {
-  const ids = ROSTER.map((c) => c.id);
-  let i = ids.indexOf(cur);
-  for (let k = 0; k < ids.length; k++) { i = (i + 1) % ids.length; if (ids[i] !== not) return ids[i]; }
-  return cur;
-}
-
 /** The partner of fighter `i` in a tag match (0↔2, 1↔3). */
 export const partnerIdx = (i: number) => (i + 2) % 4;
 

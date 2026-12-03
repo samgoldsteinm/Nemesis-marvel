@@ -408,8 +408,15 @@ export class Match {
     if (how !== 'finisher') this.emitFeel({ kind: how, victim: loser, by: winner, final: this.finalBout });
   }
 
+  /** The finisher's camera shot. Round ends release it; a K.O. the fight goes on after (Tag, free-for-all) needs `finisherShotOver`. */
+  private finShot: unknown = null;
+  private finisherShotOver() {
+    if (!this.finShot || this.ended || this.fighters.some((f) => f.state === 'finisher')) return;
+    if (this.camera.cinematic === this.finShot) this.camera.cinematic = null;
+    this.finShot = null;
+  }
   startCinematic(att: Fighter, vic: Fighter) {
-    this.camera.cinematic = {
+    this.finShot = this.camera.cinematic = {
       focus: () => att.center.clone().lerp(vic.center, 0.5),
       yaw: att.yaw + Math.PI * 0.65,
       dist: 6.5,
@@ -802,6 +809,7 @@ export class Match {
     if (this.multi) this.pickTargets();
     for (const f of this.fighters) if (!this.benched(f)) f.update(dt);
     if (this.multi) this.respawns();
+    this.finisherShotOver();
     for (const c of this.combo) c.tick();
     // Body separation (every pair; two fighters: the one pair).
     const solid = (f: Fighter) => f.alive && !['grabbed', 'yanked', 'finished', 'teleport', 'out', 'counter', 'countered'].includes(f.state);

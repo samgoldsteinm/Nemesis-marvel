@@ -1190,6 +1190,17 @@
   .mh-arr { position: absolute; top: 50%; transform: translateY(-50%) skewX(-10deg); width: 44px; height: 64px; border: 0; background: rgba(0,0,0,0.55); font-size: 20px; color: #fff; }
   .mh-arr:hover, .mh-arr.padhover { background: var(--hot); }
   .mh-arr.l { left: var(--s2); } .mh-arr.r { right: calc(2% + var(--s2)); }
+  /* 2v2 Tag select: each side's two fighters */
+  .tslots { position: absolute; z-index: 2; bottom: var(--s2); display: flex; gap: 6px; }
+  .half.h0 .tslots { right: 55%; } .half.h1 .tslots { left: 55%; }
+  .tslot { position: relative; display: flex; align-items: center; gap: 7px; padding: 4px 24px 4px 5px; min-height: 48px; border: 2px solid rgba(255,255,255,0.25); background: rgba(6,6,12,0.85); color: #fff; font: 700 14px/1.1 var(--cond); text-align: left; text-transform: none; cursor: pointer; }
+  .tslot img, .tslot > b { width: 38px; height: 38px; object-fit: cover; object-position: 50% 28%; display: grid; place-items: center; background: rgba(255,255,255,0.07); font: 400 22px var(--display); }
+  .tslot small { display: block; font: 500 11px var(--cond); letter-spacing: .08em; color: #c9c2d2; }
+  .tslot.on { border-color: var(--hot); box-shadow: 0 0 0 2px var(--hot); }
+  .tslot.ok { border-color: var(--c); }
+  .tslot i { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 12px; color: #7dff9a; }
+  @media (max-height: 520px) { .tslots { gap: 4px; } .tslot { min-height: 40px; padding: 2px 20px 2px 3px; font-size: 11px; gap: 4px; } .tslot img, .tslot > b { width: 30px; height: 30px; } .tslot small { font-size: 9px; } }
+  @media (max-width: 760px) and (orientation: portrait) { .half.h0 .tslots { left: auto; right: 8px; bottom: 56%; } .half.h1 .tslots { left: 8px; bottom: 8px; } .half.h1.tagsel .info { left: auto; } .tslot { padding: 2px 16px 2px 3px; font-size: 12px; gap: 5px; } .tslot img, .tslot > b { width: 30px; height: 30px; } .half.h1 .tslots { gap: 4px; } }
   .mh-vs { position: absolute; right: calc(2% + var(--s4)); top: var(--s3); display: flex; align-items: center; gap: 8px; }
   .mh-vs i { font: 400 18px var(--display); font-style: normal; color: #fff; text-shadow: 2px 2px 0 #000; }
   .mv { width: 46px; height: 46px; overflow: hidden; border: 2px solid var(--c); background: #0a2436; transform: skewX(-8deg); display: grid; place-items: center; }

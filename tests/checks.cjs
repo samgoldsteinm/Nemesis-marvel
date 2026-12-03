@@ -1597,11 +1597,11 @@ const URL = process.argv[2] || 'http://localhost:5173/';
   await check('2v2 Tag: two fighters a side, Guard + Jump tags the partner in (invulnerable dive-in), the benched fighter recovers, a K.O. brings the partner in, a side loses when both are out; CPU bouts finish and replay identically', async () => {
     const np = await import('/src/netplay.ts');
     const G = T.G, raw = (down = []) => { const r = G.emptyRaw(); for (const k of down) r.down[k] = true; return r; };
-    G.act('tag'); G.act('pick', 'tether'); G.act('confirm'); G.act('pick', 'shunt'); G.act('confirm');
+    G.act('tag'); ['tether', 'ember', 'shunt', 'magna'].forEach((id, i) => { if ([G.setup.p1, G.setup.partners[0], G.setup.p2, G.setup.partners[1]][i] !== id) G.act('pick', id); G.act('confirm'); });
     const onMap = G.screen === 'map';
-    G.act('tagvs', 'cpu'); G.act('partner', '0'); G.act('arena', 'archive'); G.act('fight');
+    G.act('tagvs', 'cpu'); G.act('arena', 'archive'); G.act('fight');
     const m = G.match;
-    const setupOk = m.tag && m.fighters.length === 4 && m.fighters[0].def.id === 'tether' && m.fighters[1].def.id === 'shunt' && m.teams.join() === '0,1,0,1'
+    const setupOk = m.tag && m.fighters.length === 4 && m.fighters[0].def.id === 'tether' && m.fighters[1].def.id === 'shunt' && m.fighters[2].def.id === 'ember' && m.fighters[3].def.id === 'magna' && m.teams.join() === '0,1,0,1'
       && m.fighters[2].state === 'out' && m.fighters[3].state === 'out' && m.point.join() === '0,1' && m.lives.every((l) => l === 1);
     // Manual tag: P1 holds guard, then presses jump.
     G.setManual(true); G.disableCPU(); m.introT = 0;
@@ -1622,6 +1622,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     ko.health = 0; m.declare(m.fighters[1], ko, 'ko');
     G.step(200);
     const swapIn = m.point[0] === 0 && m.fighters[0].state !== 'out' && !m.ended;
+    // A finisher K.O. the fight goes on after gives the camera back.
+    m.startCinematic(m.fighters[1], m.fighters[0]); const shotOn = !!m.camera.cinematic; G.step(2); const camFree = shotOn && !m.camera.cinematic;
     m.fighters[0].health = 0; m.declare(m.fighters[1], m.fighters[0], 'ko');
     G.step(5);
     const lost = !!m.ended && m.teams[m.ended.winner.idx] === 1;
@@ -1636,8 +1638,8 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     };
     const r1 = run(), r2 = run();
     G.act('title');
-    const pass = onMap && setupOk && tagged && cd && noSpam && healed && swapIn && lost && r1.ended && r1.tags >= 1 && r1.hs === r2.hs && hudOk;
-    return { pass, info: `map ${onMap} setup ${setupOk} · tag ${tagged} cooldown ${cd}/${noSpam} · bench heal ${healed} · K.O. → partner ${swapIn} · both out → lost ${lost} · CPU bout: ${r1.winner} in ${r1.ticks} ticks, ${r1.tags} swaps, replay same ${r1.hs === r2.hs} · HUD strip ${hudOk}` };
+    const pass = onMap && setupOk && tagged && cd && noSpam && healed && swapIn && camFree && lost && r1.ended && r1.tags >= 1 && r1.hs === r2.hs && hudOk;
+    return { pass, info: `map ${onMap} setup ${setupOk} · tag ${tagged} cooldown ${cd}/${noSpam} · bench heal ${healed} · K.O. → partner ${swapIn} · finisher camera released ${camFree} · both out → lost ${lost} · CPU bout: ${r1.winner} in ${r1.ticks} ticks, ${r1.tags} swaps, replay same ${r1.hs === r2.hs} · HUD strip ${hudOk}` };
   });
 
   await check('Free-for-all with more players: a connected pad 2–4 takes its seat instead of a CPU', async () => {
@@ -1787,7 +1789,7 @@ const URL = process.argv[2] || 'http://localhost:5173/';
     const ra = watch(true);
     G.act('replay-exit');
     const back = G.screen === 'result' && !G.replaying();
-    const b = fight(() => { G.act('tag'); G.act('pick', 'tether'); G.act('confirm'); G.act('pick', 'shunt'); G.act('confirm'); G.act('tagvs', 'cpu'); G.act('arena', 'archive'); G.act('fight'); });
+    const b = fight(() => { G.act('tag'); ['tether', 'ember', 'shunt', 'magna'].forEach((id, i) => { if ([G.setup.p1, G.setup.partners[0], G.setup.p2, G.setup.partners[1]][i] !== id) G.act('pick', id); G.act('confirm'); }); G.act('tagvs', 'cpu'); G.act('arena', 'archive'); G.act('fight'); });
     const rb = watch();
     G.act('replay-exit');
     G.setManual(false); G.act('title');

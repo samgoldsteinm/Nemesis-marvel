@@ -40,7 +40,7 @@ import { ranked, fetchMe, reportResult, rankBadge, rankResultLine, TIERS, board,
 import { checksum } from './netplay';
 import { StoryTalk, fightLines, endingOf } from './story';
 import { speakLine, stopSpoken } from './intro';
-import { defaultPartner, nextPartner, renderTagResult } from './tag';
+import { defaultPartner, renderTagResult } from './tag';
 import { MOBS, MOB_ORDER } from './mobs';
 import { survival, survivalBegin, survivalBeginCoop, survivalEnd, survivalDefs, survivalStart, survivalBeforeTick, survivalAfterTick, renderSurvivalResult, survivalHud } from './survival';
 // Arcade ladder, unlocks and stats (single-player progression): logic lives in these modules.
@@ -436,7 +436,7 @@ function goLandscape() {
 type Mode = 'cpu' | 'versus' | 'online' | 'training' | 'tutorial' | 'trials' | 'ffa' | 'tag';
 interface Setup { mode: Mode; p1: string; p2: string; diff: Difficulty; p1Human: boolean; arena: LayoutId; lives: number; alts: [string, string]; mods: Mods; tagVs: 'cpu' | 'versus'; partners: [string, string] }
 const setup: Setup = { mode: 'cpu', p1: 'tether', p2: 'basalt', diff: 'normal', p1Human: true, arena: 'rooftop', lives: 1, alts: ['', ''], mods: {}, tagVs: 'cpu', partners: ['', ''] };
-/** 2v2 Tag: each side's partner (picked on the arena screen; defaults to someone not already on the floor). */
+/** 2v2 Tag: each side's partner (picked on fighter select; defaults to someone not already on the floor). */
 function tagPartners(): [string, string] {
   const [a, b] = setup.partners;
   const pa = a && a !== setup.p1 ? a : defaultPartner(setup.p1, [setup.p2]);
@@ -1429,6 +1429,26 @@ function showScreen(s: Screen) {
 const storyTalk = new StoryTalk();
 
 let selectSide: 0 | 1 = 0; // which player is choosing on the fighter screen
+// 2v2 Tag picks four: your fighter, your partner, the opponent, their partner. `selectPart` 1 = picking selectSide's partner.
+let selectPart: 0 | 1 = 0;
+const partnerLocked = [false, false];
+const tagPicking = () => setup.mode === 'tag' && !online.active;
+function tagReset() { selectPart = 0; partnerLocked[0] = partnerLocked[1] = false; }
+/** Go to the first of the four still to pick; false when all are in. */
+function tagNext() {
+  for (const s of [0, 1] as const) for (const p of [0, 1] as const) if (!(p ? partnerLocked : locked)[s]) { selectSide = s; selectPart = p; return true; }
+  return false;
+}
+const pickedId = () => (tagPicking() && selectPart ? tagPartners()[selectSide] : selectSide === 0 ? setup.p1 : setup.p2);
+const allLocked = () => locked[0] && locked[1] && (!tagPicking() || (partnerLocked[0] && partnerLocked[1]));
+const TAG_STEP = () => (foeIsCpu() ? ['your fighter', 'your partner', 'the opponent', "the opponent's partner"] : ["Player 1", "Player 1's partner", 'Player 2', "Player 2's partner"])[selectSide * 2 + selectPart];
+/** The two fighters of a side on Tag select: tap one to change it. */
+function tagSlots(side: 0 | 1) {
+  return `<div class="tslots">${([0, 1] as const).map((p) => {
+    const c = charById(p ? tagPartners()[side] : side ? setup.p2 : setup.p1), on = selectSide === side && selectPart === p && !allLocked(), ok = (p ? partnerLocked : locked)[side], f = faceOf(c);
+    return `<button class="tslot ${on ? 'on' : ''} ${ok ? 'ok' : ''}" data-nav data-act="slot" data-arg="${side}${p}" style="--c:${c.color}">${on || ok ? (f ? `<img src="${f}" alt="">` : '') : '<b>?</b>'}<span><small>${p ? 'Partner' : 'Fighter'}</small>${on || ok ? c.name : 'Not picked'}</span>${ok ? '<i>✓</i>' : ''}</button>`;
+  }).join('')}</div>`;
+}
 /** Whether each side has locked in its fighter. Tapping a card only previews it until it's confirmed. */
 const locked: [boolean, boolean] = [false, false];
 let howTab: 'controls' | 'combat' | 'fighters' = 'controls';
@@ -1596,22 +1616,25 @@ function selHalf(side: 0 | 1) {
         <div class="trait">Your health refills every wave · grab the pickups · one K.O. ends the run</div>
       </div>
     </div>`;
-  const id = side === 0 ? setup.p1 : setup.p2;
+  const part = tagPicking() && selectSide === side ? selectPart : 0;
+  const id = part ? tagPartners()[side] : side === 0 ? setup.p1 : setup.p2;
   const def = charById(id);
-  const who = setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : ffaPicking ? 'CPU · + 2 MORE' : survival.picking ? 'MONSTERS' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' || (setup.mode === 'tag' && setup.tagVs === 'cpu') ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
-  const active = selectSide === side && !(locked[0] && locked[1]);
+  const sideLocked = part ? partnerLocked[side] : locked[side];
+  const who = tagPicking() ? (side === 0 ? (foeIsCpu() ? 'YOUR TEAM' : 'PLAYER 1 TEAM') : foeIsCpu() ? 'CPU TEAM' : 'PLAYER 2 TEAM') : setup.mode === 'online' ? (side === online.side ? nameOr('YOU') : online.theirName || 'OPPONENT') : side === 0 ? 'PLAYER 1' : ffaPicking ? 'CPU · + 2 MORE' : survival.picking ? 'MONSTERS' : arcade.picking ? 'FIRST FIGHT' : setup.mode === 'cpu' || (setup.mode === 'tag' && setup.tagVs === 'cpu') ? 'CPU' : setup.mode === 'training' ? 'DUMMY' : 'PLAYER 2';
+  const active = selectSide === side && !allLocked();
   const art = comicOf(def);
-  const alt = setup.alts[side], altOn = online.active ? side === online.side : side === 0 || !foeIsCpu(); // the CPU isn't a player: no colours to pick for it
+  const alt = part ? '' : setup.alts[side], altOn = online.active ? side === online.side : side === 0 || !foeIsCpu(); // the CPU isn't a player: no colours to pick for it
   const artCss = altCss(def, alt);
   return `
-    <div class="half h${side} ${active ? 'active' : ''} ${locked[side] ? 'locked' : ''} ${statsOpen[side] ? 'stats-open' : ''}" style="--c:${def.color};--sky:${skyline(side ? 11 : 3)}" data-act="side" data-arg="${side}">
+    <div class="half h${side} ${active ? 'active' : ''} ${sideLocked ? 'locked' : ''} ${tagPicking() ? 'tagsel' : ''} ${statsOpen[side] ? 'stats-open' : ''}" style="--c:${def.color};--sky:${skyline(side ? 11 : 3)}" data-act="side" data-arg="${side}">
       <div class="bg"></div>
       <div class="art"${artCss ? ` style="filter:${artCss}"` : ''}>${art ? `<img class="pose" src="${art}" alt="${def.name}">` : `<div class="pose ini">${def.name[0]}</div>`}</div>
-      <div class="tag"><span class="badge p${side}">${who}</span>${locked[side] ? '<span class="lockd">✓ LOCKED IN</span>' : active ? '<span class="choosing">CHOOSING…</span>' : ''}</div>
+      <div class="tag"><span class="badge p${side}">${who}</span>${tagPicking() ? '' : locked[side] ? '<span class="lockd">✓ LOCKED IN</span>' : active ? '<span class="choosing">CHOOSING…</span>' : ''}</div>
+      ${tagPicking() ? tagSlots(side) : ''}
       <div class="info">
         <div class="nm">${def.name}</div>
         <div class="ttl">${def.title}</div>
-        ${side === 1 && foeIsCpu() ? '' : altPicker(side, id, alt, altOn)}
+        ${part || (side === 1 && foeIsCpu()) ? '' : altPicker(side, id, alt, altOn)}
         <button class="stats-tog" data-act="stats" data-arg="${side}" aria-expanded="${statsOpen[side]}">${statsOpen[side] ? '✕ Hide stats' : 'ⓘ Stats'}</button>
         <div class="stats">${bars(id)}</div>
         ${TRAITS[id] ? `<div class="trait"><b>✦ ${TRAITS[id].name}</b> ${TRAITS[id].desc}</div>` : ''}
@@ -1620,15 +1643,15 @@ function selHalf(side: 0 | 1) {
     </div>`;
 }
 function renderSelect() {
-  const who = ffaPicking ? 'Free-for-all' : survival.picking ? 'Survival' : arcade.picking ? 'Arcade' : setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'training' ? 'the dummy' : foeIsCpu() ? 'the CPU' : 'Player 2';
+  const who = tagPicking() ? TAG_STEP() : ffaPicking ? 'Free-for-all' : survival.picking ? 'Survival' : arcade.picking ? 'Arcade' : setup.mode === 'online' ? 'you' : selectSide === 0 ? 'Player 1' : setup.mode === 'training' ? 'the dummy' : foeIsCpu() ? 'the CPU' : 'Player 2';
   const net = online.active;
   const netNote = net ? `<div class="net-sel"><span class="dot ok"></span>Online · room ${online.code} · ${online.ping || '…'} ms · vs <b>${online.theirName || 'opponent'}</b>${online.isHost ? ' · you pick the arena next' : ' · the host picks the arena next'}${locked[online.side] && !locked[1 - online.side] ? ' · waiting for your opponent to lock in…' : ''}<button class="pill net-ctl" data-nav data-act="moves">? Controls</button></div>` : '';
   return `
     <div class="screen select-screen">
       <div class="sel-top">
         <button class="btn-back" data-nav data-act="${net ? 'netleave' : 'title'}">◀ ${net ? 'Leave room' : 'Back'}</button>
-        <h2 class="sel-h">${locked[0] && locked[1] ? 'Ready to fight' : `Choose a fighter <small>for ${who}</small>`}</h2>
-        ${prompts([['confirm', locked[0] && locked[1] ? 'Arena' : 'Preview · again to lock in'], ['back', 'Back']])}
+        <h2 class="sel-h">${allLocked() ? 'Ready to fight' : tagPicking() ? `Pick ${who} <small>${selectSide * 2 + selectPart + 1} of 4</small>` : `Choose a fighter <small>for ${who}</small>`}</h2>
+        ${prompts([['confirm', allLocked() ? 'Arena' : 'Preview · again to lock in'], ['back', 'Back']])}
       </div>
       ${netNote}
       <div class="vs">${selHalf(0)}${selHalf(1)}<svg class="seam" viewBox="0 0 100 100" preserveAspectRatio="none">${['glow', 'edge', 'core'].map((k) => `<line class="${k} ls" x1="54" y1="0" x2="46" y2="100"/><line class="${k} pt" x1="0" y1="54" x2="100" y2="46"/>`).join('')}</svg><div class="vsmark">VS</div></div>
@@ -1636,18 +1659,23 @@ function renderSelect() {
       <div class="strip">
         ${ROSTER.map((c) => {
           const f = faceOf(c);
-          return `<button class="th ${setup.p1 === c.id ? 'pick1' : ''} ${setup.p2 === c.id && !survival.picking ? 'pick2' : ''}" data-nav data-act="pick" data-arg="${c.id}" style="--c:${c.color}" title="${c.name}">
+          const tm = tagPicking(), [pa, pb] = tm ? tagPartners() : ['', ''], cur = (s: number, p: number) => selectSide === s && selectPart === p;
+          const l0 = tm ? (setup.p1 === c.id && (locked[0] || cur(0, 0)) ? '1' : pa === c.id && (partnerLocked[0] || cur(0, 1)) ? '1+' : '') : setup.p1 === c.id ? '1' : '';
+          const r0 = foeIsCpu() ? 'C' : '2';
+          const l1 = tm ? (setup.p2 === c.id && (locked[1] || cur(1, 0)) ? r0 : pb === c.id && (partnerLocked[1] || cur(1, 1)) ? r0 + '+' : '') : setup.p2 === c.id && !survival.picking ? r0 : '';
+          return `<button class="th ${l0 ? 'pick1' : ''} ${l1 ? 'pick2' : ''}" data-nav data-act="pick" data-arg="${c.id}" style="--c:${c.color}" title="${c.name}">
             <span class="thi">${f ? `<img src="${f}" alt="${c.name}">` : `<b>${c.name[0]}</b>`}</span>
             <span class="thn">${c.name}</span>
-            ${setup.p1 === c.id ? '<i class="t1">1</i>' : ''}${setup.p2 === c.id && !survival.picking ? `<i class="t2">${foeIsCpu() ? 'C' : '2'}</i>` : ''}
+            ${l0 ? `<i class="t1">${l0}</i>` : ''}${l1 ? `<i class="t2">${l1}</i>` : ''}
           </button>`;
         }).join('')}
       </div>
       <div class="options sel-opts">
-        <span class="sel-next">${ffaPicking ? 'Free-for-all: four fighters · pads 2–4 join as players, CPUs fill the empty seats · next: the arena' : survival.picking ? 'Survival: waves of monsters until you fall · health refills each wave · grab the pickups' : arcade.picking ? 'Arcade: 6 fights and a boss · next: the ladder' : locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
-        ${net && locked[0] && locked[1] ? '<button class="fight" disabled>Arena…</button>' : locked[0] && locked[1]
+        ${tagPicking() && canP2() ? tagOpts() : ''}
+        <span class="sel-next">${ffaPicking ? 'Free-for-all: four fighters · pads 2–4 join as players, CPUs fill the empty seats · next: the arena' : survival.picking ? 'Survival: waves of monsters until you fall · health refills each wave · grab the pickups' : arcade.picking ? 'Arcade: 6 fights and a boss · next: the ladder' : tagPicking() && !allLocked() ? 'Guard + Jump swaps you with your partner in the fight' : locked[0] && locked[1] ? 'Fighters locked · next: pick the arena' : `Next: pick the arena${setup.mode === 'cpu' ? ', lives and CPU level' : ' and lives'}`}</span>
+        ${net && locked[0] && locked[1] ? '<button class="fight" disabled>Arena…</button>' : allLocked()
           ? '<button class="fight" data-nav data-act="fight">ARENA ▶</button>'
-          : `<button class="fight confirm" data-nav data-act="confirm">${net && locked[online.side] ? 'Waiting…' : `✓ Lock in<span class="cname"> ${charById(selectSide === 0 ? setup.p1 : setup.p2).name}</span>`}</button>`}
+          : `<button class="fight confirm" data-nav data-act="confirm">${net && locked[online.side] ? 'Waiting…' : `✓ Lock in<span class="cname"> ${charById(pickedId()).name}</span>`}</button>`}
       </div>
       </div>
     </div>`;
@@ -1673,6 +1701,7 @@ function renderMap() {
   const nav = host ? 'data-nav ' : '';
   const p1 = charById(setup.p1), p2 = charById(setup.p2);
   const mini = (c: CharacterDef) => faceOf(c) ? `<img src="${faceOf(c)}" alt="${c.name}">` : `<b>${c.name[0]}</b>`;
+  const team = (c: CharacterDef, side: 0 | 1) => [c, ...(setup.mode === 'tag' ? [charById(tagPartners()[side])] : [])].map((x) => `<span class="mv" style="--c:${x.color}">${mini(x)}</span>`).join('');
   const netNote = net ? `<div class="net-sel"><span class="dot ok"></span>Online · room ${online.code} · ${online.ping || '…'} ms · ${host ? 'you pick the arena — your opponent sees it live' : 'the host is picking the arena…'}<button class="pill net-ctl" data-nav data-act="moves">? Controls</button></div>` : '';
   return `
     <div class="screen map-screen">
@@ -1687,7 +1716,7 @@ function renderMap() {
           ${arenaImg(cur.id, 'mh-img')}
           <div class="mh-shade"></div>
           ${host ? '<button class="mh-arr l" data-act="arenaStep" data-arg="-1" aria-label="Previous arena">◀</button><button class="mh-arr r" data-act="arenaStep" data-arg="1" aria-label="Next arena">▶</button>' : ''}
-          <div class="mh-vs"><span class="mv" style="--c:${p1.color}">${mini(p1)}</span><i>VS</i><span class="mv" style="--c:${p2.color}">${mini(p2)}</span></div>
+          <div class="mh-vs">${team(p1, 0)}<i>VS</i>${team(p2, 1)}</div>
           <div class="mh-info">
             <div class="mh-num">ARENA ${i + 1} / ${LAYOUTS.length}</div>
             <div class="mh-name">${cur.name}</div>
@@ -1704,19 +1733,16 @@ function renderMap() {
       </div>
       <div class="options map-opts">
         ${(setup.mode === 'cpu' || setup.mode === 'versus') && canP2() && !arcade.run && !survival.run && !online.active ? `<div class="opt"><span class="opt-label">Opponent</span><div class="seg">${(['cpu', 'versus'] as const).map((v) => `<button class="segbtn ${setup.mode === v ? 'on' : ''}" data-nav data-act="vsopp" data-arg="${v}">${v === 'cpu' ? 'Vs CPU' : 'Vs a friend'}</button>`).join('')}</div></div>` : ''}
-        ${setup.mode === 'tag' ? tagOpts() : setup.mode === 'training' ? '<span class="sel-next">Training room · dummy options in the pause menu</span>' : `<div class="opt"><span class="opt-label">Lives</span><div class="seg">${[1, 2, 3, 5].map((n) => `<button class="segbtn ${setup.lives === n ? 'on' : ''}" ${nav}data-act="lives" data-arg="${n}" ${host ? '' : 'disabled'}>${n} ♥</button>`).join('')}</div></div>`}
+        ${setup.mode === 'tag' ? '' : setup.mode === 'training' ? '<span class="sel-next">Training room · dummy options in the pause menu</span>' : `<div class="opt"><span class="opt-label">Lives</span><div class="seg">${[1, 2, 3, 5].map((n) => `<button class="segbtn ${setup.lives === n ? 'on' : ''}" ${nav}data-act="lives" data-arg="${n}" ${host ? '' : 'disabled'}>${n} ♥</button>`).join('')}</div></div>`}
         ${modsAllowed() ? `<div class="opt opt-mods"><span class="opt-label">Modifiers</span><div class="seg seg-wrap">${MOD_LIST.map(([k, n, d]) => `<button class="segbtn ${setup.mods[k] ? 'on' : ''}" data-nav data-act="mod" data-arg="${k}" title="${d}" aria-pressed="${!!setup.mods[k]}">${n}</button>`).join('')}</div></div>` : ''}
         ${setup.mode === 'cpu' || setup.mode === 'ffa' || (setup.mode === 'tag' && setup.tagVs === 'cpu') ? `<div class="opt"><span class="opt-label">CPU level</span><div class="seg">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="segbtn ${setup.diff === d ? 'on' : ''}" data-nav data-act="diff" data-arg="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}</div></div>` : ''}
         ${host ? '<button class="fight" data-nav data-act="fight">FIGHT ▶</button>' : '<button class="fight" disabled>Waiting for host…</button>'}
       </div>
     </div>`;
 }
-/** 2v2 Tag options on the arena screen: who you fight, and each side's partner. */
+/** 2v2 Tag: who you fight (fighter select, when there's a choice). */
 function tagOpts() {
-  const [pa, pb] = tagPartners();
-  const btn = (side: number, id: string) => { const c = charById(id); return `<button class="segbtn on" data-nav data-act="partner" data-arg="${side}" style="color:${c.color}">${c.name} ▸</button>`; };
-  return (!canP2() ? '' : `<div class="opt"><span class="opt-label">Opponent</span><div class="seg">${(['cpu', 'versus'] as const).map((v) => `<button class="segbtn ${setup.tagVs === v ? 'on' : ''}" data-nav data-act="tagvs" data-arg="${v}">${v === 'cpu' ? 'Vs CPU team' : 'Vs a friend'}</button>`).join('')}</div></div>`)
-    + `<div class="opt"><span class="opt-label">Partners</span><div class="seg">${btn(0, pa)}${btn(1, pb)}</div></div>`;
+  return `<div class="opt"><span class="opt-label">Opponent</span><div class="seg">${(['cpu', 'versus'] as const).map((v) => `<button class="segbtn ${setup.tagVs === v ? 'on' : ''}" data-nav data-act="tagvs" data-arg="${v}">${v === 'cpu' ? 'Vs CPU team' : 'Vs a friend'}</button>`).join('')}</div></div>`;
 }
 function renderResult() {
   if (!match?.ended) return '';
@@ -1977,7 +2003,7 @@ function act(a: string, arg?: string) {
     case 'vs': vsAuto = true; act('mode', vsAutoMode()); vsAuto = true; break;
     case 'vsopp': if (twoPads()) break; vsAuto = false; if (setup.mode === 'cpu' || setup.mode === 'versus') { setup.mode = arg === 'versus' ? 'versus' : 'cpu'; rerender(); } break;
     case 'mode': vsAuto = false; if (match) act('title'); arcadeEnd(); survivalEnd(); ffaPicking = false; setup.mode = arg === 'cpu' && twoPads() ? 'versus' : arg as Mode; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
-    case 'side': if (arcade.picking || survival.picking || ffaPicking) break; selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
+    case 'side': if (arcade.picking || survival.picking || ffaPicking) break; if (tagPicking()) { if (selectSide === Number(arg)) break; act('slot', `${arg}0`); return; } selectSide = Number(arg) as 0 | 1; locked[selectSide] = false; rerender(); break;
     // ---- Arcade (arcade.ts) / Rewards (rewards.ts)
     // ---- Survival (survival.ts): pick a fighter, then waves until you fall
     case 'survival': arcadeEnd(); survivalEnd(); survival.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; showScreen('select'); break;
@@ -1996,10 +2022,10 @@ function act(a: string, arg?: string) {
     case 'ffa': arcadeEnd(); survivalEnd(); if (match) { match.dispose(); match = null; hud.show(false); } ffaPicking = true; setup.mode = 'ffa'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; setup.p2 = ffaLineup(setup.p1)[1]; startMusic('menu'); showScreen('select'); break;
     case 'ffa-again': goLandscape(); startMatch(false); break;
     // ---- 2v2 Tag (tag.ts): both sides pick their point fighter, partners and opponent on the arena screen
-    case 'tag': arcadeEnd(); survivalEnd(); ffaPicking = false; if (match) { match.dispose(); match = null; hud.show(false); } setup.mode = 'tag'; vsAuto = true; setup.tagVs = vsAutoMode(); selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; startMusic('menu'); showScreen('select'); break;
+    case 'tag': arcadeEnd(); survivalEnd(); ffaPicking = false; if (match) { match.dispose(); match = null; hud.show(false); } setup.mode = 'tag'; vsAuto = true; setup.tagVs = vsAutoMode(); tagReset(); selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; startMusic('menu'); showScreen('select'); break;
     case 'tag-again': goLandscape(); startMatch(false); break;
     case 'tagvs': if (twoPads()) break; vsAuto = false; setup.tagVs = arg === 'versus' ? 'versus' : 'cpu'; rerender(); break;
-    case 'partner': { const s = Number(arg) ? 1 : 0; const cur = tagPartners(); setup.partners[s] = nextPartner(cur[s], s ? setup.p2 : setup.p1); rerender(); break; }
+    case 'slot': { if (!tagPicking()) break; selectSide = arg![0] === '1' ? 1 : 0; selectPart = arg![1] === '1' ? 1 : 0; (selectPart ? partnerLocked : locked)[selectSide] = false; rerender(); break; }
     case 'arcade': survivalEnd(); arcadeEnd(); arcade.picking = true; setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; setup.alts = [lastAlt(setup.p1), '']; setup.p2 = ladderFor(setup.p1, arcade.tier)[0].opp; showScreen('select'); break;
     case 'arc-back': arcade.run = null; arcade.picking = true; locked[0] = false; selectSide = 0; showScreen('select'); break;
     case 'arc-tier': if (arcade.run && !arcade.run.started) { arcade.tier = arg === 'hard' ? 'hard' : 'standard'; arcade.run.setTier(arcade.tier); } rerender(); break;
@@ -2034,7 +2060,13 @@ function act(a: string, arg?: string) {
     case 'stats': { const sd = Number(arg) as 0 | 1; statsOpen[sd] = !statsOpen[sd]; rerender(); break; }
     case 'pick': {
       // Tap = preview (stats, trait, portrait). Tapping the previewed fighter again confirms it.
-      const cur = selectSide === 0 ? setup.p1 : setup.p2;
+      const cur = pickedId();
+      if (tagPicking() && cur !== arg) {
+        // A team is two different fighters: whoever is already locked in on this side can't be picked again.
+        const lead = selectSide === 0 ? setup.p1 : setup.p2;
+        if (selectPart ? lead === arg : partnerLocked[selectSide] && tagPartners()[selectSide] === arg) { toast(`${charById(arg!).name} is already on this team`); break; }
+        if (selectPart) { setup.partners[selectSide] = arg!; partnerLocked[selectSide] = false; rerender(); break; }
+      }
       if (cur === arg) { act('confirm'); return; }
       if (selectSide === 0) setup.p1 = arg!; else setup.p2 = arg!;
       setup.alts[selectSide] = selectSide === 0 ? lastAlt(arg!) : '';
@@ -2052,6 +2084,13 @@ function act(a: string, arg?: string) {
         arcadeBegin(setup.p1, setup.alts[0]);
         showScreen('arcade');
         setFocus(focusables().findIndex((e) => e.dataset.act === 'arc-go'));
+        break;
+      }
+      if (tagPicking()) {
+        (selectPart ? partnerLocked : locked)[selectSide] = true;
+        if (!tagNext()) { showScreen('map'); break; }
+        showScreen('select');
+        setFocus(focusables().findIndex((e) => e.dataset.act === 'confirm'));
         break;
       }
       locked[selectSide] = true;
@@ -2080,7 +2119,7 @@ function act(a: string, arg?: string) {
     case 'lives': setup.lives = Number(arg); try { localStorage.setItem('bl.lives', String(setup.lives)); } catch { /* */ } rerender(); break;
     case 'tab': howTab = arg as typeof howTab; rerender(); break;
     case 'title': if (replay) { replay = null; replayRep = null; replayBar.classList.remove('on'); keysHint.style.visibility = ''; } if (party.active) { party.close(); partyCfg = null; } arcadeEnd(); survivalEnd(); ffaPicking = false; if (setup.mode === 'ffa' || setup.mode === 'tag') setup.mode = 'cpu'; titleHero = ROSTER[Math.floor(Math.random() * ROSTER.length)]; titleSet = pickTitleSet(); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'training' || setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; if (match) { match.dispose(); match = null; } hud.show(false); startMusic('menu'); touchRoot.classList.add('off'); showScreen('title'); break;
-    case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
+    case 'select': startMusic('menu'); endIntro(); trainer.end(); tutorial.end(); trials.end(); if (setup.mode === 'tutorial' || setup.mode === 'trials') setup.mode = 'cpu'; tagReset(); selectSide = 0; locked[0] = locked[1] = false; if (match) { match.dispose(); match = null; } hud.show(false); showScreen('select'); break;
     case 'rematch': rematch(false); break;
     case 'swap': rematch(true); break;
     case 'resume': paused = false; showScreen('none'); if (match && !match.ended && !party.active && !practiceMode()) { resumeCd = RESUME_MS; resumePausePrev = true; } break;
@@ -2254,6 +2293,11 @@ function menuBack() {
   }
   if (screen === 'select') {
     // Back steps out of the last lock-in first, then leaves the screen.
+    if (tagPicking()) {
+      const i = [locked[0], partnerLocked[0], locked[1], partnerLocked[1]].lastIndexOf(true);
+      if (i < 0) act('title'); else { act('slot', `${i >> 1}${i & 1}`); }
+      return;
+    }
     if (locked[1]) { locked[1] = false; selectSide = 1; rerender(); }
     else if (locked[0]) { locked[0] = false; selectSide = 0; rerender(); }
     else if (selectSide === 1) { selectSide = 0; rerender(); }
